@@ -1,0 +1,10 @@
+[
+  {
+    "lang": "",
+    "code": "public class Counter\n{\n    private int _n;\n\n    public int Next()\n    {\n        return ++_n;   // 线程不安全\n    }\n}"
+  },
+  {
+    "lang": "sql",
+    "code": "SELECT u.id,\n       u.name,\n       COUNT(o.id) AS orders\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.created_at >= '2026-01-01'\nGROUP BY u.id, u.name;"
+  }
+]

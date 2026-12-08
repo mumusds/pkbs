@@ -1,0 +1,224 @@
+{
+ "note": "敏感信息规则的验收用例。scan 对应入库前的扫描 kb.sensitive.scan(text)，期望 kinds 是命中的规则名集合（去重、排序后比较）。hint 对应短输入的“放进保险箱”提示 kb.sensitive.hint(text) 和网页里的同名函数，期望命中的第一种，或 null。带 task 的见 remind_parse.json 的说明；hint 整组属于 T17。",
+ "scan": [
+  {
+   "input": "OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456",
+   "kinds": [
+    "api_key"
+   ]
+  },
+  {
+   "input": "ghp_abcdefghijklmnopqrstuvwxyz0123456789 部署用",
+   "kinds": [
+    "api_key"
+   ]
+  },
+  {
+   "input": "AKIAIOSFODNN7EXAMPLE 对象存储",
+   "kinds": [
+    "api_key"
+   ]
+  },
+  {
+   "input": "备份机私钥\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----",
+   "kinds": [
+    "private_key"
+   ]
+  },
+  {
+   "input": "密码：Tr4verse-Lantern-09",
+   "kinds": [
+    "password"
+   ]
+  },
+  {
+   "input": "token: abcdefgh12345678",
+   "kinds": [
+    "password"
+   ]
+  },
+  {
+   "input": "password = your_password_here",
+   "kinds": [],
+   "why": "占位写法不算"
+  },
+  {
+   "input": "密码学入门教程推荐",
+   "kinds": []
+  },
+  {
+   "input": "password reset flow",
+   "kinds": []
+  },
+  {
+   "input": "JWT token 刷新机制",
+   "kinds": []
+  },
+  {
+   "input": "django admin 教程",
+   "kinds": []
+  },
+  {
+   "input": "root 用户的 home 目录在 /root",
+   "kinds": []
+  },
+  {
+   "input": "git@github.com:owner/repo.git",
+   "kinds": []
+  },
+  {
+   "input": "https://github.com/user/repo 用户手册",
+   "kinds": []
+  },
+  {
+   "input": "8.8.8.8 是公共 DNS",
+   "kinds": [],
+   "why": "单独的 IP 不算"
+  },
+  {
+   "input": "postgres://app:S3cret@db.internal/prod",
+   "kinds": [
+    "conn_string"
+   ],
+   "task": "T17"
+  },
+  {
+   "input": "生产库 mysql://root:pw123456@10.0.0.5:3306/app",
+   "kinds": [
+    "conn_string"
+   ],
+   "task": "T17"
+  },
+  {
+   "input": "redis://:Xk9mP2vLq@cache.internal:6379/0",
+   "kinds": [
+    "conn_string"
+   ],
+   "task": "T17",
+   "why": "只有密码没有用户名也算"
+  },
+  {
+   "input": "postgres://user:password@localhost/db",
+   "kinds": [],
+   "task": "T17",
+   "why": "占位写法（password、example、xxx 等）不算"
+  },
+  {
+   "input": "https://user@example.com/path",
+   "kinds": [],
+   "task": "T17",
+   "why": "没有密码段"
+  },
+  {
+   "input": "mongodb://localhost:27017/test",
+   "kinds": [],
+   "task": "T17"
+  },
+  {
+   "input": "docker://nginx:1.25@sha256:4c0fdaa8b6341bfdeca5f18f7837462c80cff90527ee35ef185571e1c327beac",
+   "kinds": [],
+   "task": "T17",
+   "why": "镜像名:标签@摘要 的样子和连接串一样，但不是（T17 实现时补的反例）"
+  },
+  {
+   "input": "账号 zhang 密码 abcd1234",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T17"
+  },
+  {
+   "input": "user: admin pass: 123456",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T17"
+  },
+  {
+   "input": "用户名：zhangsan\n密码：Xy#98765",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T17",
+   "why": "相邻两行各一个也算；整段算一处，不再另报 password"
+  },
+  {
+   "input": "忘记密码时点“账号申诉”",
+   "kinds": [],
+   "task": "T17",
+   "why": "两个词都在但后面没有跟值"
+  },
+  {
+   "input": "账号和密码不要写在备忘里",
+   "kinds": [],
+   "task": "T17"
+  }
+ ],
+ "hint": [
+  {
+   "input": "阿里云测试机 47.98.12.6\nroot Xk9#mP2vLq",
+   "hint": "credential",
+   "why": "IP 加常见用户名加一个像密码的词"
+  },
+  {
+   "input": "阿里云 测试机 1.2.3.4 root Abc@123",
+   "hint": "credential"
+  },
+  {
+   "input": "https://example.com admin Xy#98765",
+   "hint": "credential",
+   "why": "网址加常见用户名加一个像密码的词"
+  },
+  {
+   "input": "登录 192.168.1.10 root 123456",
+   "hint": "credential"
+  },
+  {
+   "input": "账号 zhang 密码 abcd1234",
+   "hint": "credential"
+  },
+  {
+   "input": "postgres://app:S3cret@db.internal/prod",
+   "hint": "conn_string"
+  },
+  {
+   "input": "sk-abcdefghijklmnopqrstuvwxyz123456 openai 测试 key",
+   "hint": "api_key"
+  },
+  {
+   "input": "打印机在 3 楼东侧，驱动选 HP M479 PCL6",
+   "hint": null
+  },
+  {
+   "input": "ai 编程 https://github.com/xxx/xxx",
+   "hint": null
+  },
+  {
+   "input": "8.8.8.8 是公共 DNS",
+   "hint": null,
+   "why": "只有 IP 不提示"
+  },
+  {
+   "input": "联系 name@example.com 约下周开会",
+   "hint": null,
+   "why": "邮箱不提示"
+  },
+  {
+   "input": "root 用户的 home 目录在 /root",
+   "hint": null
+  },
+  {
+   "input": "https://docs.example.com user guide",
+   "hint": null
+  },
+  {
+   "input": "第一行\n第二行\n第三行\n第四行\n第五行\n第六行 root Abc@123 1.2.3.4",
+   "hint": null,
+   "why": "超过 5 行或 300 字的不是短输入，不做这项提示（入库时的扫描照常）"
+  },
+  {
+   "input": "docker://nginx:1.25@sha256:4c0fdaa8b6341bfdeca5f18f7837462c80cff90527ee35ef185571e1c327beac",
+   "hint": null
+  }
+ ]
+}

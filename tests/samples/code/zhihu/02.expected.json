@@ -1,0 +1,10 @@
+[
+  {
+    "lang": "sql",
+    "code": "SELECT u.id,\n       u.name,\n       COUNT(o.id) AS orders\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.created_at >= '2026-01-01'\nGROUP BY u.id, u.name;"
+  },
+  {
+    "lang": "",
+    "code": "第一行输出\n    缩进的第二行\n\n空行之后的第四行"
+  }
+]

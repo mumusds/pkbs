@@ -1,0 +1,1147 @@
+"""浏览器端到端测试：在真的 Chromium 里执行扩展的代码，结果交给服务器这边的转换。
+
+要 Node 的 Playwright 和 Chromium，并且设了 KB_E2E=1 才跑（scripts/build_release.py 在条件具备时会自动设）：
+
+    KB_E2E=1 python3 -m unittest tests.test_e2e
+"""
+import base64
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from kb import codeblocks as cb
+from kb import convert
+
+from kb import pipeline
+from kb.llm import LLM
+from kb.pipeline import Options, process_source
+from tests.test_codeblocks import samples
+from tests.support import VALID_ID
+from tests.test_server import ServerCase
+
+E2E = Path(__file__).parent / "e2e"
+
+
+def _ready() -> bool:
+    if os.environ.get("KB_E2E") != "1" or not shutil.which("node") or not importlib.util.find_spec("trafilatura"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, cwd=E2E).returncode == 0
+
+
+def capture(jobs: list[dict]) -> dict:
+    """在浏览器里对每个任务执行 KB.capture。任务：{name, url, html, setup?}。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp) / "jobs.json", Path(tmp) / "out.json"
+        src.write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
+        p = subprocess.run(["node", str(E2E / "ext_code.js"), str(src), str(dst)], capture_output=True, text=True, timeout=300)
+        if p.returncode != 0:
+            raise AssertionError("浏览器脚本失败：\n" + p.stdout + p.stderr)
+        return json.loads(dst.read_text(encoding="utf-8"))
+
+
+def page(body: str, head: str = "") -> str:
+    filler = "<p>" + "这是一段用来凑正文长度的说明文字，讲的是下面这段代码做了什么、为什么这样写。" * 6 + "</p>"
+    return f"<!doctype html><html><head><meta charset='utf-8'><title>测试页</title>{head}</head><body><article><h1>测试页</h1>{filler}{body}{filler}</article></body></html>"
+
+
+def code_of(html: str, url: str, normalized: bool = True) -> list[tuple[str, str]]:
+    return [(b.lang, b.text) for b in cb.fenced(convert.html_to_markdown(html, url, normalized).markdown)]
+
+
+SELECT = """(() => {{
+  const find = (text) => {{
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {{ const i = n.data.indexOf(text); if (i >= 0) return [n, i]; }}
+    throw new Error('页面里没有 ' + text);
+  }};
+  const [a, i] = find({start!r}), [b, j] = find({end!r});
+  const r = document.createRange(); r.setStart(a, i); r.setEnd(b, j + {end!r}.length);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}})()"""
+
+
+def select(start: str, end: str) -> str:
+    """选中从 start 的第一个字到 end 的最后一个字。"""
+    return SELECT.format(start=start, end=end)
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class ExtCodeE2E(unittest.TestCase):
+    """扩展端的代码归一化（T4）：KB.capture 在浏览器里取出的代码，和服务器端自己解析的结果逐字符相同。"""
+    URL = "https://example.org/post/1"
+
+    def run_cases(self, cases: dict[str, tuple]) -> dict:
+        jobs = [{"name": name, "url": c[0], "html": c[1], "setup": c[2] if len(c) > 2 else ""} for name, c in cases.items()]
+        got = capture(jobs)
+        for name, r in got.items():
+            self.assertNotIn("error", r, (name, r.get("error")))
+            self.assertEqual(r["leftover"], 0, f"{name}：实时页面上还留着临时标记")
+            self.assertTrue(r["pageUnchanged"], f"{name}：capture 改动了实时页面")
+            self.assertNotIn("data-kb-code-id", r["html"] + r["selectionHtml"], name)
+            self.assertTrue(r["codeNormalized"], name)
+        return got
+
+    def test_samples(self):
+        """T2 的每个站点样本：扩展路径上代码块也和期望逐字符相等。"""
+        cases, want = {}, {}
+        for site, num, info, html, exp in samples():
+            if info.get("extension") is False:                 # 登记为“扩展路径不适用”的样本（比如只有原始页才有的结构）
+                continue
+            cases[f"{site}/{num}"] = (info["url"], html.read_text(encoding="utf-8"))
+            want[f"{site}/{num}"] = [(e["lang"], e["code"]) for e in json.loads(exp.read_text(encoding="utf-8"))]
+        self.assertGreaterEqual(len(cases), 14)
+        got = self.run_cases(cases)
+        for name, (url, _) in cases.items():
+            with self.subTest(sample=name):
+                self.assertEqual(got[name]["codeBlocks"], len(want[name]))
+                self.assertEqual(code_of(got[name]["html"], url), want[name])
+                self.assertEqual(got[name]["html"].count("data-kb-code="), len(want[name]))
+
+    def test_flag_is_required(self):
+        """没带 code_normalized 时 pre[data-kb-code] 不算数：按普通 pre 重新归一化，结果一样，只是不走“直接采用”。"""
+        html = page('<pre data-kb-code="1" data-lang="python"><code>import os\n\nprint(os.getcwd())</code></pre>')
+        _, blocks, _ = cb.freeze(html, self.URL, normalized=False)
+        self.assertEqual([(b.lang, b.text) for b in blocks], [("python", "import os\n\nprint(os.getcwd())")])
+
+    def test_browser_only_rules(self):
+        """只有浏览器知道的三件事：选不中的是行号、看不见的不算、显示成块的是一行。"""
+        cases = {
+            # 行号的类名看不出来，只是样式里设了不可选中
+            "noselect": (self.URL, page(
+                '<pre><span class="n">1</span>def f():\n<span class="n">2</span>    return 1</pre>',
+                "<style>.n{user-select:none;display:inline-block;width:2em}</style>")),
+            # 整段代码被站点设成“禁止选中”：不能因此把代码当装饰丢掉
+            "anticopy": (self.URL, page('<pre><code>git status\ngit pull --rebase</code></pre>',
+                                        "<style>pre code{user-select:none}</style>")),
+            # 每行一个 span，靠样式显示成块；行与行之间没有换行符
+            "blockspan": (self.URL, page(
+                '<pre><code><span class="row">const a = 1;</span><span class="row">const b = a + 1;</span></code></pre>',
+                "<style>.row{display:block}</style>")),
+            # 隐藏的元素（折叠起来的提示）不是代码
+            "hidden": (self.URL, page('<pre><span class="tip">已复制</span>ls -la\ncd /tmp</pre>', "<style>.tip{display:none}</style>")),
+            # 不是 pre，靠样式保留换行和缩进
+            "prewrap": (self.URL, page('<div class="highlight"><div class="box">if x:\n    y = 1\n    z = 2</div></div>'
+                                       .replace('<div class="highlight">', '<code class="language-python">').replace("</div></div>", "</div></code>")
+                                       .replace('<div class="box">', '<div class="box"><br>'),
+                                       "<style>.box{white-space:pre}</style>")),
+        }
+        got = self.run_cases(cases)
+        self.assertEqual(code_of(got["noselect"]["html"], self.URL), [("python", "def f():\n    return 1")])
+        self.assertEqual(code_of(got["anticopy"]["html"], self.URL), [("bash", "git status\ngit pull --rebase")])
+        self.assertEqual(code_of(got["blockspan"]["html"], self.URL), [("", "const a = 1;\nconst b = a + 1;")])
+        self.assertEqual(code_of(got["hidden"]["html"], self.URL), [("bash", "ls -la\ncd /tmp")])
+        self.assertEqual(code_of(got["prewrap"]["html"], self.URL), [("python", "if x:\n    y = 1\n    z = 2")])
+
+    def test_text_fidelity(self):
+        """浏览器里取的文本经过序列化、再被服务器解析，一个字符都不变：开头的空行、尖括号、反引号、制表符。"""
+        code = "\n<div class=\"a\">&amp; &lt;b&gt;</div>\n\t```\n\tx = `y`\n  tail  "
+        esc = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        got = self.run_cases({"fid": (self.URL, page(f'<pre><code class="language-html">\n{esc}</code></pre>'))})
+        # 页面里 <code> 后面有两个换行：去掉一个（规格），留下一个空行；最后一行行内的空格原样保留
+        self.assertEqual(code_of(got["fid"]["html"], self.URL), [("html", code)])
+
+    def test_selection(self):
+        body = ('<p>前面的话 ALPHA 说完了。</p>'
+                '<div class="wrap"><button class="copy-btn">复制</button><pre><code class="language-python">def one():\n    return 1\n\ndef two():\n    return 2</code></pre></div>'
+                '<p>中间的话 BETA。</p><pre><code>echo first\necho second\necho third</code></pre><p>后面的话 GAMMA。</p>')
+        html = page(body)
+        cases = {
+            "inside": (self.URL, html, select("return 1", "def two():")),            # 完全落在一个代码块里
+            "span": (self.URL, html, select("ALPHA", "BETA")),                        # 整个包住第一个代码块
+            "partial": (self.URL, html, select("return 2", "echo second")),           # 两端各切到一个代码块
+            "none": (self.URL, html),
+        }
+        got = self.run_cases(cases)
+
+        def sel(name: str) -> list[tuple[str, str]]:
+            wrapped = f"<!doctype html><html><head><meta charset='utf-8'><title>t</title></head><body><article><h1>t</h1>{got[name]['selectionHtml']}</article></body></html>"
+            _, blocks, _ = cb.freeze(wrapped, self.URL, normalized=True)
+            return [(b.lang, b.text) for b in blocks]
+
+        self.assertEqual(sel("inside"), [("python", "return 1\n\ndef two():")])
+        self.assertEqual(sel("span"), [("python", "def one():\n    return 1\n\ndef two():\n    return 2")])
+        self.assertNotIn("复制", got["span"]["selectionHtml"])
+        self.assertIn("ALPHA", got["span"]["selectionHtml"])
+        self.assertEqual(sel("partial"), [("python", "return 2"), ("bash", "echo first\necho second")])
+        self.assertEqual(got["none"]["selectionHtml"], "")
+        self.assertGreater(got["inside"]["selectionChars"], 0)
+        for name in cases:                                                            # 选中与否，整页那份都一样
+            self.assertEqual(got[name]["html"], got["none"]["html"], name)
+
+    def test_generic_structures(self):
+        """通用规则在两边结果相同：服务器直接解析原页面，和扩展在浏览器里取的，逐字符相等。"""
+        cases = {
+            "prism": (self.URL, page('<pre class="line-numbers language-js"><code class="language-js">let a = 1;\nlet b = 2;'
+                                     '<span class="line-numbers-rows"><span></span><span></span></span></code></pre>')),
+            "rouge": (self.URL, page('<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code>'
+                                     '<table class="rouge-table"><tbody><tr><td class="rouge-gutter gl"><pre class="lineno">1\n2\n</pre></td>'
+                                     '<td class="rouge-code"><pre>def hi\n  puts "x"\nend\n</pre></td></tr></tbody></table></code></pre></div></div>')),
+            "linedivs": (self.URL, page('<pre class="shiki"><code><span class="line">export const a = 1</span>\n<span class="line"></span>\n'
+                                        '<span class="line">console.log(a)</span></code></pre>')),
+            "br": (self.URL, page('<div class="post"><code>cd /srv<br>&nbsp;&nbsp;ls -la<br>git pull</code></div>')),
+            "nav": (self.URL, page('<nav><pre>skip = True</pre></nav><pre><code class="lang-sh">make build</code></pre>')),
+            "promote": (self.URL, page('<div class="code-wrap"><span class="code-lang">yaml</span><button>复制</button>'
+                                       '<pre><code class="language-yaml">a: 1\nb:\n  - 2</code></pre></div>')),
+        }
+        got = self.run_cases(cases)
+        for name, (url, html) in cases.items():
+            with self.subTest(case=name):
+                server = code_of(html, url, normalized=False)
+                self.assertTrue(server, name)
+                self.assertEqual(code_of(got[name]["html"], url), server)
+        self.assertEqual(got["nav"]["codeBlocks"], 1)                                 # 导航栏里的不动
+        self.assertNotIn("复制", got["promote"]["html"].split("<article>")[1].split("这是一段")[1])
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class ExtPopupE2E(ServerCase):
+    """把扩展真的装进 Chromium：打开弹窗、点保存，中心机收到的页面里代码已经归一化好。"""
+
+    def save(self, url: str, html: str, setup: str = "") -> tuple[dict, list[dict]]:
+        """返回 (弹窗里看到的, 中心机队列里收到的参数)。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            ext = Path(tmp) / "ext"
+            shutil.copytree(Path(__file__).parent.parent / "extension", ext)
+            manifest = json.loads((ext / "manifest.json").read_text(encoding="utf-8"))
+            manifest["host_permissions"] = ["<all_urls>"]            # 测试里没有“用户点了图标”这一下，权限直接给
+            (ext / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            src, dst = Path(tmp) / "job.json", Path(tmp) / "out.json"
+            src.write_text(json.dumps({"ext": str(ext), "hub": self.base, "token": self.tokens["writer"], "url": url,
+                                       "html": html, "setup": setup}, ensure_ascii=False), encoding="utf-8")
+            p = subprocess.Popen(["node", str(E2E / "ext_popup.js"), str(src), str(dst)], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            seen, deadline = [], time.time() + 120
+            try:
+                while p.poll() is None and time.time() < deadline:   # 测试里没有起队列线程：这里替它做任务
+                    row = self.store.queue_next()
+                    if row:
+                        seen.append(json.loads(row["opts"]))
+                        self.app._run_task(row)
+                    else:
+                        time.sleep(0.1)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                log = p.communicate()[0]
+            self.assertEqual(p.returncode, 0, log)
+            out = json.loads(dst.read_text(encoding="utf-8"))
+        self.assertNotIn("error", out, out.get("error"))
+        return out, seen
+
+    def code_in_library(self) -> list[tuple[str, str]]:
+        rows = self.store.items_page(None, None, 50, 0)[0]
+        self.assertEqual(len(rows), 1, [r["source_key"] for r in rows])
+        body = pipeline.read_frontmatter(self.root / rows[0]["doc_path"])[1]
+        return [(b.lang, b.text) for b in cb.fenced(body)]
+
+    def test_popup_saves_a_page_with_code_normalized(self):
+        site, num, info, html, exp = next(s for s in samples() if s[0] == "csdn")
+        out, seen = self.save(info["url"], html.read_text(encoding="utf-8"))
+        self.assertEqual(out["leftover"], 0)
+        self.assertRegex(out["result"], "已入库|已收下")
+        self.assertEqual([o["code_normalized"] for o in seen], [True])
+        self.assertEqual(self.code_in_library(), [(e["lang"], e["code"]) for e in json.loads(exp.read_text(encoding="utf-8"))])
+
+    def test_popup_saves_a_selection_inside_a_code_block(self):
+        body = '<pre><code class="language-python">def one():\n    return 1\n\ndef two():\n    return 2</code></pre>'
+        out, seen = self.save("https://example.org/post/2", page(body), select("return 1", "def two():"))
+        self.assertTrue(out["selectionOffered"])
+        self.assertEqual([(o["code_normalized"], o["excerpt"]) for o in seen], [(True, True)])
+        self.assertEqual(self.code_in_library(), [("python", "return 1\n\ndef two():")])
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+IMAGE_TEXT = "# 架构图\n\n" + "图里画的是三层结构：接入层、服务层、存储层，箭头从上到下。" * 12
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class ExtensionE2E(ServerCase):
+    """扩展的四种动作（T10，docs/07-EXTENSION.md 第 7 节的 E2–E7、E9、E10、E12）。右键菜单点不到，直接调后台脚本里的 handleMenu。"""
+    URL = "https://example.org/post/7"
+    CODE = '<pre><code class="language-python">def one():\n    return 1\n\ndef two():\n    return 2</code></pre>'
+
+    def run_case(self, case: str, as_: str = "writer", **job) -> tuple[dict, list[tuple[str, dict]]]:
+        """返回 (浏览器里看到的, 中心机队列里处理过的 [(任务类型, 参数)])。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            ext = Path(tmp) / "ext"
+            shutil.copytree(Path(__file__).parent.parent / "extension", ext)
+            manifest = json.loads((ext / "manifest.json").read_text(encoding="utf-8"))
+            manifest["host_permissions"] = ["<all_urls>"]            # 测试里没有“用户点了图标”这一下，权限直接给
+            (ext / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            src, dst = Path(tmp) / "job.json", Path(tmp) / "out.json"
+            src.write_text(json.dumps({"ext": str(ext), "hub": self.base, "token": self.tokens[as_], "case": case, **job},
+                                      ensure_ascii=False), encoding="utf-8")
+            p = subprocess.Popen(["node", str(E2E / "extension.js"), str(src), str(dst)], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            seen, deadline = [], time.time() + 150
+            try:
+                while p.poll() is None and time.time() < deadline:   # 测试里没有起队列线程：这里替它做任务
+                    row = self.store.queue_next()
+                    if row:
+                        seen.append((row["kind"], json.loads(row["opts"])))
+                        self.app._run_task(row)
+                    else:
+                        time.sleep(0.1)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                log = p.communicate()[0]
+            self.assertEqual(p.returncode, 0, log)
+            out = json.loads(dst.read_text(encoding="utf-8"))
+        self.assertNotIn("error", out, out.get("error"))
+        self.assertEqual(out["pageErrors"], [])
+        return out, seen
+
+    def items(self) -> list:
+        return self.store.items_page(None, None, 50, 0)[0]
+
+    def body_of(self, row) -> tuple[dict, str]:
+        return pipeline.read_frontmatter(self.root / row["doc_path"])
+
+    def test_not_configured_opens_options(self):
+        out, seen = self.run_case("not_configured_opens_options", url=self.URL, html=page(self.CODE))
+        self.assertEqual((out["menu"]["level"], out["menu"]["setup"], out["opened"]), ("bad", True, 1), out)
+        self.assertEqual(out["badge"]["text"], "!")
+        self.assertIn("还没有设置", out["badge"]["title"])
+        self.assertIn("还没有设置", out["notice"])
+        self.assertIn("去设置", out["notice"])
+        self.assertTrue(out["formHidden"])
+        self.assertEqual((seen, self.items()), ([], []))
+
+    def test_options_save_and_test(self):
+        out, _ = self.run_case("options_save_and_test")
+        self.assertIn("已连接，设备名 writer", out["msg"])
+        self.assertTrue(out["describeDefault"])
+        self.assertEqual(out["stored"], {"url": self.base, "token": self.tokens["writer"], "describe": False})
+        self.assertIn("不合法", out["bad"])
+
+    def test_save_page(self):
+        out, seen = self.run_case("menu", menu="kb-page", url=self.URL, html=page(self.CODE))
+        self.assertEqual(out["menu"]["level"], "ok", out)
+        self.assertRegex(out["menu"]["text"], r"^页面已入库 · 分类 \S+")
+        self.assertEqual((out["badge"]["text"], out["badge"]["title"], out["leftover"]), ("✓", out["menu"]["text"], 0))
+        self.assertEqual(out["last"], "刚才：" + out["menu"]["text"])
+        self.assertEqual([(k, o["code_normalized"], o["excerpt"]) for k, o in seen], [("add", True, False)])
+        (row,) = self.items()
+        meta, body = self.body_of(row)
+        self.assertEqual(meta["source_url"], self.URL)
+        idem = json.loads(self.store.meta_get("idem") or "{}")                      # T22：右键菜单的请求带了 Idempotency-Key
+        self.assertEqual([(k.split(":")[0], len(k.split(":")[1]), v["path"]) for k, v in idem.items()], [("writer", 36, "/v1/add")])
+        self.assertEqual([(b.lang, b.text) for b in cb.fenced(body)], [("python", "def one():\n    return 1\n\ndef two():\n    return 2")])
+
+    def test_save_selection(self):
+        html = page("<p>先看这一段说明：" + "函数一返回一，函数二返回二，中间隔一个空行。" * 12 + "</p>" + self.CODE + "<p>后面这段不要。</p>")
+        out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=html, setup=select("先看这一段说明", "return 2"))
+        self.assertEqual(out["menu"]["level"], "ok", out)
+        self.assertRegex(out["menu"]["text"], r"^选中的 \d+ 个字已入库")
+        self.assertEqual([(k, o["code_normalized"], o["excerpt"]) for k, o in seen], [("add", True, True)])
+        (row,) = self.items()
+        meta, body = self.body_of(row)
+        self.assertEqual(meta["source_url"], self.URL)
+        self.assertIn("先看这一段说明", body)
+        self.assertNotIn("后面这段不要", body)
+        self.assertEqual([(b.lang, b.text) for b in cb.fenced(body)], [("python", "def one():\n    return 1\n\ndef two():\n    return 2")])
+
+    def test_save_selection_inside_code(self):
+        out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=page(self.CODE), setup=select("return 1", "def two():"))
+        self.assertEqual((out["menu"]["level"], out["badge"]["text"]), ("warn", "!"), out)        # 只有两行：太短，留给用户确认
+        self.assertIn("等你确认后入库", out["menu"]["text"])
+        (row,) = self.items()
+        self.assertEqual([(b.lang, b.text) for b in cb.fenced(self.body_of(row)[1])], [("python", "return 1\n\ndef two():")])
+
+    def test_selection_menu_without_selection_saves_page(self):
+        out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=page(self.CODE))
+        self.assertRegex(out["menu"]["text"], "^页面已入库")
+        self.assertEqual([o["excerpt"] for _, o in seen], [False])
+
+    def test_save_as_link(self):
+        head = '<meta name="description" content="一篇讲向量数据库选型的文章"><link rel="icon" href="/static/fav.png">'
+        out, seen = self.run_case("save_as_link", url=self.URL, html=page(self.CODE, head), title="向量数据库选型笔记", topic="数据库",
+                                  note="选型时再看", tags="#选型，向量库, 选型", routes={"https://example.org/static/fav.png": {"type": "image/png", "b64": "iVBORw0KGgo="}})
+        self.assertEqual((out["modeBefore"], out["button"], out["title"], out["mode"], out["rememberedButton"]),
+                         ("true", "存为网址", "测试页", "link", "存为网址"), out)
+        self.assertIn("让模型写一句简介", out["hint"])
+        self.assertTrue(out["articleFieldsHidden"])
+        self.assertIn("网址已收藏", out["first"])
+        self.assertIn("主题：数据库", out["result"])
+        self.assertIn("简介：测试简介：向量数据库选型笔记", out["result"])
+        self.assertTrue(out["tagFieldShown"])
+        self.assertIn("标签：选型、向量库", out["first"])                 # 自己填的标签马上就显示
+        self.assertIn("标签：选型、向量库、示例", out["result"])          # 模型给的补在后面
+        self.assertIn("已经收藏过", out["second"])
+        self.assertEqual((out["menuAgain"]["level"], out["menuAgain"]["text"]), ("warn", "这个网址已经收藏过"))
+        self.assertEqual((out["menuFirst"]["level"], out["menuFirst"]["text"]), ("ok", "网址已收藏，简介和标签稍后补上"))
+        self.assertEqual([k for k, _ in seen], ["linkinfo", "linkinfo"])
+        self.assertEqual((seen[0][1]["description"], seen[0][1]["excerpt"][:3]), ("一篇讲向量数据库选型的文章", "测试页"))
+        rows = self.items()                                          # 两篇“网址”文档（数据库、未分组），没有正文文档
+        self.assertEqual([r["kind"] for r in rows], ["link"] * 2)
+        row = next(r for r in rows if "数据库" in r["title"])
+        meta, body = self.body_of(row)
+        self.assertEqual(meta["trust"], "external")
+        self.assertEqual(body.count(self.URL), 1)
+        self.assertIn("向量数据库选型笔记", body)
+        self.assertIn("选型时再看", body)
+        self.assertIn("  简介：测试简介：向量数据库选型笔记", body)
+        self.assertIn("  标签：选型、向量库、示例", body)
+        self.assertIn("<!-- icon: https://example.org/static/fav.png -->", body)
+        self.assertNotIn("def one()", body)
+
+    def test_open_input_window(self):
+        """E8（T11）：调出输入框。第一次开一个小窗口，再按回到同一个；弹窗里的按钮也一样；关掉后再按重新开。"""
+        out, seen = self.run_case("open_input_window", url=self.URL, html=page(self.CODE))
+        self.assertEqual(out["commands"], ["_execute_action", "open-input", "save-selection"])
+        self.assertEqual([r[0] for r in out["keyRows"]], ["_execute_action", "save-selection", "open-input"])   # 设置页列出三个快捷键
+        self.assertIn("调出输入框", out["keyRows"][2][1])
+        self.assertEqual(out["url"], self.base + "/?mini=1")
+        self.assertEqual((out["first"]["opened"], out["win"]["type"]), (True, "popup"))
+        self.assertEqual((out["second"]["opened"], out["second"]["id"], out["countAfterSecond"]), (False, out["first"]["id"], 1))
+        self.assertEqual((out["isMini"], out["logo"], out["countAfterPopup"]), (True, 0, 1))
+        self.assertIn("关闭窗口", out["hint"])
+        self.assertEqual(out["urlAfterLogin"], self.base + "/?mini=1")                # 登录、换路由之后参数还在
+        self.assertTrue(out["closedByEsc"])
+        self.assertEqual((out["third"]["opened"], out["countAfterReopen"]), (True, 1))
+        self.assertNotEqual(out["third"]["id"], out["first"]["id"])
+        self.assertEqual(out["saveSelection"]["level"], "ok", out["saveSelection"])   # 没有选中：保存整页
+        self.assertEqual([k for k, _ in seen], ["add"])
+
+    def test_link_only_menu_uses_link_text(self):
+        html = page('<p>参考 <a href="https://docs.example.net/guide">官方\n  上手指南</a>。</p>')
+        out, seen = self.run_case("menu", menu="kb-link-only", url=self.URL, html=html, info={"linkUrl": "https://docs.example.net/guide"},
+                                  storage={"describe": False})
+        self.assertEqual((out["menu"]["level"], out["menu"]["text"]), ("ok", "网址已收藏"), out)
+        self.assertEqual(seen, [])                                   # 设置里关掉了“生成简介和标签”：不排后台任务
+        (row,) = self.items()
+        body = self.body_of(row)[1]
+        self.assertIn("[官方 上手指南](https://docs.example.net/guide)", body)
+        self.assertNotIn(self.URL, body)
+
+    def image_case(self, src: str, routes: dict, **kw):
+        self.app.cfg.data["llm"]["external"]["vision_model"] = "mock-vision"
+        html = page(f'<p>下面是架构图。</p><img src="{src}" alt="架构">').replace("<title>测试页</title>", "<title>系统架构说明</title>")
+        with mock.patch.object(LLM, "transcribe_image", return_value=IMAGE_TEXT):
+            return self.run_case("menu", menu="kb-image", url=self.URL, html=html, routes=routes, **kw)
+
+    def test_save_image_same_origin(self):
+        src = "https://example.org/img/arch%20v2.png?w=800"
+        out, seen = self.image_case(src, {src: {"type": "image/png", "b64": base64.b64encode(PNG).decode()}}, info={"srcUrl": src})
+        self.assertEqual((out["menu"]["level"], out["menu"]["via"]), ("ok", "page"), out)
+        self.assertRegex(out["menu"]["text"], "^图片已入库")
+        (row,) = self.items()
+        meta = self.body_of(row)[0]
+        self.assertEqual((meta["origin_url"], meta["origin_title"]), (self.URL, "系统架构说明"))
+        self.assertRegex(row["source_key"], r"/arch_v2-\w+\.png$")
+        item = self.call("GET", f"/v1/admin/items/{row['id']}")[1]
+        self.assertEqual((item["origin_url"], item["origin_title"]), (self.URL, "系统架构说明"))
+
+    def test_save_image_without_extension_gets_one_from_type(self):
+        src = "https://example.org/media/9f3a"
+        out, _ = self.image_case(src, {src: {"type": "image/png", "b64": base64.b64encode(PNG).decode()}}, info={"srcUrl": src})
+        self.assertEqual(out["menu"]["via"], "page", out)
+        self.assertRegex(self.items()[0]["source_key"], r"/9f3a-\w+\.png$")
+
+    def test_save_image_cross_origin_fallback(self):
+        src = "https://img.other.example/pic.png"                    # 跨域、不带允许跨域的响应头：页面里读不到
+        routes = {src: {"type": "image/png", "b64": base64.b64encode(PNG).decode(), "blocked": True}}
+        with mock.patch("kb.fetch.fetch", return_value=(PNG, src, "image/png", "direct")) as fetch:
+            out, seen = self.image_case(src, routes, info={"srcUrl": src})
+        self.assertEqual((out["menu"]["level"], out["menu"]["via"]), ("ok", "hub"), out)
+        self.assertEqual(fetch.call_args[0][0], src)
+        self.assertEqual([(o["origin_url"], o["origin_title"]) for _, o in seen], [(self.URL, "系统架构说明")])
+        meta = self.body_of(self.items()[0])[0]
+        self.assertEqual((meta["source_url"], meta["origin_url"]), (src, self.URL))
+
+    def test_save_image_fallback_fails_with_reason(self):
+        src = "https://img.other.example/secret.png"
+        with mock.patch("kb.fetch.fetch", side_effect=OSError("HTTP Error 403: Forbidden")):
+            out, _ = self.image_case(src, {src: {"type": "image/png", "b64": base64.b64encode(PNG).decode(), "blocked": True}}, info={"srcUrl": src})
+        self.assertEqual((out["menu"]["level"], out["menu"]["via"], out["badge"]["text"]), ("bad", "hub", "!"), out)
+        self.assertRegex(out["menu"]["text"], "^保存失败：.*403")
+        self.assertEqual(out["badge"]["title"], out["menu"]["text"])
+        self.assertIn("刚才：保存失败", out["last"])
+
+    def test_popup_article_selection_preview_and_later(self):
+        html = page("<p>先看这一段说明：函数一返回一。</p>" + self.CODE)
+        out, seen = self.run_case("popup_article", url=self.URL, html=html, setup=select("先看这一段说明", "返回一。"), uncheck=True, later=True)
+        self.assertEqual((out["selection"]["shown"], out["selection"]["checked"], out["selection"]["quote"]), (True, True, "先看这一段说明：函数一返回一。"), out)
+        self.assertIn("已选中 15 个字", out["selection"]["info"])
+        self.assertEqual((out["button"], out["buttonAfter"], out["moreOpen"]), ("保存选中内容", "保存", False))
+        self.assertIn("已入库", out["result"])
+        self.assertEqual(out["actions"], ["在知识库里打开"])
+        self.assertEqual([(o["excerpt"], o["later"]) for _, o in seen], [(False, True)])
+        idem = json.loads(self.store.meta_get("idem") or "{}")                      # T22：弹窗的“保存”也带
+        self.assertEqual([v["path"] for v in idem.values()], ["/v1/add"])
+
+    def test_readonly_token(self):
+        out, seen = self.run_case("readonly_token", as_="reader", url=self.URL, html=page(self.CODE))
+        self.assertIn("只有读权限", out["notice"])
+        self.assertEqual((out["disabled"], out["disabledInLinkMode"]), (True, True))
+        self.assertEqual(out["menu"]["level"], "bad")
+        self.assertEqual((seen, self.items()), ([], []))
+
+    def test_vault_from_extension(self):
+        secret = "root 密码是 correct-horse-battery"
+        out, _ = self.run_case("vault_from_extension", as_="admin", password="first-password-1", password2="second-password-2",
+                               label="路由器", secret=secret)
+        self.assertTrue(out["groups"] and all(re.fullmatch(r"[A-Z2-7]{4}", g) for g in out["groups"]), out["groups"])
+        self.assertEqual(out["codeButtons"], ["复制", "我已经记下了"])
+        self.assertTrue(out["codeStillShown"])
+        self.assertIn("主密码不对", out["wrong"])
+        self.assertEqual((out["read"], out["warnNormally"], out["warnWhileLocked"]), (secret, False, False))
+        self.assertNotEqual(out["newGroups"], out["groups"])
+        self.assertIn("公钥和你的私钥对不上", out["warn"])
+        self.assertEqual((out["warnHasClose"], out["warnAfterEsc"]), (False, True))
+        dump = b"".join(f.read_bytes() for f in self.root.rglob("*") if f.is_file() and f.stat().st_size < 5_000_000)
+        self.assertNotIn(b"correct-horse-battery", dump)             # 服务器上只有密文
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+def cn_date(iso: str) -> str:
+    """网页列表里日期的写法：今年的“12 月 6 日”，别的年份带上年。"""
+    y, m, d = map(int, iso.split("-"))
+    return ("" if y == time.localtime().tm_year else f"{y} 年 ") + f"{m} 月 {d} 日"
+
+
+class HomeCase(ServerCase):
+    """在真的浏览器里登录、操作，再到后端核对。"""
+
+    def run_case(self, case: str, **job) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "job.json", Path(tmp) / "out.json"
+            src.write_text(json.dumps({"base": self.base, "token": self.tokens[job.pop("as_", "writer")], "case": case, **job}, ensure_ascii=False), encoding="utf-8")
+            p = subprocess.run(["node", str(E2E / self.SCRIPT), str(src), str(dst)], capture_output=True, text=True, timeout=240)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            out = json.loads(dst.read_text(encoding="utf-8"))
+        self.assertNotIn("error", out, out.get("error"))
+        self.assertEqual(out["pageErrors"], [])
+        return out
+
+    SCRIPT = "home.js"
+
+
+class BrowseE2E(HomeCase):
+    """T18：/排行 和 /网址 逐条查找，电脑和手机各走一遍。"""
+
+    def go(self, **job):
+        from tests.test_browse import Library
+        Library.build(self)
+        out = self.run_case("browse", **job)
+        self.assertTrue(out["menuHasRank"])
+        self.assertTrue(out["rankTitle"].startswith("3 个开源项目 · 按星标数 · 星标数最近一次更新是 " + cn_date("2026-12-06")), out["rankTitle"])
+        self.assertEqual(out["rankRows"], [["1", "astral-sh/uv", "74.2k", ""], ["2", "reviewdog/reviewdog", "8.1k", "久未更新"], ["3", "someone/nostars", "", ""]])
+        self.assertEqual(out["rankSorts"], ["星标多的在前", "最近有提交的在前", "最近存入的在前"])
+        self.assertEqual((out["rankStray"], out["linkStray"]), ([], []))           # 没有按钮时不能漏出一个 "null"
+        self.assertEqual(out["rankByAdded"], ["someone/nostars", "reviewdog/reviewdog", "astral-sh/uv"])
+        self.assertEqual(out["rankFiltered"], ["reviewdog/reviewdog"])
+        self.assertIn("6 个网址 · 在标题、网址、说明和标签里找“评审”", out["linkTitle"])
+        rows = {r[0]: r for r in out["linkRows"]}
+        self.assertEqual(rows["Conventional Comments"][1:5], ["https://conventionalcomments.org/", "_blank", "noopener noreferrer", "conventionalcomments.org"])
+        self.assertEqual(rows["reviewdog 书签"][5], "网址：代码评审|已入库")              # 书签那一行留着，并标出这个网址也入库了
+        self.assertEqual(rows["如何做好一次代码评审"][5], "已入库的网页")
+        self.assertGreaterEqual(out["linkMarks"], 6)                                   # 命中的词加粗
+        self.assertEqual(out["domains"][0], "github.com3")
+        self.assertIn("只看 github.com", out["domainTitle"])
+        self.assertEqual(len(out["domainRows"]), 3)
+        self.assertTrue(all(h.startswith("github.com/") for h in out["domainRows"]), out["domainRows"])
+        self.assertEqual(out["domainsAfter"], out["domains"])
+        self.assertTrue(out["copied"].startswith("https://"), out["copied"])
+        self.assertTrue(out["openedTitle"])
+        self.assertEqual(out["backRows"], 6)
+        self.assertIn("没有找到带“没有这个词”的网址", out["emptyText"])
+        self.assertTrue(any("排行" in t and "只能在查找时用" in t for t in out["addModeRank"]), out["addModeRank"])
+        self.assertEqual(set(out["overflow"].values()), {True}, out["overflow"])
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_browse import Library
+        self.put = lambda *a, **k: Library.put(self, *a, **k)
+
+    def test_desktop_light(self):
+        self.go()
+
+    def test_phone_dark(self):
+        self.go(scheme="dark", **PHONE)
+
+
+class RelatedE2E(HomeCase):
+    """T19：阅读区里的“库里相关的”、存完之后的“库里相关的”。"""
+
+    def text(self, title, body, tags):
+        return f"# {title}\n\n" + "".join(f"{body}第 {i} 条和别的都不一样，编号 {i * 13}。\n\n" for i in range(14)) + f"TAGS={tags}\n"
+
+    def go(self, **job):
+        from tests.test_related import Lib
+        up = lambda name, text: self.upload(name, text, category="dev")[1]["results"][0]      # noqa: E731
+        a = up("a.md", self.text("RAG 评测笔记", "检索评测先定问题集，工具见 https://github.com/explodinggradients/ragas 。", "RAG,评测"))
+        b = up("b.md", self.text("检索评测踩过的五个坑", "只看命中率不看排在第几，是最常见的坑。", "RAG,评测"))
+        d = up("d.md", self.text("孤零零的一篇", "搬家时纸箱要按房间编号。", "搬家"))
+        self.assertEqual([x["status"] for x in (a, b, d)], ["archived"] * 3, (a, b, d))
+        Lib.put(self, "c0ffee0001", "explodinggradients/ragas", source_type="repo", repo="explodinggradients/ragas",
+                source_url="https://github.com/explodinggradients/ragas", captured_at="2026-03-02")
+        note = "向量检索的评测记录\n" + "这一轮换了切分方式，命中率从六成到七成五。" * 12 + "\nTAGS=RAG,评测"
+        fake = HomeFlowE2E.fake_qmd
+        stop = threading.Event()
+
+        def work():                                  # 测试里没有起队列线程：这里替它做任务
+            while not stop.is_set():
+                row = self.store.queue_next()
+                if row:
+                    self.app._run_task(row)
+                else:
+                    time.sleep(0.1)
+        t = threading.Thread(target=work, daemon=True)
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)):
+            t.start()
+            try:
+                out = self.run_case("related", query="先定问题集", lonely="纸箱要按房间编号", lonelyTitle="孤零零", note=note, **job)
+            finally:
+                stop.set()
+                t.join(20)
+        self.assertRegex(out["head"], r"^库里相关的\s*2 篇$")
+        self.assertEqual(out["rows"][0][:3], ["explodinggradients/ragas", "开源", "这篇里提到了它"])
+        self.assertEqual(out["rows"][0][3], cn_date("2026-03-02"))
+        self.assertEqual(out["rows"][1][:3], ["检索评测踩过的五个坑", "笔记", "同标签：RAG、评测"])
+        self.assertEqual(out["order"][-2:], ["related", "reader-foot"])          # 在正文和底部按钮之间
+        self.assertEqual((out["opened"], out["openedAfter"], out["openedCount"]), ("explodinggradients/ragas", "RAG 评测笔记", 1))
+        self.assertEqual(out["lonelyBoxes"], 0)
+        self.assertNotIn("相关", out["lonelyText"])                              # 不写“没有相关的”
+        self.assertEqual(out["kind"], "笔记")
+        self.assertEqual((out["foldSummary"], out["foldOpen"]), ("库里相关的 2 篇", True))
+        self.assertEqual(sorted(out["foldRows"]), ["RAG 评测笔记", "检索评测踩过的五个坑"])
+        self.assertEqual(set(out["foldWhy"]), {"同标签：RAG、评测"})
+        self.assertIn(out["receiptOpened"], out["foldRows"])
+        self.assertEqual(set(out["overflow"].values()), {True}, out["overflow"])
+
+    def test_desktop_light(self):
+        self.go()
+
+    def test_phone_dark(self):
+        self.go(scheme="dark", **PHONE)
+
+
+class IdemE2E(HomeCase):
+    """T22：网页提交带 Idempotency-Key；响应丢了再点一次不会存两遍。"""
+
+    def test_lost_response_then_retry_is_one_reminder(self):
+        out = self.run_case("idem_retry")
+        self.assertIn("连不上服务器", out["failToast"])
+        self.assertEqual(out["kept"], "明天 9 点 给服务器续费")                       # 输入还在
+        self.assertIn("已设好提醒", out["done"])
+        a, b, c = out["keys"]
+        self.assertRegex(a, r"^[0-9a-f-]{36}$")
+        self.assertEqual(a, b)                                                        # 再点一次：同一个键
+        self.assertNotEqual(c, a)                                                     # 另一条：新的键
+        self.assertRegex(out["addKey"], r"^[0-9a-f-]{36}-m$")
+        texts = sorted(r["text"] for r in self.call("GET", "/v1/reminders", token="writer")[1]["reminders"])
+        self.assertEqual(texts, ["另一件事", "给服务器续费"])
+        saved = json.loads(self.store.meta_get("idem"))
+        self.assertEqual(sorted(v["path"] for v in saved.values()), ["/v1/add", "/v1/reminders", "/v1/reminders"])
+
+
+class ReviewE2E(HomeCase):
+    """T21：/回顾 和空闲主页上的那一行。"""
+
+    def seed(self):
+        from tests.test_review import Lib
+        now, day = time.time(), 86400
+        put = lambda title, ago, **kw: Lib.put(self, title, days_ago=0, at=now - ago * day, **kw)     # noqa: E731
+        for i in range(30):
+            put(f"旧文档 {i}", 100 + i * 5 + (30 if i > 20 else 0), kind="md")                          # 避开“去年的这一周”
+        self.shared = put("RAG 检索评测：我们踩过的五个坑", 208, kind="md", tags=["RAG", "评测"])
+        put("RAG 评测到底该测什么", 0.01, tags=["RAG", "评测"])
+        put("explodinggradients/ragas", 0.02, kind="repo", tags=["Agent"])
+        put("一条备忘", 0.03, kind="memo")
+        put("四天前的笔记", 4, kind="md", tags=["Agent"])
+        put("二十天前的网页", 20, tags=["显卡"])
+        self.oldest = put("Agents in production: what we learned", 19.5, later=1, category="ai")
+        put("PostgreSQL 18 的异步 I/O 到底快了多少", 12.2, later=1)
+        self.store.set_fields(put("这周看完的", 40, later=2), updated_at=now - day)
+        put("私密的新增", 0.5, privacy="local", tags=["机密"], later=1)
+        put("待确认的", 1, status="review")
+        put("失败的", 1, status="failed")
+
+    def go(self, **job):
+        self.seed()
+        fake = HomeFlowE2E.fake_qmd
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)):
+            out = self.run_case("review", **job)
+        a = out["first"]
+        self.assertIn("这一周存了什么，哪些还没看", out["menu"])
+        self.assertRegex(a["title"], r"^最近 7 天 · \d+ 月 \d+ 日 – \d+ 月 \d+ 日7 天30 天$")
+        self.assertEqual(a["seg"], [["7 天", "true"], ["30 天", "false"]])
+        self.assertEqual(a["cards"], [["added", "存入", "4", ""], ["later", "待看还没看", "2", "这周看完 1 篇"], ["pending", "等你处理", "2", "1 待确认 · 1 失败"]])
+        self.assertEqual(a["spark"], 7)
+        self.assertRegex(a["sparkLabel"], r"^每天存入：(\d+、){6}\d+$")
+        self.assertEqual(sum(map(int, a["sparkLabel"].split("：")[1].split("、"))), 4)
+        self.assertEqual(a["kinds"], ["备忘 1", "笔记 1", "开源 1", "网页 1"])
+        self.assertEqual(a["tags"], ["Agent2", "RAG1", "评测1"])                            # 私密那篇的标签不在里面
+        self.assertEqual([r[0] for r in a["oldest"]], ["Agents in production: what we learned", "PostgreSQL 18 的异步 I/O 到底快了多少"])
+        self.assertRegex(a["oldest"][0][1], r"^网页aiexample\.com放了 19 天标为已读$")
+        self.assertEqual(a["sections"], ["放得最久的待看", "以前存的，也许现在用得上换一批"])
+        self.assertEqual(len(a["old"]), 3)
+        self.assertEqual(a["old"][0][:2], ["RAG 检索评测：我们踩过的五个坑", "和这周存的《RAG 评测到底该测什么》同标签：RAG、评测"])
+        self.assertRegex(a["old"][0][2], r"^笔记dev(自己写的)?\d{4} 年 \d+ 月 \d+ 日存入$")
+        for row in a["old"][1:]:
+            self.assertRegex(row[1], r"^\d+ 个月前存的，之后没有动过$")
+        self.assertEqual((out["placeholder"], out["chip"], out["stray"]), ("后面可以跟天数，例如 30", ["/回顾"], []))
+        self.assertTrue(out["overflow"]["review"])
+        self.assertTrue(out["reshuffled"])
+        b = out["second"]
+        self.assertEqual((b["cards"], b["old"][0][0]), (a["cards"], a["old"][0][0]))          # 数字不变；同标签的那篇还在
+        self.assertNotEqual([r[0] for r in b["old"]], [r[0] for r in a["old"]])
+        self.assertEqual(out["markButtons"], 2)
+        self.assertEqual(self.store.get(self.oldest)["later"], 2)
+        c = out["thirty"]
+        self.assertRegex(c["title"], r"^最近 30 天 · ")
+        self.assertEqual((c["cards"][0][2], c["spark"], c["seg"][1]), ("7", 0, ["30 天", "true"]))
+        self.assertEqual(c["cards"][1][3], "这 30 天看完 2 篇")                               # 刚才标了一篇
+        self.assertEqual(out["backToSeven"], ["", ["4", "1", "2"]])
+        self.assertEqual(out["afterTag"], ["Agent", 0])
+        return out
+
+    def test_review_light(self):
+        out = self.go()
+        self.assertLess(out["cardsLeft"][0] * 3, out["cardsLeft"][1])                         # 三列
+
+    def test_review_dark_phone(self):
+        out = self.go(scheme="dark", **PHONE)
+        self.assertGreater(out["cardsLeft"][0], out["cardsLeft"][1] - 4)                      # 手机上“存入”占一整行
+
+    def test_reader_has_two_cards_and_no_buttons(self):
+        self.seed()
+        out = self.run_case("review", as_="reader", emptyOnly=True)
+        a = out["first"]
+        self.assertEqual([c[:3] for c in a["cards"]], [["added", "存入", "4"], ["later", "待看还没看", "2"]])
+        self.assertLess(out["cardsLeft"][0] * 3, out["cardsLeft"][1])                         # 两张卡片仍按三列的宽度靠左
+        self.assertRegex(a["oldest"][0][1], r"放了 19 天$")                                   # 没有“标为已读”
+        self.assertEqual(len(a["old"]), 3)
+
+    def test_nothing_new(self):
+        from tests.test_review import Lib
+        for i in range(9):
+            Lib.put(self, f"旧文档 {i}", days_ago=0, at=time.time() - (200 + i * 7) * 86400, kind="md")
+        out = self.run_case("review", emptyOnly=True)
+        a = out["first"]
+        self.assertEqual((a["cards"], a["kinds"], a["old"], a["sections"]), ([], [], [], []))
+        self.assertEqual(a["empty"], "这 7 天没有存新东西点左边的加号存一篇。")
+        Lib.put(self, "第十篇旧的", days_ago=0, at=time.time() - 300 * 86400, kind="md")
+        a = self.run_case("review", emptyOnly=True, scheme="dark")["first"]
+        self.assertEqual(a["empty"], "这 7 天没有存新东西点左边的加号存一篇，或者看看下面这几篇以前存的。")
+        self.assertEqual((a["cards"], len(a["old"]), a["sections"]), ([], 3, ["以前存的，也许现在用得上换一批"]))
+
+    def test_weekline(self):
+        self.seed()
+        out = self.run_case("weekline")
+        self.assertEqual((out["text"], out["bold"]), ("这一周存了 4 篇，待看里有 2 篇还没看", ["4", "2"]))
+        self.assertEqual((out["order"], out["closeLabel"]), ([22, True], "这周不再提示"))
+        self.assertNotRegex(out["docTitle"], r"^\(")                                          # 不是通知：不改页面标题
+        self.assertRegex(out["seen"], r"^\d{4}-W\d\d$")
+        self.assertEqual((out["afterClose"], out["inMini"], out["afterOpen"]), (False, False, False))
+        self.assertEqual(out["opened"], [["/回顾"], out["seen"]])
+        self.assertTrue(out["overflow"])
+
+    def test_weekline_drops_the_zero_half(self):
+        from tests.test_review import Lib
+        Lib.put(self, "只有待看", days_ago=0, at=time.time() - 30 * 86400, later=1)
+        out = self.run_case("weekline", scheme="dark", **PHONE)
+        self.assertEqual((out["text"], out["bold"]), ("待看里有 1 篇还没看", ["1"]))
+
+
+class TrashE2E(HomeCase):
+    """T20：删除后的“撤销”（主页），后台的回收站页。"""
+
+    def test_delete_undo(self):
+        iid = self.upload("a.md", self.doc("venv 用法"), category="dev")[1]["results"][0]["id"]
+        path = self.store.get(iid)["doc_path"]
+        fake = HomeFlowE2E.fake_qmd
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)), \
+                mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("delete_undo", query="venv")
+        self.assertIn("会先放进回收站，保留 30 天", out["confirmText"])
+        self.assertEqual(out["confirmFocus"], "取消")
+        self.assertRegex(out["toast"], r"^已删除《venv 用法》，30 天内可以在回收站找回撤销$")
+        self.assertTrue(out["rowHidden"])
+        self.assertEqual(out["afterUndo"], ["venv 用法"])
+        self.assertEqual(out["stillAt5s"], 1)
+        self.assertGreater(out["goneAfterMs"], 7000)
+        self.assertEqual(self.store.get(iid)["status"], "removed")                    # 第二次删了没撤销
+        self.assertTrue((self.cfg.path("state").parent / "trash" / iid / "doc.md").is_file())
+        self.assertFalse((self.root / path).exists())
+
+    def test_admin_trash(self):
+        a, b = (self.upload(f"{n}.md", self.doc(f"venv {n}"), category="dev")[1]["results"][0]["id"] for n in "ab")
+        d = self.upload("d.md", self.doc("拿不准的一篇", "拿不准"))[1]["results"][0]["id"]
+        with mock.patch("kb.manage.reindex", return_value=True):
+            self.call("DELETE", f"/v1/items/{a}", token="writer")
+            self.call("POST", f"/v1/admin/items/{d}/reject", {})
+            out = self.run_case("trash", as_="admin", restore=a)
+        self.assertEqual((out["badge"], out["title"]), ("2", "回收站"))
+        self.assertNotIn("warn", out["badgeClass"])                                   # 不是待办，不用警示色
+        rows = {r[0][:6]: r for r in out["rows"]}
+        self.assertRegex(rows["venv a"][0], r"^venv a笔记 · a-[0-9a-f]+\.md$")
+        self.assertEqual((rows["venv a"][1], rows["venv a"][2], rows["venv a"][3]), ("dev", "刚刚 · writer", "还留 30 天"))
+        self.assertEqual((rows["拿不准的一篇"[:6]][1], rows["拿不准的一篇"[:6]][2]), ("丢弃的草稿", "刚刚 · admin"))
+        self.assertIn("保留 30 天，到期自动清掉", out["note"])
+        self.assertRegex(out["foot"], r"^共 2 篇 · 占 \d+ (B|KB)$")
+        self.assertEqual((out["clearText"], out["clearPicked"]), ("清空回收站", "彻底删除 1 篇"))
+        self.assertIn("已放回 dev 分类。索引约 60 秒后更新，之后就能搜到", out["restoreToast"])
+        self.assertIn("去看看", out["restoreToast"])
+        self.assertEqual((out["badgeAfter"], out["itemsRows"]), ("1", 1))
+        self.assertIn("venv a", out["itemsText"])
+        self.assertIn("清空回收站？", out["clearDialog"])
+        self.assertIn("1 篇文档和它们的历史版本会被彻底删除，不能找回。", out["clearDialog"])
+        self.assertEqual(out["clearFocus"], "取消")
+        self.assertIn("回收站是空的", out["empty"])
+        self.assertTrue(out["badgeHidden"])
+        self.assertEqual(out["keepDays"], "30")
+        self.assertIn("回收站已关闭", out["closed"])
+        self.assertTrue(out["overflow"])
+        self.assertEqual(self.store.get(a)["status"], "archived")
+        self.assertEqual(self.store.get(d)["status"], "rejected")
+        self.assertFalse((self.cfg.path("state").parent / "trash" / d).exists())
+
+    def run_case(self, case, **job):
+        self.SCRIPT = "admin.js" if case == "trash" else "home.js"
+        return super().run_case(case, **job)
+
+
+class HomeE2E(HomeCase):
+    """主页（T6 起）：改正文和历史版本、图片、后台的两张表。"""
+
+    def test_edit_body_and_versions(self):
+        iid = self.upload("a.md", self.doc(extra="```bash\nexport A=1\n```"), no_llm=True, category="dev")[1]["results"][0]["id"]
+        new_body = "# 我改的\n\n" + "这是在网页里重写的正文。" * 20 + "\n\n```python\nprint('web')\n```\n"
+        out = self.run_case("edit_body_and_versions", id=iid, newBody=new_body)
+        self.assertIn("python -m venv", out["original"])
+        self.assertIn("还没有旧版本", out["emptyText"])
+        self.assertEqual(out["afterEdit"], new_body)
+        self.assertEqual(out["rows"], 1)
+        self.assertIn("有没保存的修改", out["confirmText"])                # 有改动时关闭要确认，默认焦点不在危险按钮上
+        self.assertEqual((out["confirmFocus"], out["stillOpen"]), ("继续编辑", 1))
+        old_lines = [ln for ln in out["original"].split("\n") if ln.strip()]
+        gone = [ln for ln in out["del"] if ln.strip()]                    # 差别是在浏览器里按行比出来的
+        self.assertTrue(set(gone) <= set(old_lines) and "export A=1" in gone and "# venv 用法" in gone, gone)
+        self.assertNotIn("```", gone)                                     # 两版都有的行不算改动
+        self.assertIn("# 我改的", out["add"])
+        self.assertRegex(out["barText"], r"和现在相比有 \d+ 行不同")
+        self.assertTrue(out["backOnForm"])
+        self.assertEqual(out["filled"], out["original"])                  # “填回正文”把它填回编辑框
+        self.assertEqual(out["afterRestore"], out["original"])            # 保存之后正文回到原样
+        self.assertEqual(out["rowsAfterRestore"], 2)                      # 被换下去的那版也留下了
+        meta, body = pipeline.read_frontmatter(self.root / self.store.get(iid)["doc_path"])
+        self.assertEqual(meta["revisions"], 2)
+        self.assertEqual(meta["code_sha256"], pipeline.code_meta(body)["code_sha256"])
+        self.assertEqual(len(pipeline.list_versions(self.cfg, iid)), 2)
+
+    def test_saved_image_shows(self):
+        import struct
+        import zlib
+        from tests.test_assets import Site
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 3, 2, 8, 2, 0, 0, 0)) \
+            + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xc0\x40\x20" * 3) * 2)) + chunk(b"IEND", b"")
+        site = Site()
+        self.addCleanup(site.close)
+        site.files["/ok.png"] = ("image/png", png, False)
+        url = site.page("/p", ["/ok.png", "/gone.png"])
+        r = process_source(self.cfg, self.store, url, Options(category="dev", no_llm=True))
+        self.assertEqual(r["status"], "archived", r)
+        out = self.run_case("image_shows", id=r["id"])
+        self.assertEqual(out["assets"], 1)
+        self.assertEqual(len(out["imgs"]), 1)
+        self.assertRegex(out["imgs"][0]["src"], rf"^/v1/items/{r['id']}/assets/[0-9a-f]{{12}}\.png$")
+        self.assertEqual((out["imgs"][0]["w"], out["imgs"][0]["h"]), (3, 2))          # 真的画出来了
+        self.assertEqual(out["external"], 0)                                          # 不去加载外站
+        self.assertEqual(len(out["missing"]), 1)
+        self.assertIn("没有存下来", out["missing"][0]["text"])
+        self.assertEqual(out["missing"][0]["href"], site.base + "/gone.png")
+
+    def test_llm_usage_table(self):
+        from kb import usage
+        out = self.run_case("llm_table", as_="admin")
+        self.assertIn("今天外部 0 次，本地 0 次", out["head"])
+        self.assertEqual((out["rows"], out["empty"]), ([], "这段时间没有调用过模型"))
+        self.assertIn("没有设每日上限", out["help"])
+        usage.record(self.store, "external", {"prompt_tokens": 120345, "completion_tokens": 8231}, calls=31)
+        usage.record(self.store, "local", calls=4)
+        self.cfg["llm"]["daily_external_calls"] = 200
+        out = self.run_case("llm_table", as_="admin")
+        self.assertIn("今天外部 31 次 / 上限 200，本地 4 次", out["head"])
+        self.assertEqual(out["rows"], [[usage.day(), "31", "120,345", "8,231", "4", "0", "0"]])
+        self.assertIn("每天最多调用外部模型 200 次", out["help"])
+
+
+    def test_backup_verified_badge(self):
+        from unittest import mock
+        from kb import backup
+        backup.create(self.cfg, self.store, check=False)
+        out = self.run_case("backup_badge", as_="admin", tag="none")
+        self.assertEqual((out["overview"]["badges"], out["system"]["badges"]), ([], []))      # 没验证过：什么都不加
+        backup.create(self.cfg, self.store)
+        out = self.run_case("backup_badge", as_="admin", tag="ok")
+        self.assertEqual(out["overview"]["badges"], [["badge ok", "已验证"]])
+        self.assertEqual(out["system"]["badges"], [["badge ok", "已验证"]])
+        with mock.patch.object(backup, "verify", return_value={"ok": False, "files": 5, "docs": 0, "problems": ["甲", "乙"]}):
+            backup.create(self.cfg, self.store)
+        out = self.run_case("backup_badge", as_="admin", tag="bad")
+        self.assertEqual(out["overview"]["badges"], [["badge warn", "验证没过（2 个问题）"]])
+        self.assertEqual(out["system"]["badges"], [["badge warn", "验证没过（2 个问题）"]])
+        self.assertIn("上次备份验证没过（2 个问题），可能恢复不出完整的库", out["overview"]["text"])   # 出现在“需要处理”里
+
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+PHONE = {"viewport": {"width": 390, "height": 780}, "touch": True}
+
+
+class HomeFlowE2E(HomeCase):
+    """T13b：主页的整套流程在电脑和手机两种宽度、亮暗两套配色下各走一遍，截图放在 tests/e2e/_out/。"""
+
+    def seed(self):
+        import time
+        a = self.upload("a.md", self.doc(extra="```bash\nexport A=1\n```\n\nTAGS=k8s,部署"), category="dev")[1]["results"][0]
+        self.upload("b.md", self.doc("pip 的缓存", extra="TAGS=k8s,缓存"), category="dev")
+        self.upload("c.md", self.doc("以后再看的一篇"), category="dev", later=True)
+        self.call("POST", "/v1/add", {"memo": "venv 记得先激活", "tags": "随手记"}, token="writer")
+        code, r, _ = self.call("POST", "/v1/reminders", {"text": "给域名续费", "due": time.time() - 120}, token="writer")
+        self.assertEqual(code, 200, r)
+        self.assertEqual(a["status"], "archived", a)
+        return a["id"]
+
+    def check(self, out, phone=False):
+        self.assertEqual(out["quick"][:2], ["最近", "开源"])
+        self.assertEqual(out["quick"][2:], ["待看1", "提醒1", "加密"])            # 数量只在大于 0 时显示
+        self.assertEqual(out["quickIcons"], 5)
+        self.assertEqual(out["dueRows"], 1)                                      # 到期的提醒直接列在输入框下面
+        self.assertGreaterEqual(out["results"], 2)
+        self.assertTrue(any("1 段代码" in m for m in out["meta"]), out["meta"])
+        self.assertEqual((out["sortInTitle"], out["filterPills"]), (1, 4))       # 排序在结果标题行；筛选行是四个选择框
+        self.assertEqual((out["clearBefore"], out["clearAfter"], out["chip"]), (False, True, ["/笔记"]))
+        self.assertIn("用语义检索再找一次", out["emptyButtons"])
+        self.assertIn("存一篇进来", out["emptyButtons"])
+        self.assertTrue(any("导入" in t and "只能在添加时用" in t for t in out["slashOff"]), out["slashOff"])
+        self.assertGreaterEqual(out["slashIcons"], 10)
+        if not phone:
+            self.assertIn("选择", out["slashFoot"])
+        self.assertEqual((out["kind"], out["tagsPrefill"], out["notePrefill"]), ("网址", "RAG笔记，评测", "讲得很清楚，周末看。"))
+        self.assertIn("认出来的", out["tagHint"])
+        self.assertEqual(out["checks"], ["待看"])                                 # 网址不支持私密；待看在前
+        self.assertEqual(out["addbarVisible"], phone)                            # 手机上“取消 / 添加”固定在底部
+        self.assertIn("已入库", out["taskText"])
+        self.assertTrue(out["remindDisabled"])
+        self.assertEqual(out["remindExamples"], ["明天 9 点", "周五下午 3 点", "每月 1 号"])
+        self.assertTrue(out["remindFilled"].startswith("明天 9 点"))
+        # 时间已过（T16）：说清楚、不让存、给三个改法；点了“1 小时后”就能存
+        self.assertRegex(out["pastBanner"], r"今天 00:00 已经过了（现在是 \d\d:\d\d）。改一下时间再存。")
+        self.assertTrue(out["pastDisabled"])
+        self.assertEqual(out["pastInvalid"], "true")
+        self.assertEqual(len(out["pastFixes"]), 3)
+        self.assertEqual(out["pastFixes"][0], "1 小时后")
+        self.assertIn(out["pastFixes"][1], ("今晚 8 点", "明晚 8 点"))
+        self.assertEqual(out["pastFixes"][2], "明天 0 点")
+        self.assertEqual((out["pastFixedBanner"], out["pastFixedInvalid"]), (0, None))
+        self.assertTrue(3300_000 < out["pastFixedDue"] <= 3600_000, out["pastFixedDue"])
+        # 像账号密码的短输入（T17）：只提示不拦；“改为加密”把第一行放进标签，内容不动
+        self.assertEqual(out["hintPlain"], 0)
+        # 两行的输入按现有规则识别为笔记（带换行的不算备忘），所以是笔记的那句话
+        self.assertEqual(out["hintText"], "看起来是账号和密码。笔记是明文保存的，会交给模型处理，能被查到，也会进备份。放进保险箱更合适。")
+        self.assertEqual((out["hintKind"], out["hintAddDisabled"]), ("笔记", False))
+        self.assertEqual((out["hintLabel"], out["hintAfter"]), ("阿里云测试机 47.98.12.6", 0))
+        self.assertEqual(out["hintBody"], "阿里云测试机 47.98.12.6\nroot Xk9#mP2vLq")
+        self.assertTrue(any(t.startswith("待处理") for t in out["menuItems"]), out["menuItems"])
+        self.assertEqual(out["themeSeg"], ["跟随系统", "浅色", "深色"])
+        self.assertEqual((out["themeAfter"], out["themeReset"]), ("dark", ""))
+        self.assertEqual(out["drawerTabs"], ["内容", "历史版本"])
+        self.assertTrue(any(t.startswith("Kubernetes") and "用过 2 次" in t for t in out["tagSuggest"]), out["tagSuggest"])
+        self.assertEqual({k: v for k, v in out["overflow"].items() if not v}, {})    # 没有横向滚动
+        if phone:
+            self.assertEqual(round(out["drawerWidth"]), 390)                            # 手机上抽屉是全屏
+        else:
+            self.assertEqual((out["keys"], out["ctrlK"]), (7, True))
+        # 网址真的带着标签存进去了：认出来的两个 + 手动加的一个
+        (p,) = (self.cfg.path("library") / "_links").glob("*.md")
+        text = p.read_text(encoding="utf-8")
+        self.assertIn("](https://example.com/rag-eval)", text)
+        self.assertIn("  标签：RAG笔记、评测、手动加的", text)
+        self.assertIn("网址：测试主题", text)
+
+    def fake_qmd(self, cfg, mode, query, coll, n, flt, timeout=30):
+        """代替 qmd：在入库的文档里按字面找，结果的样子和 qmd 给的一样（测试不碰这台机器的全局索引）。"""
+        rows = []
+        for p in sorted(self.cfg.path("library").rglob("*.md")):
+            meta, body = pipeline.read_frontmatter(p)
+            if query.lower() in body.lower():
+                rows.append({"file": f"qmd://{coll}/{p.relative_to(self.cfg.path('library')).as_posix()}", "title": meta.get("title") or p.stem,
+                             "score": 0.9, "line": 3, "snippet": body.strip()[:200], "metadata": meta})
+        return rows[:n]
+
+    def flow(self, **job):
+        iid = self.seed()
+        self.upload("id.md", self.doc("带密钥的", extra=f"身份证 {VALID_ID}"))          # 待处理 1 条：头像菜单里有一行
+        with mock.patch("kb.quick._page_info", return_value=("RAG 评测怎么做", "")), mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), \
+                mock.patch("kb.search._qmd", self.fake_qmd), mock.patch("kb.search._deep", lambda cfg, q, coll, n, flt, rerank: self.fake_qmd(cfg, "query", q, coll, n, flt)):
+            return self.run_case("home_flow", id=iid, query="venv", linkLine="RAG笔记 评测 https://example.com/rag-eval 讲得很清楚，周末看。", **job)
+
+    def test_desktop_light(self):
+        self.check(self.flow())
+
+    def test_desktop_dark(self):
+        self.check(self.flow(scheme="dark"))
+
+    def test_phone_light(self):
+        self.check(self.flow(**PHONE), phone=True)
+
+    def test_phone_dark(self):
+        self.check(self.flow(scheme="dark", **PHONE), phone=True)
+
+    def mini(self, **job):
+        self.seed()
+        for i in range(6):
+            self.upload(f"m{i}.md", self.doc(f"venv 笔记 {i}"), category="dev")
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", self.fake_qmd):
+            out = self.run_case("mini_mode", query="venv", viewport={"width": 720, "height": 520}, **job)
+        self.assertEqual(out["logo"], 0)                                         # 不显示标志
+        self.assertRegex(out["hint"], r"/ 命令.*添加.*Esc 关闭窗口")
+        self.assertLess(out["boxTop"], 70)                                       # 输入框贴着顶栏
+        self.assertTrue(out["focused"])
+        self.assertEqual(out["selected"], "venv")                                # 窗口得到焦点：全选
+        self.assertGreaterEqual(out["results"], 5)
+        self.assertFalse(out["hintWhileResults"])
+        self.assertLess(out["boxTopScrolled"], 20)                               # 结果滚动时输入框吸顶
+        self.assertTrue(out["stillMini"])
+        self.assertEqual((out["afterFirstEsc"], out["afterSecondEsc"]), (["", 0], 1))   # 先清空，再按才关窗口
+        self.assertTrue(out["overflow"])
+
+    def test_mini_mode_light(self):
+        self.mini()
+
+    def test_mini_mode_dark(self):
+        self.mini(scheme="dark")
+
+    def test_empty_library_guide(self):
+        out = self.run_case("empty_library")
+        self.assertIn("库里还没有东西", out["guide"])
+        self.assertIn("存第一篇", out["guide"])
+        self.assertTrue(out["quickHidden"] and out["overflow"])
+        out = self.run_case("empty_library", as_="reader")
+        self.assertIn("只有读权限", out["guide"])
+        self.assertNotIn("存第一篇", out["guide"])
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class AdminE2E(HomeCase):
+    """T13c：后台每一页、标签页的合并、分类建议、令牌对话框、两种边界状态。截图放在 tests/e2e/_out/。"""
+
+    SCRIPT = "admin.js"
+
+    def retag(self, iid, tags):
+        """直接改文档头里的标签：入库时模型给的标签会被归一成库里已有的写法，造不出“疑似重复”。"""
+        p = self.root / self.store.get(iid)["doc_path"]
+        meta, body = pipeline.read_frontmatter(p)
+        meta["tags"] = tags
+        meta["captured_at"] = "2025-01-01"                                           # “只用过一次”只列入库有一阵子的
+        p.write_text(pipeline.render_doc(meta, body), encoding="utf-8")
+
+    def seed_tags(self):
+        from kb import tags as T
+        sets = [["terraform", "PostgreSQL"], ["terraform", "PostgreSQL"], ["terrafrom", "pg18"], ["ansible", "grafana"], ["ansible", "grafana"],
+                ["ansibel", "grafanna"], ["只用一次的"]]
+        ids = []
+        for i, tags in enumerate(sets):
+            r = self.upload(f"t{i}.md", self.doc(f"标签文档 {i}"), category="dev")[1]["results"][0]
+            self.assertEqual(r["status"], "archived", r)
+            self.retag(r["id"], tags)
+            ids.append(r["id"])
+        T.monthly_check(self.cfg, self.store, force=True)
+        return ids
+
+    def tags_of(self, iid):
+        return pipeline.read_frontmatter(self.root / self.store.get(iid)["doc_path"])[0].get("tags") or []
+
+    def tour(self, **job):
+        self.seed_tags()
+        self.upload("id.md", self.doc("带密钥的", extra=f"身份证 {VALID_ID}"))
+        self.upload("s.md", self.doc("理财笔记", extra="SUGGEST-CAT=finance：理财和报税"))
+        out = self.run_case("tour", as_="admin", viewport={"width": 1280, "height": 900}, **job)
+        self.assertEqual(out["nav"][0], "概览")
+        self.assertTrue(any(t.startswith("标签") for t in out["nav"]), out["nav"])
+        self.assertEqual(out["navIcons"], len(out["nav"]))
+        self.assertEqual((out["counts"]["tags"], out["counts"]["cats"]), ("3", "1"))
+        self.assertGreaterEqual(int(out["counts"]["pending"]), 2)
+        self.assertTrue(any("疑似重复" in t for t in out["todos"]), out["todos"])
+        self.assertTrue(any("分类" in t for t in out["todos"]), out["todos"])
+        for name, p in out["pages"].items():
+            self.assertEqual((p["h2s"], p["overflow"]), (0, True), name)             # 页标题只在顶栏出现一次；没有横向滚动
+            self.assertTrue(p["title"].strip(), name)
+        self.assertIn("没有这一页", out["unknown"])
+        return out
+
+    def test_tour_light(self):
+        self.tour()
+
+    def test_tour_dark(self):
+        self.tour(scheme="dark")
+
+    def test_tags_page(self):
+        from kb import tags as T
+        ids = self.seed_tags()
+        out = self.run_case("tags", as_="admin", viewport={"width": 1280, "height": 900}, manual="pg18", manualTo="PostgreSQL")
+        self.assertEqual(len(out["groups"]), 3, out["groups"])
+        first = out["groups"][0]
+        self.assertTrue(first["keep"] and first["why"].strip(), first)
+        self.assertEqual(out["singles"] >= 1, True)
+        self.assertRegex(out["armed"], r"确认合并，改 \d+ 篇")
+        self.assertEqual(out["dialogsWhileArmed"], 0)                                # 合并是就地确认，不弹对话框
+        self.assertEqual((out["afterMerge"], out["afterNotDup"]), (2, 1))
+        self.assertEqual(len(out["aliasRows"]) >= 1, True)
+        self.assertRegex(out["manualArmed"], r"确认并入，改 1 篇")
+        self.assertEqual(self.tags_of(ids[2])[1], "PostgreSQL")                      # 手动并入真的改了文档
+        self.assertNotIn("pg18", T.recorded_aliases(self.store))                     # 没勾“记进别名表”
+        self.assertEqual(out["canDeleteAlias"], 1)
+        self.assertEqual((out["confirmFocus"], out["confirmLabel"]), ("取消", "删除别名"))
+        self.assertEqual(T.recorded_aliases(self.store), {})                         # 合并时记下的那条删掉了
+        self.assertEqual(out["jump"], {"hash": "#/admin/items//PostgreSQL", "filter": "PostgreSQL"})
+        self.assertEqual(len(json.loads(self.store.meta_get("tags_not_dup") or "[]")), 1)
+        code, r, _ = self.call("GET", "/v1/admin/items?q=PostgreSQL", token="admin")   # 筛选词是标签名：用了它的文档列出来
+        self.assertEqual((code, sorted(x["id"] for x in r["items"])), (200, sorted(ids[:3])))
+
+    def test_category_suggestions(self):
+        a = self.upload("s1.md", self.doc("理财笔记", extra="SUGGEST-CAT=finance：理财和报税"))[1]["results"][0]
+        self.upload("s2.md", self.doc("菜谱一则", extra="SUGGEST-CAT=cooking：做饭"))
+        out = self.run_case("cats", as_="admin", viewport={"width": 1280, "height": 900}, adopt="finance", ignore="cooking")
+        self.assertEqual(len(out["suggestions"]), 2)
+        self.assertEqual(out["lastRow"], ["finance", "理财和报税"])
+        self.assertIn("finance", [c["name"] for c in self.call("GET", "/v1/me")[1]["categories"]])
+        row = self.store.get(a["id"])
+        self.assertEqual((row["status"], row["category"]), ("archived", "finance"))  # 采纳后那一篇跟着归过去
+        from kb import tags as T
+        self.assertEqual([(x["name"], x["status"]) for x in T.suggestions(self.store)], [("cooking", "ignored")])
+
+    def test_token_shown_once(self):
+        out = self.run_case("token_once", as_="admin", viewport={"width": 1280, "height": 900}, name="e2e-phone")
+        self.assertEqual((out["stillOpen"], out["afterCopy"]), (1, 1))               # Esc、点遮罩、复制都不关
+        self.assertEqual(out["buttons"], ["关闭", "复制"])
+        self.assertEqual(out["clip"], out["token"])
+        code, r, _ = self.call("GET", "/v1/me", token=None, headers={"Authorization": "Bearer " + out["token"]})
+        self.assertEqual(code, 200, r)
+
+    def test_edges(self):
+        out = self.run_case("edges", as_="admin", viewport={"width": 800, "height": 900}, tag="narrow")
+        self.assertIn("请在电脑上使用", out["text"])
+        self.assertEqual((out["side"], out["overflow"]), (0, True))
+        out = self.run_case("edges", as_="writer", viewport={"width": 1280, "height": 900}, tag="noperm")
+        self.assertIn("管理权限", out["text"])
+        self.assertEqual(out["side"], 0)

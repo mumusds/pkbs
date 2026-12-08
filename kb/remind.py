@@ -1,0 +1,427 @@
+"""提醒：一句带时间的话。时间用规则解析，不调用模型；提醒不进索引，Agent 查不到。
+
+    kb remind "明天 9 点 给服务器续费"
+    kb remind "每月 1 号 备份路由器配置"
+
+到期后：网页主页会列出来；kb.toml 的 [remind] 里配了推送地址时，kb serve 到点请求它一次。
+重复的提醒点“完成”后自动排到下一次。
+"""
+from __future__ import annotations
+
+import calendar
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from .config import Config
+from .search import KBError
+from .store import Store
+
+RECUR_LABEL = {"": "不重复", "daily": "每天", "weekdays": "每个工作日", "weekly": "每周", "monthly": "每月", "yearly": "每年"}
+_CN = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_NUM = r"(\d{1,4}|[零〇一二两三四五六七八九十]{1,3})"
+_WD = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6, "1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "7": 6}
+_WEEK = r"(?:周|星期|礼拜)([一二三四五六日天1-7])"
+_AMPM = r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明早|明晚)?"
+_TIME = re.compile(_AMPM + r"\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|" + _NUM + r"\s*[点时](?:\s*(半|一刻|三刻|" + _NUM + r"\s*分?))?)")
+
+
+def _n(s: str) -> int:
+    if s.isdigit():
+        return int(s)
+    if "十" in s:
+        a, _, b = s.partition("十")
+        return (_CN.get(a, 1) if a else 1) * 10 + (_CN.get(b, 0) if b else 0)
+    v = 0
+    for ch in s:
+        v = v * 10 + _CN[ch]
+    return v
+
+
+def _month_end(y: int, m: int) -> int:
+    return calendar.monthrange(y, m)[1]
+
+
+def _ymd(y: int, m: int, d: int) -> tuple[int, int, int]:
+    if not (1 <= m <= 12 and 1 <= d <= 31):
+        raise ValueError
+    return y, m, min(d, _month_end(y, m))
+
+
+def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
+    """从一句话里取出时间和重复规则。返回 {"due": 时间戳或 None, "recur", "text": 去掉时间词之后的内容, "matched", "in_past"}。
+    没写钟点的按 9:00；只写了钟点的，今天还没到就算今天，否则算明天。
+    “3 点”这种没写上午下午的 1 到 6 点按下午；写成 3:00 的按字面。
+    算出来的时间已经过了、又没有规则能把它顺延时（“今天 8 点”“2026-11-20”），原样返回并把 in_past 置真，由调用方让人改。
+    规则的验收用例在 tests/vectors/remind_parse.json。"""
+    now = now or datetime.now().astimezone()
+    s, used = text, []
+
+    def take(pattern: str | re.Pattern) -> re.Match | None:
+        nonlocal s
+        m = (pattern if isinstance(pattern, re.Pattern) else re.compile(pattern)).search(s)
+        if m:
+            used.append(m.group(0).strip())
+            s = s[:m.start()] + " " + s[m.end():]
+        return m
+
+    recur, date, shift = "", None, None        # date: (年, 月, 日)；shift: 相对现在的时间差
+    bare_week = False                          # 写的是不带“本、这、下”的“周几”
+    today = (now.year, now.month, now.day)
+    plus = lambda days: (lambda d: (d.year, d.month, d.day))(now + timedelta(days=days))
+
+    def weekday(target: int, base: int = 0) -> tuple[int, int, int]:
+        return plus((target - now.weekday()) % 7 + base)
+
+    # ---- 重复 ----
+    if m := take(r"每(?:个)?工作日"):
+        recur, date = "weekdays", today
+    elif m := take(r"每(?:个)?" + _WEEK):
+        recur, date = "weekly", weekday(_WD[m.group(1)])
+    elif m := take(r"每年\s*" + _NUM + r"\s*月\s*" + _NUM + r"\s*[日号]?"):
+        recur = "yearly"
+        try:
+            date = _ymd(now.year, _n(m.group(1)), _n(m.group(2)))
+        except ValueError:
+            date = None
+    elif m := take(r"每(?:个)?月\s*(?:的)?\s*(?:" + _NUM + r"\s*[日号]|(月底|最后一天))"):
+        day = 31 if m.group(2) else _n(m.group(1))
+        if 1 <= day <= 31:
+            recur, date = f"monthly:{day}", (now.year, now.month, min(day, _month_end(now.year, now.month)))
+    elif m := take(r"每天|每日|每晚|每早"):
+        recur, date = "daily", today
+        if m.group(0) in ("每晚", "每早"):
+            s = ("晚上" if m.group(0) == "每晚" else "早上") + s
+    # ---- 日期 ----
+    if date is None:
+        try:
+            if m := take(r"(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*[日号]?"):
+                date = _ymd(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            elif m := take(r"(明年|后年)?\s*" + _NUM + r"\s*月\s*" + _NUM + r"\s*[日号]?"):
+                y = now.year + {"明年": 1, "后年": 2}.get(m.group(1) or "", 0)
+                date = _ymd(y, _n(m.group(2)), _n(m.group(3)))
+                if not m.group(1) and date < today:
+                    date = _ymd(y + 1, _n(m.group(2)), _n(m.group(3)))
+            elif m := take(r"(?<![\d:：])(\d{1,2})[-/](\d{1,2})(?![\d:：])"):
+                date = _ymd(now.year, int(m.group(1)), int(m.group(2)))
+                if date < today:
+                    date = _ymd(now.year + 1, int(m.group(1)), int(m.group(2)))
+            elif m := take(r"(下下|下|本|这)?(?:个)?月\s*(?:的)?\s*(?:" + _NUM + r"\s*[日号]|(月?底|最后一天))") if re.search(r"月\s*(?:的)?\s*(?:" + _NUM + r"\s*[日号]|月?底|最后一天)|月底", s) else None:
+                add = {"下下": 2, "下": 1}.get(m.group(1) or "", 0)
+                y, mo = now.year + (now.month - 1 + add) // 12, (now.month - 1 + add) % 12 + 1
+                date = (y, mo, _month_end(y, mo) if m.group(3) else min(_n(m.group(2)), _month_end(y, mo)))
+            elif m := take(r"月底"):
+                date = (now.year, now.month, _month_end(now.year, now.month))
+            elif m := take(r"大后天"):
+                date = plus(3)
+            elif m := take(r"后天"):
+                date = plus(2)
+            elif m := take(r"明天|明日|明早|明晚"):
+                date = plus(1)
+                if m.group(0) in ("明早", "明晚"):
+                    s = ("早上" if m.group(0) == "明早" else "晚上") + s
+            elif m := take(r"今天|今日|今晚"):
+                date = today
+                if m.group(0) == "今晚":
+                    s = "晚上" + s
+            elif m := take(r"(下下|下|本|这)?(?:个)?" + _WEEK):
+                pre, wd = m.group(1) or "", _WD[m.group(2)]
+                if pre in ("下", "下下"):
+                    date = plus(wd - now.weekday() + (7 if pre == "下" else 14))
+                elif pre:                                   # “本周三、这周三”就是这一周的那天，过了也不挪
+                    date = plus(wd - now.weekday())
+                else:
+                    date, bare_week = weekday(wd), True
+            elif m := take(r"(半|" + _NUM + r")\s*(?:个)?\s*(分钟|小时|钟头|天|日|周|星期|个?月)\s*(?:之后|以后|后)"):
+                n = 0.5 if m.group(1) == "半" else _n(m.group(2))
+                unit = m.group(3)
+                if unit in ("分钟",):
+                    shift = timedelta(minutes=n)
+                elif unit in ("小时", "钟头"):
+                    shift = timedelta(hours=n)
+                elif m.group(1) == "半" and unit in ("天", "日", "周", "星期"):
+                    shift = timedelta(hours=12 if unit in ("天", "日") else 84)     # 半天是 12 小时，不是“今天”
+                elif unit in ("天", "日"):
+                    date = plus(int(n))
+                elif unit in ("周", "星期"):
+                    date = plus(int(n) * 7)
+                elif m.group(1) == "半":
+                    date = plus(15)
+                else:
+                    add = int(n)
+                    y, mo = now.year + (now.month - 1 + add) // 12, (now.month - 1 + add) % 12 + 1
+                    date = (y, mo, min(now.day, _month_end(y, mo)))
+            elif m := take(r"(?<!\d)" + _NUM + r"\s*[日号](?!\d)"):
+                d = _n(m.group(1))
+                if 1 <= d <= 31:
+                    y, mo = now.year, now.month
+                    if d < now.day:
+                        y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+                    date = (y, mo, min(d, _month_end(y, mo)))
+        except (ValueError, KeyError):
+            date = None
+    # ---- 钟点 ----
+    _PERIOD = r"凌晨|早上|早晨|上午|中午|下午|傍晚|晚上"
+    clock, next_day = None, False
+    m = take(_TIME)
+    if m:
+        ap = m.group(1) or ""
+        literal = m.group(2) is not None                   # 写成 3:00 的按字面，不推断上午下午
+        if literal:
+            hh, mm = int(m.group(2)), int(m.group(3))
+        else:
+            hh = _n(m.group(4))
+            tail = m.group(5) or ""
+            mm = 30 if tail == "半" else 15 if tail == "一刻" else 45 if tail == "三刻" else (_n(m.group(6)) if m.group(6) else 0)
+        if not ap and (p := take(_PERIOD)):                # 时段词和钟点没挨着：“早上 开会 6点”
+            ap = p.group(0)
+        if ap in ("晚上", "今晚", "明晚") and hh == 12:
+            hh = 24                                        # 晚上 12 点是第二天的 0 点
+        elif ap in ("下午", "傍晚", "晚上", "今晚", "明晚") and hh < 12:
+            hh += 12
+        elif ap == "中午" and hh < 11:
+            hh += 12
+        elif ap == "凌晨" and hh == 12:
+            hh = 0
+        elif not ap and not literal and 1 <= hh <= 6:
+            hh += 12                                       # “3 点开会”几乎总是下午
+        if 0 <= hh <= 24 and 0 <= mm < 60 and (hh < 24 or mm == 0):
+            clock, next_day = (hh % 24, mm), hh == 24
+    else:
+        m = take(_PERIOD)
+        if m:
+            clock = {"凌晨": (1, 0), "早上": (8, 0), "早晨": (8, 0), "上午": (9, 0), "中午": (12, 0), "下午": (15, 0),
+                     "傍晚": (18, 0), "晚上": (20, 0)}[m.group(0)]
+
+    due, in_past = None, False
+    if shift is not None:
+        due = now + shift
+    elif date is not None or clock is not None:
+        y, mo, d = date or today
+        hh, mm = clock or (9, 0)
+        due = now.replace(year=y, month=mo, day=d, hour=hh, minute=mm, second=0, microsecond=0)
+        if next_day:
+            due += timedelta(days=1)
+        if recur == "weekdays" and due.weekday() >= 5:
+            due += timedelta(days=7 - due.weekday())
+        if due <= now:
+            if recur:                                      # 重复的：排到下一次
+                due = datetime.fromtimestamp(next_due(due.timestamp(), recur, now.timestamp(), now.tzinfo), now.tzinfo)
+            elif date is None:
+                due += timedelta(days=1)                   # 只写了钟点，而且今天已经过了
+            elif bare_week:
+                due += timedelta(days=7)                   # 今天就是周几，而且时间已经过了
+            else:
+                in_past = True                             # 明说了哪一天：不替人挪
+    rest = re.sub(r"\s+", " ", s).strip(" ，,。.；;：:、-—")
+    rest = re.sub(r"^(?:提醒我?|记得|别忘了?|要)\s*", "", rest).strip(" ，,。.；;：:、-—")
+    return {"due": due.timestamp() if due else None, "recur": recur, "text": rest or text.strip(), "matched": used, "in_past": in_past}
+
+
+def next_due(due: float, recur: str, after: float | None = None, tz: Any = None) -> float:
+    """重复提醒的下一次：严格晚于 after（默认是现在）。"""
+    after = time.time() if after is None else after
+    d = datetime.fromtimestamp(due, tz) if tz else datetime.fromtimestamp(due).astimezone()
+    kind, _, arg = recur.partition(":")
+    for _ in range(4000):
+        if kind == "daily":
+            d += timedelta(days=1)
+        elif kind == "weekdays":
+            d += timedelta(days=1)
+            while d.weekday() >= 5:
+                d += timedelta(days=1)
+        elif kind == "weekly":
+            d += timedelta(days=7)
+        elif kind == "monthly":
+            y, mo = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+            d = d.replace(year=y, month=mo, day=min(int(arg or d.day), _month_end(y, mo)))
+        elif kind == "yearly":
+            d = d.replace(year=d.year + 1, day=min(d.day, _month_end(d.year + 1, d.month)))
+        else:
+            return due
+        if d.timestamp() > after:
+            break
+    return d.timestamp()
+
+
+def fmt(ts: float, tz: Any = None) -> str:
+    d = datetime.fromtimestamp(ts, tz) if tz else datetime.fromtimestamp(ts)
+    return f"{d:%Y-%m-%d} 周{'一二三四五六日'[d.weekday()]} {d:%H:%M}"
+
+
+def recur_label(recur: str) -> str:
+    kind, _, arg = recur.partition(":")
+    return RECUR_LABEL.get(kind, kind) + (f" {arg} 号" if kind == "monthly" and arg else "")
+
+
+def client_tz(offset_minutes: Any) -> Any:
+    """浏览器给的 getTimezoneOffset()（UTC 减本地，单位分钟）。没给就用这台机器的时区。"""
+    try:
+        return timezone(timedelta(minutes=-int(offset_minutes)))
+    except (TypeError, ValueError):
+        return None
+
+
+def view(r: Any) -> dict[str, Any]:
+    return {"id": r["id"], "text": r["text"], "due_at": r["due_at"], "recur": r["recur"] or "",
+            "recur_label": recur_label(r["recur"] or ""), "status": r["status"], "created_at": r["created_at"],
+            "done_at": r["done_at"], "overdue": r["status"] == "todo" and r["due_at"] <= time.time()}
+
+
+def create(store: Store, text: str, due: float | None = None, recur: str | None = None, tz: Any = None) -> dict[str, Any]:
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    if not text:
+        raise KBError("提醒是空的")
+    now = datetime.now(tz) if tz else datetime.now().astimezone()
+    p = parse(text, now)
+    when = due if due else p["due"]
+    if not when:
+        raise KBError("没有看出时间。写上“明天 9 点”“周五”“12-25 14:00”“每月 1 号”这样的时间，或手动选一个")
+    if not due and p["in_past"]:               # 手动给了时间的不查：那是明确要的，存下后直接出现在到期列表里
+        raise KBError(f"这个时间已经过了（{fmt(when, now.tzinfo)}）。改个时间再存")
+    rc = p["recur"] if recur is None else recur
+    kind, _, arg = rc.partition(":")
+    if kind not in RECUR_LABEL or (arg and (kind != "monthly" or not re.fullmatch(r"([1-9]|[12]\d|3[01])", arg))):
+        raise KBError(f"不认识的重复规则：{rc}")
+    if not 0 < float(when) < 4102444800:        # 2100 年以前
+        raise KBError("时间不对")
+    if rc == "monthly":
+        rc = f"monthly:{datetime.fromtimestamp(when, now.tzinfo).day}"
+    rid = store.reminder_add(p["text"][:500], float(when), rc)
+    return view(store.reminder_get(rid))
+
+
+def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | None = None, text: str | None = None) -> dict[str, Any]:
+    r = store.reminder_get(rid)
+    if not r:
+        raise KBError("没有这条提醒", 404)
+    if action == "delete":
+        store.reminder_delete(r["id"])
+        return {"id": r["id"], "deleted": True, "message": "已删除"}
+    if action == "done":
+        if r["recur"]:
+            nxt = next_due(r["due_at"], r["recur"])
+            store.reminder_update(r["id"], due_at=nxt, notified_at=None, done_at=time.time())
+            return {**view(store.reminder_get(r["id"])), "message": f"已完成，下一次 {fmt(nxt)}"}
+        store.reminder_update(r["id"], status="done", done_at=time.time())
+        msg = "已完成"
+    elif action == "undo":
+        store.reminder_update(r["id"], status="todo", done_at=None)
+        msg = "已恢复"
+    elif action == "snooze":
+        when = float(due) if due else time.time() + max(1.0, float(minutes or 60)) * 60
+        store.reminder_update(r["id"], status="todo", due_at=when, notified_at=None)
+        msg = f"已推迟到 {fmt(when)}"
+    elif action == "edit":
+        f: dict[str, Any] = {}
+        if text is not None and text.strip():
+            f["text"] = text.strip()[:500]
+        if due:
+            f.update(due_at=float(due), notified_at=None)
+        if not f:
+            raise KBError("没有要修改的内容")
+        store.reminder_update(r["id"], **f)
+        msg = "已保存"
+    else:
+        raise KBError(f"不认识的操作：{action}")
+    return {**view(store.reminder_get(r["id"])), "message": msg}
+
+
+def listing(store: Store, which: str = "todo", q: str = "") -> list[dict[str, Any]]:
+    """which：todo 未完成（按到期时间）| due 已到期未完成 | all 全部（未完成在前）。"""
+    rows = [view(r) for r in store.reminder_list()]
+    q = q.strip().lower()
+    if q:
+        rows = [r for r in rows if q in r["text"].lower()]
+    if which == "due":
+        rows = [r for r in rows if r["overdue"]]
+    elif which == "todo":
+        rows = [r for r in rows if r["status"] == "todo"]
+    return sorted(rows, key=lambda r: (r["status"] != "todo", r["due_at"] if r["status"] == "todo" else -(r["done_at"] or 0)))
+
+
+# ---- 推送 ----
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """不跟随跳转：推送地址是管理员填的，跳到别处去的不算数（3xx 当失败）。"""
+
+    def redirect_request(self, *a: Any, **k: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+RETRY_WAIT = (60, 300)                 # 第 1 次失败后等 1 分钟，第 2 次失败后等 5 分钟；第 3 次还失败就放弃
+LATE_AFTER = 600                       # 比原定时间晚了这么多秒才推出去的，正文前面写上原定时间
+_retry: dict[str, tuple[int, float]] = {}      # 提醒 ID → (已经失败几次, 最早什么时候再试)。只在内存里，重启后重新数
+
+
+def webhook(cfg: Config) -> str:
+    c = cfg["remind"]
+    return (os.environ.get(c.get("webhook_env") or "", "") if c.get("webhook_env") else "") or str(c.get("webhook") or "")
+
+
+def push(cfg: Config, text: str, timeout: int = 10) -> None:
+    """请求一次推送地址。地址里有 {text} 时把内容填进去发 GET（Bark、ntfy 的简单用法）；否则 POST 一段 JSON
+    （title、text、content、msgtype 几种常见字段都带上，企业微信、飞书、钉钉的机器人和大多数通用 webhook 都认其中一种）。"""
+    url = webhook(cfg)
+    if not url:
+        raise KBError("没有配置推送地址：在 kb.toml 的 [remind] 里填 webhook 或 webhook_env")
+    if not re.match(r"^https?://", url):
+        raise KBError("推送地址必须以 http:// 或 https:// 开头")
+    body = "你有一条提醒到期了" if cfg["remind"].get("content") == "hint" else text
+    title = str(cfg["remind"].get("title") or "kb 提醒")
+    if "{text}" in url or "{title}" in url:
+        req = urllib.request.Request(url.replace("{text}", urllib.parse.quote(body, safe="")).replace("{title}", urllib.parse.quote(title, safe="")))
+    else:
+        data = {"title": title, "text": body, "body": body, "content": body, "msgtype": "text", "msg_type": "text"}
+        data["text"] = {"content": f"{title}：{body}"} if re.search(r"qyapi\.weixin|dingtalk|oapi\.", url) else body
+        if "feishu" in url or "larksuite" in url:
+            data["content"] = {"text": f"{title}：{body}"}
+        req = urllib.request.Request(url, data=json.dumps(data, ensure_ascii=False).encode(), headers={"Content-Type": "application/json"})
+    req.add_header("User-Agent", "kb-remind")
+    try:
+        with _OPENER.open(req, timeout=timeout) as r:
+            if r.status >= 300:
+                raise KBError(f"推送地址返回 {r.status}")
+    except urllib.error.HTTPError as e:
+        raise KBError(f"推送地址返回 {e.code}" + ("（不跟随跳转，请填最终的地址）" if 300 <= e.code < 400 else "")) from None
+
+
+def tick(cfg: Config, store: Store) -> int:
+    """kb serve 每 30 秒调用一次：给到期、还没推送成功的提醒各推一次。返回推成功了几条。
+    推成功才记下 notified_at；失败的过 1 分钟、5 分钟再试，三次都失败就放弃（也记下，不再试）。"""
+    if not webhook(cfg):
+        return 0
+    n, alive = 0, set()
+    for r in store.reminder_list():
+        now = time.time()
+        if not (r["status"] == "todo" and r["due_at"] <= now and not r["notified_at"]):
+            continue
+        alive.add(r["id"])
+        tries, not_before = _retry.get(r["id"], (0, 0.0))
+        if now < not_before:
+            continue
+        late = now - r["due_at"] > LATE_AFTER and cfg["remind"].get("content") != "hint"
+        try:
+            push(cfg, (f"（原定 {fmt(r['due_at'])}）" if late else "") + r["text"])
+        except Exception as e:
+            tries += 1
+            if tries > len(RETRY_WAIT):
+                _retry.pop(r["id"], None)
+                store.reminder_update(r["id"], notified_at=now)
+                print(f"[remind] 推送失败 {tries} 次，不再重试（提醒 {r['id']}）：{type(e).__name__}: {e}", flush=True)
+            else:
+                _retry[r["id"]] = (tries, now + RETRY_WAIT[tries - 1])
+                print(f"[remind] 推送失败，{RETRY_WAIT[tries - 1] // 60} 分钟后再试（提醒 {r['id']}）：{type(e).__name__}: {e}", flush=True)
+            continue
+        _retry.pop(r["id"], None)
+        store.reminder_update(r["id"], notified_at=now)
+        n += 1
+    for rid in [k for k in _retry if k not in alive]:      # 已经完成、删除或推迟的，不留在表里
+        del _retry[rid]
+    return n

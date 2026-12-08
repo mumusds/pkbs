@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>pkbs 界面设计 0.5 · pkbs 设计 0.5</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="ext.css">
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body class="mock">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.5-3.5-8.500s1-6 3.5-8.500z"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.500V8h4M9.5 12.500h5M9.5 16h5"/></symbol><symbol id="i-memo" viewBox="0 0 24 24"><path d="M5 4.500h14v10l-5 5H5zM19 14.500h-5v5"/></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.500L7 20z"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v3.500h14V16"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 5v4h4M12 8v4l2.5 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.5 10.500v6M13.5 10.500v6"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1.5 1.5 0 0 0-1.5-1.500h-8A1.5 1.5 0 0 0 5 6v8.500A1.5 1.5 0 0 0 6.5 16H8"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6.500A1.5 1.5 0 0 0 5 7.500v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.500V13"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.500S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4.500h7l9 9-7 7-9-9zM8 8.500h.01"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h2M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M6 18l1.4-1.400M16.6 7.4 18 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.500A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.500z"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6.500A1.5 1.5 0 0 0 5 6.500v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.500c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17.200h.01"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.500M12 7.800h.01"/></symbol><symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.200l2.8 2.8 5.2-6"/></symbol><symbol id="i-badc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v3.500h14V16"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 6v4.500h-4.500M5 18v-4.500h4.500M18.5 10.500A7 7 0 0 0 6.2 8.200M5.5 13.500a7 7 0 0 0 12.3 2.3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v16M6 9a5 5 0 0 0 5 5h7M15 11l3 3-3 3"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.500l8 7M6.5 10v9.500h11V10"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5h11l2.5 8.500V19H4zM4 13.500h4.500a3.5 3.5 0 0 0 7 0H20"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-9M10 19V5M15 19v-6M20 19V8"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13 19 4.500M15.5 8l2.5 2.5"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.500h4l2 2h7A1.5 1.5 0 0 1 20 9v8.500a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500z"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.500h4"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.500H4.500V9M15 4.500h4.500V9M9 19.500H4.500V15M15 19.500h4.500V15"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></symbol><symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6m0 0 4-4m-4 4 4 4"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.7 4.800L17.5 10.500l-4.8 1.700L11 17l-1.7-4.800L4.5 10.500l4.8-1.700zM18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-select" viewBox="0 0 24 24"><path d="M5 5h3M5 19h3M6.5 5v14M11 8h8M11 12h8M11 16h5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4m0 0-3.5 3.500M12 4l3.5 3.500M7 10.500H5.500v9h13v-9H17"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="1.5"/><path d="M9 20h6M12 16.500V20"/></symbol><symbol id="i-window" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol></svg>
+<header class="mock-top">
+  <a class="brand" href="index.html"><svg class="mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs<span>设计 0.5</span></a>
+  <a class="tab on" href="index.html">总览</a>
+  <a class="tab" href="home.html">主页</a>
+  <a class="tab" href="mobile.html">手机</a>
+  <a class="tab" href="admin.html">管理后台</a>
+  <a class="tab" href="extension.html">浏览器扩展</a>
+  <span class="spacer"></span>
+  <div class="seg sm" role="group" aria-label="样稿主题">
+    <button type="button" data-set-theme="">跟随系统</button><button type="button" data-set-theme="light">亮色</button><button type="button" data-set-theme="dark">暗色</button>
+  </div>
+</header>
+<main class="mock-body">
+<div class="mock-intro">
+  <h1>pkbs 界面设计 0.5</h1>
+  <p>这一组样稿是 0.3.0 界面的打磨和补全，不是重做：颜色、字体、圆角沿用 <code>kb/web/app.css</code>，补齐了状态（空、加载、出错、成功）、统一了间距，并加上 0.4 的新界面。规格见 <a href="SPEC.md">SPEC.md</a>，目标、流程和改动清单见 <a href="README.md">README.md</a>，变量和基础组件在 <a href="tokens.css">tokens.css</a>。右上角可以切换亮色和暗色。</p>
+  
+</div>
+<div class="cards"><a class="card" href="home.html"><b><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>主页</b><p>一个输入框：查找、添加、命令菜单、各种识别结果、任务进度、列表类命令、编辑抽屉（含历史版本）、登录和头像菜单。58 个状态。</p><p><code>home.html</code></p></a><a class="card" href="mobile.html"><b><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>手机</b><p>390 像素宽的真实视口：空闲、结果、添加、命令菜单、提醒、保险箱、分享进来的内容、后台不可用。15 个状态。</p><p><code>mobile.html</code></p></a><a class="card" href="admin.html"><b><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>管理后台</b><p>概览、待处理、全部内容、后台任务、查询统计、分类（含建议队列）、标签（新）、访问令牌、系统，以及加载、出错、无权限、窗口太窄。</p><p><code>admin.html</code></p></a><a class="card" href="extension.html"><b><svg class="i" aria-hidden="true"><use href="#i-window"/></svg>浏览器扩展</b><p>弹窗（文章 / 网址 / 选中内容和各种结果）、右键菜单和工具栏角标、设置页、保险箱页、快捷键调出的输入框小窗口。</p><p><code>extension.html</code></p></a></div>
+<section class="sec" id="colors">
+  <h2><small>1</small>颜色</h2>
+  <p class="lead">中性灰阶加一个强调色（靛蓝）；状态色只有绿、琥珀、红，外加表示“私密”的紫。每个语义色都是“前景 + 浅底”一对，前景放在浅底上对比度不低于 4.5:1。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>1.1</i><b>亮色</b></figcaption>
+      <div class="frame w-desk">
+<div style="padding:20px"><div class="swatches"><div class="sw"><i style="background:var(--bg)"></i><div><code>--bg</code><span>页面底</span></div></div><div class="sw"><i style="background:var(--surface)"></i><div><code>--surface</code><span>卡片、输入框、浮层</span></div></div><div class="sw"><i style="background:var(--surface-2)"></i><div><code>--surface-2</code><span>悬停、次级底</span></div></div><div class="sw"><i style="background:var(--border)"></i><div><code>--border</code><span>分隔线</span></div></div><div class="sw"><i style="background:var(--border-strong)"></i><div><code>--border-strong</code><span>次要按钮的边</span></div></div><div class="sw"><i style="background:var(--border-control)"></i><div><code>--border-control</code><span>输入框的边</span></div></div><div class="sw"><i style="background:var(--text)"></i><div><code>--text</code><span>正文</span></div></div><div class="sw"><i style="background:var(--muted)"></i><div><code>--muted</code><span>次要文字</span></div></div><div class="sw"><i style="background:var(--faint)"></i><div><code>--faint</code><span>占位符、禁用</span></div></div><div class="sw"><i style="background:var(--accent)"></i><div><code>--accent</code><span>强调色</span></div></div><div class="sw"><i style="background:var(--accent-soft)"></i><div><code>--accent-soft</code><span>强调色浅底</span></div></div><div class="sw"><i style="background:var(--ok)"></i><div><code>--ok</code><span>成功</span></div></div><div class="sw"><i style="background:var(--ok-soft)"></i><div><code>--ok-soft</code><span></span></div></div><div class="sw"><i style="background:var(--warn)"></i><div><code>--warn</code><span>待处理</span></div></div><div class="sw"><i style="background:var(--warn-soft)"></i><div><code>--warn-soft</code><span></span></div></div><div class="sw"><i style="background:var(--bad)"></i><div><code>--bad</code><span>失败、危险</span></div></div><div class="sw"><i style="background:var(--bad-soft)"></i><div><code>--bad-soft</code><span></span></div></div><div class="sw"><i style="background:var(--private)"></i><div><code>--private</code><span>私密</span></div></div><div class="sw"><i style="background:var(--private-soft)"></i><div><code>--private-soft</code><span></span></div></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>1.1 暗</i><b>暗色</b></figcaption>
+      <div class="frame w-desk" data-theme="dark">
+<div style="padding:20px"><div class="swatches"><div class="sw"><i style="background:var(--bg)"></i><div><code>--bg</code><span>页面底</span></div></div><div class="sw"><i style="background:var(--surface)"></i><div><code>--surface</code><span>卡片、输入框、浮层</span></div></div><div class="sw"><i style="background:var(--surface-2)"></i><div><code>--surface-2</code><span>悬停、次级底</span></div></div><div class="sw"><i style="background:var(--border)"></i><div><code>--border</code><span>分隔线</span></div></div><div class="sw"><i style="background:var(--border-strong)"></i><div><code>--border-strong</code><span>次要按钮的边</span></div></div><div class="sw"><i style="background:var(--border-control)"></i><div><code>--border-control</code><span>输入框的边</span></div></div><div class="sw"><i style="background:var(--text)"></i><div><code>--text</code><span>正文</span></div></div><div class="sw"><i style="background:var(--muted)"></i><div><code>--muted</code><span>次要文字</span></div></div><div class="sw"><i style="background:var(--faint)"></i><div><code>--faint</code><span>占位符、禁用</span></div></div><div class="sw"><i style="background:var(--accent)"></i><div><code>--accent</code><span>强调色</span></div></div><div class="sw"><i style="background:var(--accent-soft)"></i><div><code>--accent-soft</code><span>强调色浅底</span></div></div><div class="sw"><i style="background:var(--ok)"></i><div><code>--ok</code><span>成功</span></div></div><div class="sw"><i style="background:var(--ok-soft)"></i><div><code>--ok-soft</code><span></span></div></div><div class="sw"><i style="background:var(--warn)"></i><div><code>--warn</code><span>待处理</span></div></div><div class="sw"><i style="background:var(--warn-soft)"></i><div><code>--warn-soft</code><span></span></div></div><div class="sw"><i style="background:var(--bad)"></i><div><code>--bad</code><span>失败、危险</span></div></div><div class="sw"><i style="background:var(--bad-soft)"></i><div><code>--bad-soft</code><span></span></div></div><div class="sw"><i style="background:var(--private)"></i><div><code>--private</code><span>私密</span></div></div><div class="sw"><i style="background:var(--private-soft)"></i><div><code>--private-soft</code><span></span></div></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="buttons">
+  <h2><small>2</small>按钮</h2>
+  <p class="lead">一页只有一个主要按钮。破坏性动作平时是红字的次要按钮，只有在确认对话框里才用红色实心。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>2.1</i><b>按钮的各种状态</b></figcaption>
+      <div class="frame w-desk plain">
+<div style="padding:20px"><div class="demo-col">
+<div class="demo-row"><span class="demo-label">主要</span><button class="btn primary">添加</button><button class="btn primary is-hover">悬停</button><button class="btn primary is-active">按下</button><button class="btn primary is-focus">聚焦</button><button class="btn primary" disabled>禁用</button><button class="btn primary is-loading"><span class="spinner"></span>正在保存…</button></div>
+<div class="demo-row"><span class="demo-label">默认</span><button class="btn">取消</button><button class="btn is-hover">悬停</button><button class="btn is-active">按下</button><button class="btn is-focus">聚焦</button><button class="btn" disabled>禁用</button><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重试</button></div>
+<div class="demo-row"><span class="demo-label">次要</span><button class="btn ghost">收起</button><button class="btn ghost is-hover">悬停</button><button class="btn ghost" disabled>禁用</button><button class="linkbtn">清除筛选</button></div>
+<div class="demo-row"><span class="demo-label">危险</span><button class="btn ghost danger"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg>删除</button><button class="btn danger">丢弃</button><button class="btn danger is-hover">悬停</button><button class="btn danger solid">删除 2 篇</button></div>
+<div class="demo-row"><span class="demo-label">尺寸</span><button class="btn sm">小 30</button><button class="btn">中 36</button><button class="btn lg">大 44</button></div>
+<div class="demo-row"><span class="demo-label">图标</span><button class="ic" aria-label="编辑"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button><button class="ic is-hover" aria-label="编辑"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button><button class="ic solid" aria-label="添加"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button><button class="ic sq" aria-label="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button><button class="ic" disabled aria-label="添加"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+</div></div>
+      </div>
+    </figure>
+    <figure class="spec">
+      <figcaption><i>2.1 暗</i><b>按钮的各种状态（暗色）</b></figcaption>
+      <div class="frame w-desk plain" data-theme="dark">
+<div style="padding:20px"><div class="demo-col">
+<div class="demo-row"><span class="demo-label">主要</span><button class="btn primary">添加</button><button class="btn primary is-hover">悬停</button><button class="btn primary is-active">按下</button><button class="btn primary is-focus">聚焦</button><button class="btn primary" disabled>禁用</button><button class="btn primary is-loading"><span class="spinner"></span>正在保存…</button></div>
+<div class="demo-row"><span class="demo-label">默认</span><button class="btn">取消</button><button class="btn is-hover">悬停</button><button class="btn is-active">按下</button><button class="btn is-focus">聚焦</button><button class="btn" disabled>禁用</button><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重试</button></div>
+<div class="demo-row"><span class="demo-label">次要</span><button class="btn ghost">收起</button><button class="btn ghost is-hover">悬停</button><button class="btn ghost" disabled>禁用</button><button class="linkbtn">清除筛选</button></div>
+<div class="demo-row"><span class="demo-label">危险</span><button class="btn ghost danger"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg>删除</button><button class="btn danger">丢弃</button><button class="btn danger is-hover">悬停</button><button class="btn danger solid">删除 2 篇</button></div>
+<div class="demo-row"><span class="demo-label">尺寸</span><button class="btn sm">小 30</button><button class="btn">中 36</button><button class="btn lg">大 44</button></div>
+<div class="demo-row"><span class="demo-label">图标</span><button class="ic" aria-label="编辑"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button><button class="ic is-hover" aria-label="编辑"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button><button class="ic solid" aria-label="添加"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button><button class="ic sq" aria-label="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button><button class="ic" disabled aria-label="添加"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+</div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="forms">
+  <h2><small>3</small>表单</h2>
+  <p class="lead">标签在输入框上方。聚焦是强调色边框加 3 像素光晕；出错是红色边框，原因写在下面。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>3.1</i><b>输入框、选择框、勾选</b></figcaption>
+      <div class="frame w-half plain">
+<div style="padding:20px"><div class="demo-col" style="max-width:520px">
+<label class="field"><span>默认</span><input class="input" value="" placeholder="逗号分隔"></label>
+<label class="field"><span>聚焦</span><input class="input is-focus" value="代码评审，claude-code" placeholder=""></label>
+<label class="field"><span>出错</span><input class="input" value="pkbs.ai" aria-invalid="true"><span class="err"><svg class="i s16" aria-hidden="true"><use href="#i-alert"/></svg>地址不合法，要以 http:// 或 https:// 开头。</span></label>
+<label class="field"><span>禁用</span><input class="input" value="只能在 kb.toml 里改" placeholder="" disabled></label>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="field"><span>选择框</span><select class="select"><option>自动</option><option>dev</option><option>ai</option></select></label><label class="field"><span>多行</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它"></textarea></label></div>
+<div class="demo-row"><span class="demo-label">筛选</span><select class="select sm pill"><option>全部类型</option></select><select class="select sm pill on"><option>开源</option></select></div>
+<div class="demo-row"><span class="demo-label">勾选</span><label class="check"><input type="checkbox"><span>待看</span></label><label class="check"><input type="checkbox" checked><span>私密（只交给本地模型）</span></label><label class="check"><input type="checkbox" checked disabled><span>禁用</span></label><label class="check"><input type="radio" name="r" checked><span>单选</span></label></div>
+</div></div>
+      </div>
+    </figure>
+    <figure class="spec">
+      <figcaption><i>3.1 暗</i><b>输入框、选择框、勾选（暗色）</b></figcaption>
+      <div class="frame w-half plain" data-theme="dark">
+<div style="padding:20px"><div class="demo-col" style="max-width:520px">
+<label class="field"><span>默认</span><input class="input" value="" placeholder="逗号分隔"></label>
+<label class="field"><span>聚焦</span><input class="input is-focus" value="代码评审，claude-code" placeholder=""></label>
+<label class="field"><span>出错</span><input class="input" value="pkbs.ai" aria-invalid="true"><span class="err"><svg class="i s16" aria-hidden="true"><use href="#i-alert"/></svg>地址不合法，要以 http:// 或 https:// 开头。</span></label>
+<label class="field"><span>禁用</span><input class="input" value="只能在 kb.toml 里改" placeholder="" disabled></label>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="field"><span>选择框</span><select class="select"><option>自动</option><option>dev</option><option>ai</option></select></label><label class="field"><span>多行</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它"></textarea></label></div>
+<div class="demo-row"><span class="demo-label">筛选</span><select class="select sm pill"><option>全部类型</option></select><select class="select sm pill on"><option>开源</option></select></div>
+<div class="demo-row"><span class="demo-label">勾选</span><label class="check"><input type="checkbox"><span>待看</span></label><label class="check"><input type="checkbox" checked><span>私密（只交给本地模型）</span></label><label class="check"><input type="checkbox" checked disabled><span>禁用</span></label><label class="check"><input type="radio" name="r" checked><span>单选</span></label></div>
+</div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="marks">
+  <h2><small>4</small>标签、徽标、切换、加载</h2>
+  <p class="lead">方角灰底的是类型和分类（不带语义）；圆角带色的是状态；状态一定带文字，不只靠颜色。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>4.1</i><b>标记类组件</b></figcaption>
+      <div class="frame w-desk plain">
+<div style="padding:20px"><div class="demo-col">
+<div class="demo-row"><span class="demo-label">类型</span><span class="tag">网页</span><span class="tag">开源</span><span class="tag">dev</span></div>
+<div class="demo-row"><span class="demo-label">状态</span><span class="badge ok">已入库</span><span class="badge warn">待确认</span><span class="badge warn">已拦下</span><span class="badge bad">失败</span><span class="badge info"><span class="spinner" style="width:10px;height:10px;border-width:1.5px"></span>处理中</span><span class="badge private">私密未处理</span><span class="badge">排队中</span></div>
+<div class="demo-row"><span class="demo-label">可移除</span><span class="chip"><span>租房合同-2026.pdf</span><button aria-label="移除"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="cmdchip">/开源<button aria-label="去掉"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<div class="demo-row"><span class="demo-label">计数</span><span class="count">12</span><span class="count warn">3</span><span class="count bad">1</span></div>
+<div class="demo-row"><span class="demo-label">分段</span><div class="seg"><button class="on">全部</button><button>待确认<span class="count">1</span></button><button>失败</button></div><div class="seg sm"><button>跟随系统</button><button class="on">浅色</button><button>深色</button></div></div>
+<div class="demo-row"><span class="demo-label">按键</span><kbd>Ctrl</kbd> <kbd>Enter</kbd>　<kbd>/</kbd>　<kbd>Esc</kbd></div>
+<div class="demo-row"><span class="demo-label">加载</span><span class="spinner"></span><div style="width:200px"><span class="skel title"></span><span class="skel w80" style="margin-top:8px"></span></div><div class="progress" style="width:160px"><i style="width:55%"></i></div></div>
+</div></div>
+      </div>
+    </figure>
+    <figure class="spec">
+      <figcaption><i>4.1 暗</i><b>标记类组件（暗色）</b></figcaption>
+      <div class="frame w-desk plain" data-theme="dark">
+<div style="padding:20px"><div class="demo-col">
+<div class="demo-row"><span class="demo-label">类型</span><span class="tag">网页</span><span class="tag">开源</span><span class="tag">dev</span></div>
+<div class="demo-row"><span class="demo-label">状态</span><span class="badge ok">已入库</span><span class="badge warn">待确认</span><span class="badge warn">已拦下</span><span class="badge bad">失败</span><span class="badge info"><span class="spinner" style="width:10px;height:10px;border-width:1.5px"></span>处理中</span><span class="badge private">私密未处理</span><span class="badge">排队中</span></div>
+<div class="demo-row"><span class="demo-label">可移除</span><span class="chip"><span>租房合同-2026.pdf</span><button aria-label="移除"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="cmdchip">/开源<button aria-label="去掉"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<div class="demo-row"><span class="demo-label">计数</span><span class="count">12</span><span class="count warn">3</span><span class="count bad">1</span></div>
+<div class="demo-row"><span class="demo-label">分段</span><div class="seg"><button class="on">全部</button><button>待确认<span class="count">1</span></button><button>失败</button></div><div class="seg sm"><button>跟随系统</button><button class="on">浅色</button><button>深色</button></div></div>
+<div class="demo-row"><span class="demo-label">按键</span><kbd>Ctrl</kbd> <kbd>Enter</kbd>　<kbd>/</kbd>　<kbd>Esc</kbd></div>
+<div class="demo-row"><span class="demo-label">加载</span><span class="spinner"></span><div style="width:200px"><span class="skel title"></span><span class="skel w80" style="margin-top:8px"></span></div><div class="progress" style="width:160px"><i style="width:55%"></i></div></div>
+</div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="notices">
+  <h2><small>5</small>横幅、提示条、空态</h2>
+  <p class="lead">横幅留在页面里，说明一件持续存在的事，最多带一个按钮；提示条浮在底部，报告一次动作的结果，4 秒后消失（出错的 8 秒）。空态告诉人这里将来会有什么、怎么放进第一条。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>5.1</i><b>提示类组件</b></figcaption>
+      <div class="frame w-half plain">
+<div style="padding:20px"><div class="demo-col" style="max-width:620px">
+<div class="banner info" role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div class="body">预览：共 214 个链接，其中 28 个已经在库里。</div></div>
+<div class="banner ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><div class="body">已连接，设备名 browser，权限 读写。</div></div>
+<div class="banner warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body">有 1 篇文档需要你确认后才会入库。</div><a class="btn sm" href="#">去处理</a></div>
+<div class="banner bad" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><b>读取失败</b><br>连不上中心机。检查网络，或者 kb serve 是否还在运行。</div><button class="btn sm">重试</button></div>
+<div style="position:relative;height:56px"><div class="toasts" style="position:absolute;bottom:8px"><div class="toast" role="status"><svg class="i s16" aria-hidden="true"><use href="#i-okc"/></svg>已保存，流程卡会在下次同步时重新生成</div></div></div>
+<div style="position:relative;height:56px"><div class="toasts" style="position:absolute;bottom:8px"><div class="toast bad" role="alert"><svg class="i s16" aria-hidden="true"><use href="#i-alert"/></svg>保存失败：连不上中心机<button class="linkbtn">重试</button></div></div></div>
+<div class="card"><div class="empty sm"><svg class="i" aria-hidden="true"><use href="#i-later"/></svg><b>待看队列是空的</b><p>点左边的加号，用 /待看 把想以后再看的链接或文字放进来。</p></div></div>
+</div></div>
+      </div>
+    </figure>
+    <figure class="spec">
+      <figcaption><i>5.1 暗</i><b>提示类组件（暗色）</b></figcaption>
+      <div class="frame w-half plain" data-theme="dark">
+<div style="padding:20px"><div class="demo-col" style="max-width:620px">
+<div class="banner info" role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div class="body">预览：共 214 个链接，其中 28 个已经在库里。</div></div>
+<div class="banner ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><div class="body">已连接，设备名 browser，权限 读写。</div></div>
+<div class="banner warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body">有 1 篇文档需要你确认后才会入库。</div><a class="btn sm" href="#">去处理</a></div>
+<div class="banner bad" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><b>读取失败</b><br>连不上中心机。检查网络，或者 kb serve 是否还在运行。</div><button class="btn sm">重试</button></div>
+<div style="position:relative;height:56px"><div class="toasts" style="position:absolute;bottom:8px"><div class="toast" role="status"><svg class="i s16" aria-hidden="true"><use href="#i-okc"/></svg>已保存，流程卡会在下次同步时重新生成</div></div></div>
+<div style="position:relative;height:56px"><div class="toasts" style="position:absolute;bottom:8px"><div class="toast bad" role="alert"><svg class="i s16" aria-hidden="true"><use href="#i-alert"/></svg>保存失败：连不上中心机<button class="linkbtn">重试</button></div></div></div>
+<div class="card"><div class="empty sm"><svg class="i" aria-hidden="true"><use href="#i-later"/></svg><b>待看队列是空的</b><p>点左边的加号，用 /待看 把想以后再看的链接或文字放进来。</p></div></div>
+</div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>cnblogs 样本 01（按结构手写）</title><link rel="canonical" href="https://www.cnblogs.com/handwritten/p/10000001.html"></head>
+<body>
+<div id="cnblogs_post_body" class="blogpost-body"><h1>样本页</h1>
+<p>（第 1 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<p>（第 2 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<div class="cnblogs_code"><div class="cnblogs_code_toolbar"><span class="cnblogs_code_copy"><a href="javascript:void(0);" title="复制代码"><img src="//assets.cnblogs.com/images/copycode.gif" alt="复制代码"></a></span></div><pre><span style="color: #008080;"> 1</span> public class Counter
+<span style="color: #008080;"> 2</span> {
+<span style="color: #008080;"> 3</span>     private int _n;
+<span style="color: #008080;"> 4</span> 
+<span style="color: #008080;"> 5</span>     public int Next()
+<span style="color: #008080;"> 6</span>     {
+<span style="color: #008080;"> 7</span>         return ++_n;   // 线程不安全
+<span style="color: #008080;"> 8</span>     }
+<span style="color: #008080;"> 9</span> }</pre><div class="cnblogs_code_toolbar"><span class="cnblogs_code_copy"><a href="javascript:void(0);" title="复制代码"><img src="//assets.cnblogs.com/images/copycode.gif" alt="复制代码"></a></span></div></div>
+<p>（第 3 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<div class="cnblogs_code"><div class="cnblogs_code_toolbar"><span class="cnblogs_code_copy"><a href="javascript:void(0);" title="复制代码"><img src="//assets.cnblogs.com/images/copycode.gif" alt="复制代码"></a></span></div><pre><span style="color: #008080;"> 1</span> SELECT u.id,
+<span style="color: #008080;"> 2</span>        u.name,
+<span style="color: #008080;"> 3</span>        COUNT(o.id) AS orders
+<span style="color: #008080;"> 4</span> FROM users u
+<span style="color: #008080;"> 5</span> LEFT JOIN orders o ON o.user_id = u.id
+<span style="color: #008080;"> 6</span> WHERE u.created_at &gt;= '2026-01-01'
+<span style="color: #008080;"> 7</span> GROUP BY u.id, u.name;</pre><div class="cnblogs_code_toolbar"><span class="cnblogs_code_copy"><a href="javascript:void(0);" title="复制代码"><img src="//assets.cnblogs.com/images/copycode.gif" alt="复制代码"></a></span></div></div>
+<p>（第 4 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p></div><div class="tool-box"><div class="snippet"><pre>out_of_scope_should_not_appear()</pre></div></div>
+</body></html>

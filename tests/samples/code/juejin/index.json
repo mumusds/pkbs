@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://juejin.cn/post/7000000000000000001",
+    "kind": "rendered",
+    "structure": "pre 里先是语言角标和“复制代码”，然后 code.hljs",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://juejin.cn/post/7000000000000000002",
+    "kind": "rendered",
+    "structure": "带行号的版本：code 里每行一个 span.code-block-extension-codeLine",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

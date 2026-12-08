@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>stackoverflow 样本 01（按结构手写）</title><link rel="canonical" href="https://stackoverflow.com/questions/10000001/handwritten-question"></head>
+<body>
+<div class="s-prose js-post-body" itemprop="text"><h1>样本页</h1>
+<p>（第 1 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<p>（第 2 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<pre class="lang-py s-code-block"><code class="hljs language-py">import asyncio
+
+async def fetch(url: str, retries: int = 3) -&gt; bytes:
+    """抓一个地址，失败了重试。"""
+    for i in range(retries):
+        try:
+            return await _get(url)
+        except TimeoutError:
+            await asyncio.sleep(2 ** i)   # 退避：1、2、4 秒
+
+    raise RuntimeError(f"&lt;{url}&gt; 一直超时 &amp;&amp; 放弃")
+</code></pre>
+<p>（第 3 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<pre class="lang-sql s-code-block"><code class="hljs language-sql">SELECT u.id,
+       u.name,
+       COUNT(o.id) AS orders
+FROM users u
+LEFT JOIN orders o ON o.user_id = u.id
+WHERE u.created_at &gt;= '2026-01-01'
+GROUP BY u.id, u.name;
+</code></pre>
+<p>（第 4 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p></div><ul class="comments-list js-comments-list"><li class="comment"><pre>should_not_appear()</pre></li></ul><div class="tool-box"><div class="snippet"><pre>out_of_scope_should_not_appear()</pre></div></div>
+</body></html>

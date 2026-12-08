@@ -1,0 +1,148 @@
+"""读取 kb.toml。所有路径相对 kb.toml 所在目录。"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import tomllib
+from pathlib import Path
+from typing import Any
+
+DEFAULTS: dict[str, Any] = {
+    "paths": {"library": "raw_mds", "ready": "rag_ready_mds", "ready_private": "rag_ready_private", "review": "review",
+              "sources": "sources", "versions": "versions", "state": ".kb/state.db"},
+    "llm": {"external": {}, "local": {}, "daily_external_calls": 0},
+    "tags": {"max_candidates": 40, "stop": [], "aliases": {}},
+    "privacy": {"rules": [], "scan": True, "scan_rules": [], "vision": ""},
+    "pipeline": {"min_quality": 3, "min_confidence": 0.6, "max_drop_ratio": 0.5, "min_chars": 200,
+                 "analyze_chars": 12000, "max_vision_pages": 20, "fetch_timeout": 30, "stale_days": 365, "near_dup_distance": 4},
+    "refresh": {"older_than_days": 30, "limit": 50, "min_change_chars": 80},
+    "backup": {"dir": "", "keep": 7, "every_days": 0, "warn_days": 30},
+    "trash": {"keep_days": 30},
+    "vault": {"web_unlock": False},
+    "remind": {"webhook": "", "webhook_env": "", "content": "full", "title": "kb 提醒"},
+    "fetch": {"min_interval": 1.0, "per_host": {"mp.weixin.qq.com": 5.0}, "proxies": [], "proxy_attempts": 3,
+              "fallback": [], "user_agent": "",
+              "images": True, "image_max_mb": 5, "images_per_doc": 40},
+    "github": {"api_base": "https://api.github.com", "token_env": "GITHUB_TOKEN"},
+    "trust": {"web": "external", "html": "external", "pdf": "external", "image": "external",
+              "docx": "own", "txt": "own", "md": "own", "repo": "external"},
+    "qmd": {"collection": "tech-kb", "private_collection": "private-kb", "daemon": True, "daemon_port": 8182,
+            "rerank": "auto", "rerank_max_seconds": 2.0, "deep_fallback": True, "deep_timeout": 90},
+    "search": {"rescore": True, "own": 1.1, "title": 1.15, "deprecated": 0.5, "repo_archived": 0.7, "stale": 0.9,
+               "link_dead": 0.9},
+    "serve": {"host": "127.0.0.1", "port": 8765, "rate_per_minute": 240, "max_upload_mb": 30,
+              "auto_sync_seconds": 60, "session_days": 30, "trust_proxy": False, "web": True,
+              "keep_uploads_days": 7, "keep_logs_mb": 20, "cookie_secure": False},
+    "remote": {"url": "", "token_env": "KB_TOKEN", "timeout": 120},
+    "git": {"remote": "", "branch": "main", "auto_push": True, "dir": ".kb/mirror", "exclude_categories": []},
+    "mirror": {"url": "", "branch": "main", "dir": "mirror", "embed": True, "auto_pull_hours": 6},
+    "categories": {},
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+class Config:
+    def __init__(self, path: Path) -> None:
+        self.file = path.resolve()
+        self.root = self.file.parent
+        with open(self.file, "rb") as f:
+            self.data = _merge(copy.deepcopy(DEFAULTS), tomllib.load(f))   # 深拷贝：后面会改动其中的嵌套项
+        self.file_categories = set(self.data["categories"])      # kb.toml 里写的分类；其余是网页上加的
+        self.overlay = self._load_overlay()
+        for key in ("pipeline", "categories", "trash"):
+            if isinstance(self.overlay.get(key), dict):
+                self.data[key] = _merge(self.data[key], self.overlay[key])
+        if self.data["tags"].get("aliases"):                # 别名成环在这里就报错，不等到入库时
+            from .tags import check_alias_config
+            self.data["tags"]["aliases"] = check_alias_config(self.data["tags"]["aliases"])
+        self.mirror_ids: dict[str, str] = {}
+        if self.mirror:
+            self._load_mirror()
+        if not self.data["categories"] and not self.data["remote"].get("url") and not self.mirror:
+            raise SystemExit(f"[错误] {self.file} 里没有定义任何 [categories.<名称>]")
+
+    @property
+    def overlay_file(self) -> Path:
+        return self.path("state").parent / "settings.json"
+
+    def _load_overlay(self) -> dict:
+        try:
+            obj = json.loads(self.overlay_file.read_text(encoding="utf-8"))
+            return obj if isinstance(obj, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_overlay(self, overlay: dict) -> None:
+        f = self.overlay_file
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(overlay, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+
+    @property
+    def remote(self) -> str:
+        """配置了 [remote] url 时，这台机器是客户端：命令转发给中心机。"""
+        return (self.data["remote"].get("url") or "").rstrip("/")
+
+    @property
+    def mirror(self) -> str:
+        """配置了 [mirror] url 时，这台机器用 Git 镜像：文档副本和索引都在本机，查询不经过中心机。"""
+        return (self.data["mirror"].get("url") or "").strip()
+
+    def _load_mirror(self) -> None:
+        """镜像模式下，分类表和文档目录都来自拉下来的仓库。"""
+        base = Path(self.data["mirror"].get("dir") or "mirror")
+        self.data["paths"]["ready"] = self.data["paths"]["library"] = str(base / "docs")
+        self.data["paths"]["ready_private"] = str(base / ".no-private")      # 镜像里没有私密文档
+        try:
+            m = json.loads((self.root / base / "mirror.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return                                                           # 还没拉取过
+        if isinstance(m.get("categories"), dict):
+            self.data["categories"] = m["categories"]
+        if isinstance(m.get("ids"), dict):
+            self.mirror_ids = {str(k): str(v) for k, v in m["ids"].items()}
+
+    def path(self, key: str) -> Path:
+        return (self.root / self.data["paths"][key]).resolve()
+
+    @property
+    def categories(self) -> dict[str, dict]:
+        return self.data["categories"]
+
+    def local_only(self, category: str | None) -> bool:
+        return bool(category and self.categories.get(category, {}).get("local_only"))
+
+    def has_local_only(self) -> bool:
+        return any(c.get("local_only") for c in self.categories.values())
+
+    def llm(self, which: str) -> dict | None:
+        """返回可用的模型配置；没有配置 base_url 和 model 时返回 None。"""
+        c = self.data["llm"].get(which) or {}
+        if not c.get("base_url") or not c.get("model"):
+            return None
+        env = c.get("api_key_env") or ""
+        return {**c, "api_key": os.environ.get(env, "") if env else ""}
+
+    def __getitem__(self, key: str) -> Any:
+        return self.data[key]
+
+
+def find_config(explicit: str | None) -> Config:
+    if explicit:
+        return Config(Path(explicit))
+    env = os.environ.get("KB_CONFIG")
+    if env:
+        return Config(Path(env))
+    cur = Path.cwd().resolve()
+    for d in [cur, *cur.parents]:
+        if (d / "kb.toml").is_file():
+            return Config(d / "kb.toml")
+    raise SystemExit("[错误] 找不到 kb.toml：在知识库目录下运行，或用 --config / KB_CONFIG 指定。")

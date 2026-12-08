@@ -1,0 +1,60 @@
+/* 测试用：在 Node 里加载网页的规则函数（kb/web/rules.js），用 tests/vectors/ 里的用例逐条比较。
+   用法：KB_VECTORS_PENDING=T16,T17 node tests/vectors_node.js
+   环境变量里是还没做完的任务：它们的用例失败算正常，意外通过（反例除外）算不一致。
+   有不一致时逐条打印，退出码 1。 */
+'use strict';
+const fs = require('fs'), path = require('path');
+const rules = require(path.join(__dirname, '..', 'kb', 'web', 'rules.js'));
+const load = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'vectors', name), 'utf8'));
+const pending = new Set((process.env.KB_VECTORS_PENDING || '').split(',').map(s => s.trim()).filter(Boolean));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/* node vectors_node.js hint：从标准输入读一个字符串数组，输出每条的 secretHint，给 Python 那边逐条对照 */
+if (process.argv[2] === 'hint') {
+  console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map(t => rules.secretHint(t))));
+  process.exit(0);
+}
+const bad = [];
+let total = 0;
+/* guard：不该命中的反例，规则还没做时本来就通过 */
+function judge(group, ok, task, detail, guard) {
+  total += 1;
+  if (pending.has(task)) { if (ok && !guard) bad.push(`${group}：任务 ${task} 的用例已经通过，把它从没做完的任务里去掉：${detail}`); return; }
+  if (!ok) bad.push(`${group}：${detail}`);
+}
+
+/* 命令表和命令匹配 */
+const cmds = load('commands.json');
+const table = cmds.table.filter(r => !pending.has(r.task));
+const names = new Set(table.map(r => r.name));
+judge('命令表', same(rules.CMDS.map(c => [c[0], c[1].split(' '), !!c[6]]), table.map(r => [r.name, r.aliases, !!r.find_only])), null,
+  `rules.js 的命令表是 ${JSON.stringify(rules.CMDS.map(c => [c[0], c[1], !!c[6]]))}`);
+for (const c of cmds.match) {
+  const want = c.expect.filter(n => names.has(n));
+  for (const addMode of [false, true]) {                       // 命中哪些和模式无关：不能用的置灰，不是拿掉
+    const got = rules.matchCommands(c.token, addMode).map(r => r[0]);
+    judge('命令匹配', same(got, want), null, `/${c.token}（${addMode ? '添加' : '查找'}）得到 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+  }
+}
+for (const r of table) {
+  const row = rules.CMDS.find(c => c[0] === r.name);
+  if (!row) continue;
+  judge('命令可用', !!rules.commandBlocked(row, true) === (!!r.find_only || r.name === '最近'), null, `${r.name} 在添加模式下可用不可用不对`);
+  judge('命令可用', !!rules.commandBlocked(row, false) === (r.name === '导入'), null, `${r.name} 在查找模式下可用不可用不对`);
+  for (const w of [r.name, ...r.aliases]) judge('命令查找', (rules.findCmd(w.toUpperCase()) || [])[0] === r.name, null, `findCmd(${w}) 不是 ${r.name}`);
+}
+
+/* 网址旁边的文字分标签 */
+for (const c of load('link_tags.json').cases) {
+  const got = rules.splitTags(c.input);
+  judge('分标签', same([got.tags, got.rest], [c.tags, c.rest]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify({ tags: c.tags, rest: c.rest })}`);
+}
+
+/* 短输入的“放进保险箱”提示：整组属于 T17 */
+for (const c of load('sensitive.json').hint) {
+  const got = rules.secretHint(c.input);
+  judge('保险箱提示', got === c.hint, c.task || 'T17', `${JSON.stringify(c.input)} 提示 ${JSON.stringify(got)}，应为 ${JSON.stringify(c.hint)}`, c.hint === null);
+}
+
+for (const line of bad) console.log('不一致 ' + line);
+console.log(`共 ${total} 条，不一致 ${bad.length} 条`);
+process.exit(bad.length ? 1 : 0);

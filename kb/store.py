@@ -1,0 +1,404 @@
+"""入库状态库（SQLite）：每个来源一行，记录内容哈希、状态和归档位置。"""
+from __future__ import annotations
+
+import re
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS items (
+  id TEXT PRIMARY KEY,
+  source_key TEXT UNIQUE NOT NULL,
+  content_sha TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  category TEXT,
+  privacy TEXT,
+  title TEXT,
+  doc_path TEXT,
+  reasons TEXT,
+  error TEXT,
+  added_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_items_sha ON items(content_sha);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (
+  name TEXT PRIMARY KEY,
+  sha TEXT UNIQUE NOT NULL,
+  scope TEXT NOT NULL,
+  allow_private INTEGER NOT NULL DEFAULT 0,
+  created_at REAL NOT NULL,
+  last_used REAL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  sha TEXT PRIMARY KEY,
+  token_name TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  label TEXT,
+  opts TEXT NOT NULL,
+  device TEXT,
+  status TEXT NOT NULL,
+  result TEXT,
+  created_at REAL NOT NULL,
+  finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_queue_job ON queue(job);
+CREATE INDEX IF NOT EXISTS idx_queue_status ON queue(status);
+"""
+# 表结构的升级步骤。上面的 SCHEMA 是第 1 版；之后每次改表在这里加一项 (版本号, [SQL...])，只增不改。
+# 打开状态库时按 PRAGMA user_version 逐项补做；补做之前先把旧库另存一份（state.db.bak-v<旧版本号>）。
+MIGRATIONS: list[tuple[int, list[str]]] = [
+    (2, ["ALTER TABLE items ADD COLUMN simhash TEXT",        # 正文的相似度指纹（16 位十六进制），用来发现内容相近的文档
+         "ALTER TABLE items ADD COLUMN checked_at REAL"]),   # 上次检查网页有没有更新的时间
+    (3, ["ALTER TABLE items ADD COLUMN later INTEGER"]),     # 待看：1 未读，2 已读，空 不在待看队列里
+    (4, ["CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, text TEXT NOT NULL, due_at REAL NOT NULL, recur TEXT, "
+         "status TEXT NOT NULL DEFAULT 'todo', created_at REAL NOT NULL, done_at REAL, notified_at REAL)"]),   # 提醒
+    (5, ["CREATE TABLE IF NOT EXISTS vault_keys (id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL, prev TEXT, "
+         "created_at REAL NOT NULL, updated_at REAL NOT NULL)",
+         "CREATE TABLE IF NOT EXISTS vault_items (id TEXT PRIMARY KEY, label TEXT NOT NULL, wrap TEXT NOT NULL, wrapped_dek TEXT NOT NULL, "
+         "ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)"]),    # 保险箱：只存密文和明文标签
+    (6, ["ALTER TABLE items ADD COLUMN device TEXT"]),       # 提交它的令牌名（命令行入库的为空）：被拦下的内容只有提交者和管理员能处理
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+# 状态：archived 已入库 | review 待人工确认 | blocked_private 私密且无本地模型，未处理 | blocked_sensitive 含敏感信息被拦下，等用户决定
+#       failed 失败 | gone 原链接已失效 | rejected 用户丢弃 | removed 用户删除 | duplicate、unchanged 只出现在处理结果里，不入库
+
+
+class Store:
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        # 等锁最多 30 秒：kb serve 和命令行可能同时写这个库
+        self._db = sqlite3.connect(path, check_same_thread=False, timeout=30)
+        self._db.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            try:                               # WAL：读不挡写、写不挡读。个别文件系统（某些网络盘）不支持，退回默认方式
+                self._db.execute("PRAGMA journal_mode=WAL")
+                self._db.execute("PRAGMA synchronous=NORMAL")
+            except sqlite3.DatabaseError:
+                pass
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """表结构版本记在 PRAGMA user_version 里：0 = 新库或第 1 版之前建的库，其余是版本号。"""
+        ver = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if ver > SCHEMA_VERSION:
+            raise SystemExit(f"[错误] 状态库是更新版本的 kb 建的（第 {ver} 版，这里的 kb 只认识到第 {SCHEMA_VERSION} 版），"
+                             "请先升级这台机器上的 kb。")
+        if ver == SCHEMA_VERSION:
+            return
+        had_data = bool(self._db.execute("SELECT 1 FROM sqlite_master WHERE name = 'items'").fetchone())
+        if had_data:                           # 升级前留一份旧库；升级出错时可以拿它换回去
+            bak = self.path.with_name(f"{self.path.name}.bak-v{max(ver, 1)}")
+            if not bak.exists():
+                dst = sqlite3.connect(bak)
+                try:
+                    self._db.backup(dst)
+                finally:
+                    dst.close()
+        self._db.executescript(SCHEMA)
+        for target, steps in MIGRATIONS:
+            if target <= max(ver, 1):
+                continue
+            try:
+                self._db.execute("BEGIN IMMEDIATE")
+                now = self._db.execute("PRAGMA user_version").fetchone()[0]
+                if now < target:               # 另一个进程可能刚好升级完
+                    for sql in steps:
+                        m = re.match(r"ALTER TABLE (\w+) ADD COLUMN (\w+)", sql)
+                        if m and any(c["name"] == m.group(2) for c in self._db.execute(f"PRAGMA table_info({m.group(1)})")):
+                            continue           # 这一列已经在了（上次升级做到一半）
+                        self._db.execute(sql)
+                    self._db.execute(f"PRAGMA user_version = {target}")
+                self._db.execute("COMMIT")
+            except sqlite3.Error as e:
+                self._db.execute("ROLLBACK")
+                raise SystemExit(f"[错误] 状态库升级到第 {target} 版时失败：{e}。旧库的备份在 {self.path}.bak-v{max(ver, 1)}") from None
+
+    def backup_to(self, dest: Path) -> None:
+        """把状态库完整地另存一份（用 SQLite 的在线备份，服务运行中也能做）。"""
+        with self._lock:
+            dst = sqlite3.connect(dest)
+            try:
+                self._db.backup(dst)
+            finally:
+                dst.close()
+
+    def set_fields(self, item_id: str, **fields) -> None:
+        """只改一行里的几列，不动 updated_at（用于记录指纹、检查时间这类不算“内容变化”的信息）。"""
+        with self._lock:
+            self._db.execute(f"UPDATE items SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?",
+                             (*fields.values(), item_id))
+            self._db.commit()
+
+    def queue_sources(self) -> set[str]:
+        """还在排队或正在处理的任务用到的来源（清理上传文件时要避开）。"""
+        with self._lock:
+            return {r["source"] for r in self._db.execute(
+                "SELECT source FROM queue WHERE status IN ('queued','running')")}
+
+    def get(self, item_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+
+    def find_prefix(self, prefix: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM items WHERE id LIKE ?", (prefix + "%",)).fetchall()
+
+    def by_sha(self, sha: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute(
+                "SELECT * FROM items WHERE content_sha = ? AND status IN ('archived','review')", (sha,)).fetchone()
+
+    def upsert(self, **f) -> None:
+        now = time.time()
+        with self._lock:
+            old = self._db.execute("SELECT added_at, simhash, checked_at, later, device FROM items WHERE id = ?", (f["id"],)).fetchone()
+            row = {"category": None, "privacy": None, "title": None, "doc_path": None, "reasons": None,
+                   "error": None, "simhash": old["simhash"] if old else None,
+                   "checked_at": old["checked_at"] if old else None, "later": old["later"] if old else None,
+                   "device": old["device"] if old else None, **f, "added_at": old["added_at"] if old else now, "updated_at": now}
+            cols = ", ".join(row)
+            self._db.execute(f"INSERT OR REPLACE INTO items ({cols}) VALUES ({', '.join('?' * len(row))})",
+                             tuple(row.values()))
+            self._db.commit()
+
+    # ---- 保险箱（只有密文）----
+    def vault_keys(self) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute("SELECT * FROM vault_keys WHERE id = 1").fetchone()
+
+    def vault_keys_set(self, record: str) -> None:
+        now = time.time()
+        with self._lock:
+            self._db.execute("INSERT INTO vault_keys (id, record, created_at, updated_at) VALUES (1, ?, ?, ?) "
+                             "ON CONFLICT(id) DO UPDATE SET prev = record, record = excluded.record, updated_at = excluded.updated_at",
+                             (record, now, now))
+            self._db.commit()
+
+    def vault_count(self) -> int:
+        with self._lock:
+            return self._db.execute("SELECT COUNT(*) FROM vault_items").fetchone()[0]
+
+    def vault_items(self) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT id, label, wrap, created_at, updated_at FROM vault_items ORDER BY updated_at DESC").fetchall()
+
+    def vault_item(self, vid: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute("SELECT * FROM vault_items WHERE id = ?", (vid,)).fetchone()
+
+    def vault_item_add(self, vid: str, label: str, wrap: str, wrapped_dek: str, ct: str) -> None:
+        now = time.time()
+        with self._lock:
+            self._db.execute("INSERT INTO vault_items (id, label, wrap, wrapped_dek, ct, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (vid, label, wrap, wrapped_dek, ct, now, now))
+            self._db.commit()
+
+    def vault_item_update(self, vid: str, **fields) -> None:
+        fields["updated_at"] = time.time()
+        with self._lock:
+            self._db.execute(f"UPDATE vault_items SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", (*fields.values(), vid))
+            self._db.commit()
+
+    def vault_item_delete(self, vid: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM vault_items WHERE id = ?", (vid,))
+            self._db.commit()
+
+    # ---- 提醒 ----
+    def reminder_add(self, text: str, due_at: float, recur: str) -> str:
+        import uuid
+        rid = uuid.uuid4().hex[:8]
+        with self._lock:
+            self._db.execute("INSERT INTO reminders (id, text, due_at, recur, status, created_at) VALUES (?, ?, ?, ?, 'todo', ?)",
+                             (rid, text, due_at, recur, time.time()))
+            self._db.commit()
+        return rid
+
+    def reminder_get(self, rid: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute("SELECT * FROM reminders WHERE id = ?", (rid,)).fetchone()
+
+    def reminder_list(self) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM reminders ORDER BY due_at").fetchall()
+
+    def reminder_update(self, rid: str, **fields) -> None:
+        with self._lock:
+            self._db.execute(f"UPDATE reminders SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", (*fields.values(), rid))
+            self._db.commit()
+
+    def reminder_delete(self, rid: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM reminders WHERE id = ?", (rid,))
+            self._db.commit()
+
+    # ---- 访问令牌（只存哈希）----
+    def token_add(self, name: str, sha: str, scope: str, allow_private: bool) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM sessions WHERE token_name = ?", (name,))
+            self._db.execute("INSERT OR REPLACE INTO tokens (name, sha, scope, allow_private, created_at) "
+                             "VALUES (?, ?, ?, ?, ?)", (name, sha, scope, int(allow_private), time.time()))
+            self._db.commit()
+
+    def token_by_sha(self, sha: str) -> sqlite3.Row | None:
+        with self._lock:
+            r = self._db.execute("SELECT * FROM tokens WHERE sha = ?", (sha,)).fetchone()
+            if r:
+                self._db.execute("UPDATE tokens SET last_used = ? WHERE name = ?", (time.time(), r["name"]))
+                self._db.commit()
+            return r
+
+    def token_list(self) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM tokens ORDER BY created_at").fetchall()
+
+    def token_revoke(self, name: str) -> bool:
+        with self._lock:
+            n = self._db.execute("DELETE FROM tokens WHERE name = ?", (name,)).rowcount
+            # 连登录会话一起删：否则以后用同一个名字再建令牌，旧的会话会跟着活过来
+            self._db.execute("DELETE FROM sessions WHERE token_name = ?", (name,))
+            self._db.commit()
+            return bool(n)
+
+    def find_ids(self, prefix: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM items WHERE id LIKE ?", (prefix + "%",)).fetchall()
+
+    def meta_get(self, k: str) -> str | None:
+        with self._lock:
+            r = self._db.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
+            return r["v"] if r else None
+
+    def meta_set(self, k: str, v: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", (k, v))
+            self._db.commit()
+
+    def by_key(self, source_key: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute("SELECT * FROM items WHERE source_key = ?", (source_key,)).fetchone()
+
+    def list(self, status: str | None = None) -> list[sqlite3.Row]:
+        with self._lock:
+            if status:
+                return self._db.execute(
+                    "SELECT * FROM items WHERE status = ? ORDER BY updated_at DESC", (status,)).fetchall()
+            return self._db.execute("SELECT * FROM items ORDER BY updated_at DESC").fetchall()
+
+    def counts(self) -> dict[str, int]:
+        with self._lock:
+            return {r["status"]: r["n"] for r in
+                    self._db.execute("SELECT status, COUNT(*) n FROM items GROUP BY status")}
+
+    # ---- 网页登录会话（只存哈希；令牌被吊销后会话随之失效）----
+    def session_add(self, sha: str, token_name: str, ttl: float) -> None:
+        now = time.time()
+        with self._lock:
+            self._db.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+            self._db.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?, ?)", (sha, token_name, now, now + ttl))
+            self._db.commit()
+
+    def session_token(self, sha: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute(
+                "SELECT t.* FROM sessions s JOIN tokens t ON t.name = s.token_name "
+                "WHERE s.sha = ? AND s.expires_at > ?", (sha, time.time())).fetchone()
+
+    def session_del(self, sha: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM sessions WHERE sha = ?", (sha,))
+            self._db.commit()
+
+    # ---- 后台任务队列（网页提交的入库、同步等；重启后未完成的任务继续做）----
+    def queue_add(self, job: str, kind: str, source: str, label: str, opts: str, device: str) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO queue (job, kind, source, label, opts, device, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)", (job, kind, source, label, opts, device, time.time()))
+            self._db.commit()
+            return int(cur.lastrowid)
+
+    def queue_next(self, sync: bool = False) -> sqlite3.Row | None:
+        """取下一个任务。同步索引的任务和其他任务分开取：它们由不同的线程做，互不等待。"""
+        with self._lock:
+            r = self._db.execute(f"SELECT * FROM queue WHERE status = 'queued' AND kind {'' if sync else 'NOT '}IN ('sync', 'publish') "
+                                 "ORDER BY id LIMIT 1").fetchone()
+            if r:
+                self._db.execute("UPDATE queue SET status = 'running' WHERE id = ?", (r["id"],))
+                self._db.commit()
+            return r
+
+    def queue_update(self, qid: int, result: str, status: str | None = None) -> None:
+        with self._lock:
+            if status:
+                self._db.execute("UPDATE queue SET result = ?, status = ?, finished_at = ? WHERE id = ?",
+                                 (result, status, time.time(), qid))
+            else:
+                self._db.execute("UPDATE queue SET result = ? WHERE id = ?", (result, qid))
+            self._db.commit()
+
+    def queue_reset(self) -> int:
+        """服务启动时调用：上次没做完的任务重新排队。"""
+        with self._lock:
+            n = self._db.execute("UPDATE queue SET status = 'queued' WHERE status = 'running'").rowcount
+            self._db.execute("DELETE FROM queue WHERE finished_at IS NOT NULL AND finished_at < ?",
+                             (time.time() - 30 * 86400,))
+            self._db.commit()
+            return n
+
+    def queue_job(self, job: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM queue WHERE job = ? ORDER BY id", (job,)).fetchall()
+
+    def queue_recent(self, limit: int = 30) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute("SELECT * FROM queue ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+    def queue_counts(self) -> dict[str, int]:
+        with self._lock:
+            return {r["status"]: r["n"] for r in self._db.execute(
+                "SELECT status, COUNT(*) n FROM queue WHERE status IN ('queued','running') GROUP BY status")}
+
+    def items_page(self, status: str | None, q: str | None, limit: int, offset: int, kinds: tuple[str, ...] = (),
+                   sort: str = "updated", desc: bool = True, category: str | None = None,
+                   hide_private: bool = False, also_ids: tuple[str, ...] = ()) -> tuple[list[sqlite3.Row], int]:
+        where, args = [], []
+        if kinds:
+            where.append(f"kind IN ({', '.join('?' * len(kinds))})")
+            args += list(kinds)
+        if category:
+            where.append("category = ?")
+            args.append(category)
+        col = {"updated": "updated_at", "added": "added_at", "title": "title COLLATE NOCASE", "category": "category",
+               "kind": "kind", "status": "status"}.get(sort, "updated_at")
+        if hide_private:                       # 被拦下的和搁置的内容也按私密记着，但它们本来就是等人处理的，照常列出
+            where.append("(privacy IS NULL OR privacy != 'local' OR status IN ('blocked_sensitive', 'blocked_private'))")
+        if status == "pending":
+            where.append("status IN ('review','failed','blocked_private','blocked_sensitive')")
+        elif status:
+            where.append("status = ?")
+            args.append(status)
+        if q:
+            ids = list(also_ids)[:500]                 # 筛选词正好是一个标签时，用了这个标签的文档也算（T13）
+            more = f" OR id IN ({', '.join('?' * len(ids))})" if ids else ""
+            where.append(f"(title LIKE ? OR source_key LIKE ? OR id LIKE ? OR category = ?{more})")
+            args += [f"%{q}%", f"%{q}%", f"{q}%", q, *ids]
+        w = (" WHERE " + " AND ".join(where)) if where else ""
+        with self._lock:
+            total = self._db.execute(f"SELECT COUNT(*) n FROM items{w}", args).fetchone()["n"]
+            rows = self._db.execute(f"SELECT * FROM items{w} ORDER BY {col} {'DESC' if desc else 'ASC'}, updated_at DESC LIMIT ? OFFSET ?",
+                                    (*args, limit, offset)).fetchall()
+        return rows, total

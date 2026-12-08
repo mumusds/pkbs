@@ -1,0 +1,1040 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>管理后台 · pkbs 设计 0.5</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="ext.css">
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body class="mock">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.5-3.5-8.500s1-6 3.5-8.500z"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.500V8h4M9.5 12.500h5M9.5 16h5"/></symbol><symbol id="i-memo" viewBox="0 0 24 24"><path d="M5 4.500h14v10l-5 5H5zM19 14.500h-5v5"/></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.500L7 20z"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v3.500h14V16"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 5v4h4M12 8v4l2.5 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.5 10.500v6M13.5 10.500v6"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1.5 1.5 0 0 0-1.5-1.500h-8A1.5 1.5 0 0 0 5 6v8.500A1.5 1.5 0 0 0 6.5 16H8"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6.500A1.5 1.5 0 0 0 5 7.500v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.500V13"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.500S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4.500h7l9 9-7 7-9-9zM8 8.500h.01"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h2M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M6 18l1.4-1.400M16.6 7.4 18 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.500A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.500z"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6.500A1.5 1.5 0 0 0 5 6.500v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.500c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17.200h.01"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.500M12 7.800h.01"/></symbol><symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.200l2.8 2.8 5.2-6"/></symbol><symbol id="i-badc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v3.500h14V16"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 6v4.500h-4.500M5 18v-4.500h4.500M18.5 10.500A7 7 0 0 0 6.2 8.200M5.5 13.500a7 7 0 0 0 12.3 2.3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v16M6 9a5 5 0 0 0 5 5h7M15 11l3 3-3 3"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.500l8 7M6.5 10v9.500h11V10"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5h11l2.5 8.500V19H4zM4 13.500h4.500a3.5 3.5 0 0 0 7 0H20"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-9M10 19V5M15 19v-6M20 19V8"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13 19 4.500M15.5 8l2.5 2.5"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.500h4l2 2h7A1.5 1.5 0 0 1 20 9v8.500a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500z"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.500h4"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.500H4.500V9M15 4.500h4.500V9M9 19.500H4.500V15M15 19.500h4.500V15"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></symbol><symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6m0 0 4-4m-4 4 4 4"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.7 4.800L17.5 10.500l-4.8 1.700L11 17l-1.7-4.800L4.5 10.500l4.8-1.700zM18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-select" viewBox="0 0 24 24"><path d="M5 5h3M5 19h3M6.5 5v14M11 8h8M11 12h8M11 16h5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4m0 0-3.5 3.500M12 4l3.5 3.500M7 10.500H5.500v9h13v-9H17"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="1.5"/><path d="M9 20h6M12 16.500V20"/></symbol><symbol id="i-window" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol></svg>
+<header class="mock-top">
+  <a class="brand" href="index.html"><svg class="mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs<span>设计 0.5</span></a>
+  <a class="tab" href="index.html">总览</a>
+  <a class="tab" href="home.html">主页</a>
+  <a class="tab" href="mobile.html">手机</a>
+  <a class="tab on" href="admin.html">管理后台</a>
+  <a class="tab" href="extension.html">浏览器扩展</a>
+  <span class="spacer"></span>
+  <div class="seg sm" role="group" aria-label="样稿主题">
+    <button type="button" data-set-theme="">跟随系统</button><button type="button" data-set-theme="light">亮色</button><button type="button" data-set-theme="dark">暗色</button>
+  </div>
+</header>
+<main class="mock-body">
+<div class="mock-intro">
+  <h1>管理后台</h1>
+  <p>只做电脑端：左侧导航、右侧内容，窗口宽度不到 1000 像素时只显示一句提示。每个框是 1280 像素宽的窗口。0.4 新增“标签”页和分类页里的建议队列；其余各页统一了页头、卡片、表格和空态。</p>
+  <nav class="toc" aria-label="本页分区"><a href="#overview">A 概览</a><a href="#pending">B 待处理</a><a href="#items">C 全部内容</a><a href="#tasks">D 后台任务</a><a href="#stats">E 查询统计</a><a href="#cats">F 分类</a><a href="#tags">G 标签</a><a href="#tokens">H 访问令牌</a><a href="#system">I 系统</a><a href="#edge">J 加载、出错、没有权限、窗口太窄</a><a href="#trash">K 回收站（0.6）</a></nav>
+</div>
+
+<section class="sec" id="overview">
+  <h2><small>A</small>概览</h2>
+  <p class="lead">第一屏回答三个问题：库里有多少东西、有什么等我处理、系统是否正常。“需要处理”是这一页唯一要人动手的地方。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>A1</i><b>概览</b></figcaption>
+      <div class="frame w-wide" style="min-height:800px;--fh:800px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>概览</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">pkbs 0.5.0 · 已运行 26 小时</p>
+    <div class="tiles"><a class="card tile" href="#"><div class="l">已入库</div><div class="n">872</div><div class="help">本周 +23</div></a><a class="card tile warn" href="#"><div class="l"><svg class="i s16" aria-hidden="true"><use href="#i-inbox"/></svg>待处理</div><div class="n">3</div><div class="help">1 待确认 · 1 已拦下 · 1 失败</div></a><a class="card tile" href="#"><div class="l">待看未读</div><div class="n">3</div></a><a class="card tile" href="#"><div class="l">后台任务进行中</div><div class="n">1</div><div class="help">检查网页更新 · 34 / 50</div></a></div>
+<div class="cols c32">
+  <div class="stack" style="gap:16px">
+  <section class="card"><div class="card-head"><h3>需要处理</h3><span class="spacer"></span></div><div class="todos">
+    <div class="todo warn"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>1 篇文档等你确认后才会入库</span><a class="btn sm" href="#">去确认</a></div>
+    <div class="todo warn"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>1 篇因含证件号、密钥或密码被拦下，没有外发</span><a class="btn sm" href="#">去处理</a></div>
+    <div class="todo bad"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><span>1 个来源处理失败</span><a class="btn sm" href="#">查看</a></div>
+    <div class="todo info"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg><span>6 组标签疑似重复</span><a class="btn sm" href="#">去合并</a></div>
+    <div class="todo info"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>上次备份是 9 天前</span><a class="btn sm" href="#">去备份</a></div></div></section>
+  <section class="card"><div class="card-head"><h3>最近 14 天</h3><span class="spacer"></span></div><div class="chart" role="img" aria-label="最近 14 天每天入库和查找的次数"><div class="day" title="11 月 11-23：入库 3，查找 9"><div class="bars"><i class="a" style="height:9.67741935483871%"></i><i class="b" style="height:29.032258064516128%"></i></div><span>23</span></div><div class="day" title="11 月 11-24：入库 1，查找 14"><div class="bars"><i class="a" style="height:3.225806451612903%"></i><i class="b" style="height:45.16129032258065%"></i></div><span>24</span></div><div class="day" title="11 月 11-25：入库 6，查找 22"><div class="bars"><i class="a" style="height:19.35483870967742%"></i><i class="b" style="height:70.96774193548387%"></i></div><span>25</span></div><div class="day" title="11 月 11-26：入库 2，查找 11"><div class="bars"><i class="a" style="height:6.451612903225806%"></i><i class="b" style="height:35.483870967741936%"></i></div><span>26</span></div><div class="day" title="11 月 11-27：入库 0，查找 4"><div class="bars"><i class="a" style="height:0%"></i><i class="b" style="height:12.903225806451612%"></i></div><span>27</span></div><div class="day" title="11 月 11-28：入库 0，查找 2"><div class="bars"><i class="a" style="height:0%"></i><i class="b" style="height:6.451612903225806%"></i></div><span>28</span></div><div class="day" title="11 月 11-29：入库 8，查找 31"><div class="bars"><i class="a" style="height:25.806451612903224%"></i><i class="b" style="height:100%"></i></div><span>29</span></div><div class="day" title="11 月 11-30：入库 5，查找 27"><div class="bars"><i class="a" style="height:16.129032258064516%"></i><i class="b" style="height:87.09677419354838%"></i></div><span>30</span></div><div class="day" title="11 月 12-1：入库 4，查找 19"><div class="bars"><i class="a" style="height:12.903225806451612%"></i><i class="b" style="height:61.29032258064516%"></i></div><span>1</span></div><div class="day" title="11 月 12-2：入库 7，查找 24"><div class="bars"><i class="a" style="height:22.580645161290324%"></i><i class="b" style="height:77.41935483870968%"></i></div><span>2</span></div><div class="day" title="11 月 12-3：入库 2，查找 16"><div class="bars"><i class="a" style="height:6.451612903225806%"></i><i class="b" style="height:51.61290322580645%"></i></div><span>3</span></div><div class="day" title="11 月 12-4：入库 1，查找 6"><div class="bars"><i class="a" style="height:3.225806451612903%"></i><i class="b" style="height:19.35483870967742%"></i></div><span>4</span></div><div class="day" title="11 月 12-5：入库 3，查找 8"><div class="bars"><i class="a" style="height:9.67741935483871%"></i><i class="b" style="height:25.806451612903224%"></i></div><span>5</span></div><div class="day" title="11 月 12-6：入库 5，查找 21"><div class="bars"><i class="a" style="height:16.129032258064516%"></i><i class="b" style="height:67.74193548387096%"></i></div><span>6</span></div></div><div class="legend"><i class="a"></i>入库<i class="b"></i>查找<span class="spacer"></span><span>11 月 23 日 – 12 月 6 日</span></div></section>
+  </div>
+  <div class="stack" style="gap:16px">
+  <section class="card"><div class="card-head"><h3>内容构成</h3><span class="spacer"></span></div><div class="hbars"><div class="hbar"><span>网页</span><div><i style="width:100%"></i></div><b>412</b></div><div class="hbar"><span>开源</span><div><i style="width:40%"></i></div><b>163</b></div><div class="hbar"><span>笔记</span><div><i style="width:34%"></i></div><b>141</b></div><div class="hbar"><span>网址</span><div><i style="width:14%"></i></div><b>58</b></div><div class="hbar"><span>PDF</span><div><i style="width:11%"></i></div><b>47</b></div><div class="hbar"><span>备忘</span><div><i style="width:9%"></i></div><b>39</b></div><div class="hbar"><span>图片</span><div><i style="width:3%"></i></div><b>12</b></div></div></section>
+  <section class="card"><div class="card-head"><h3>运行状态</h3><span class="spacer"></span></div><dl class="kv"><dt>索引同步</dt><dd><span class="badge ok">成功</span> 12 分钟前 · 入库后空闲 60 秒自动同步</dd><dt>语义检索</dt><dd><span class="badge ok">常驻 QMD 运行中</span> 重排序：已自动启用（实测 1.8 秒）</dd><dt>备份</dt><dd>11 月 27 日 03:00 · 218 MB</dd><dt>Git 镜像</dt><dd>861 篇，上次发布 12 分钟前</dd><dt>提醒</dt><dd>未完成 5 条，其中到期 2 条 · 没有配置推送</dd></dl></section>
+  </div>
+</div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A2</i><b>概览（暗色）</b></figcaption>
+      <div class="frame w-wide" data-theme="dark" style="min-height:800px;--fh:800px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>概览</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">pkbs 0.5.0 · 已运行 26 小时</p>
+    <div class="tiles"><a class="card tile" href="#"><div class="l">已入库</div><div class="n">872</div><div class="help">本周 +23</div></a><a class="card tile warn" href="#"><div class="l"><svg class="i s16" aria-hidden="true"><use href="#i-inbox"/></svg>待处理</div><div class="n">3</div><div class="help">1 待确认 · 1 已拦下 · 1 失败</div></a><a class="card tile" href="#"><div class="l">待看未读</div><div class="n">3</div></a><a class="card tile" href="#"><div class="l">后台任务进行中</div><div class="n">1</div><div class="help">检查网页更新 · 34 / 50</div></a></div>
+<div class="cols c32">
+  <div class="stack" style="gap:16px">
+  <section class="card"><div class="card-head"><h3>需要处理</h3><span class="spacer"></span></div><div class="todos">
+    <div class="todo warn"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>1 篇文档等你确认后才会入库</span><a class="btn sm" href="#">去确认</a></div>
+    <div class="todo warn"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>1 篇因含证件号、密钥或密码被拦下，没有外发</span><a class="btn sm" href="#">去处理</a></div>
+    <div class="todo bad"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><span>1 个来源处理失败</span><a class="btn sm" href="#">查看</a></div>
+    <div class="todo info"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg><span>6 组标签疑似重复</span><a class="btn sm" href="#">去合并</a></div>
+    <div class="todo info"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>上次备份是 9 天前</span><a class="btn sm" href="#">去备份</a></div></div></section>
+  <section class="card"><div class="card-head"><h3>最近 14 天</h3><span class="spacer"></span></div><div class="chart" role="img" aria-label="最近 14 天每天入库和查找的次数"><div class="day" title="11 月 11-23：入库 3，查找 9"><div class="bars"><i class="a" style="height:9.67741935483871%"></i><i class="b" style="height:29.032258064516128%"></i></div><span>23</span></div><div class="day" title="11 月 11-24：入库 1，查找 14"><div class="bars"><i class="a" style="height:3.225806451612903%"></i><i class="b" style="height:45.16129032258065%"></i></div><span>24</span></div><div class="day" title="11 月 11-25：入库 6，查找 22"><div class="bars"><i class="a" style="height:19.35483870967742%"></i><i class="b" style="height:70.96774193548387%"></i></div><span>25</span></div><div class="day" title="11 月 11-26：入库 2，查找 11"><div class="bars"><i class="a" style="height:6.451612903225806%"></i><i class="b" style="height:35.483870967741936%"></i></div><span>26</span></div><div class="day" title="11 月 11-27：入库 0，查找 4"><div class="bars"><i class="a" style="height:0%"></i><i class="b" style="height:12.903225806451612%"></i></div><span>27</span></div><div class="day" title="11 月 11-28：入库 0，查找 2"><div class="bars"><i class="a" style="height:0%"></i><i class="b" style="height:6.451612903225806%"></i></div><span>28</span></div><div class="day" title="11 月 11-29：入库 8，查找 31"><div class="bars"><i class="a" style="height:25.806451612903224%"></i><i class="b" style="height:100%"></i></div><span>29</span></div><div class="day" title="11 月 11-30：入库 5，查找 27"><div class="bars"><i class="a" style="height:16.129032258064516%"></i><i class="b" style="height:87.09677419354838%"></i></div><span>30</span></div><div class="day" title="11 月 12-1：入库 4，查找 19"><div class="bars"><i class="a" style="height:12.903225806451612%"></i><i class="b" style="height:61.29032258064516%"></i></div><span>1</span></div><div class="day" title="11 月 12-2：入库 7，查找 24"><div class="bars"><i class="a" style="height:22.580645161290324%"></i><i class="b" style="height:77.41935483870968%"></i></div><span>2</span></div><div class="day" title="11 月 12-3：入库 2，查找 16"><div class="bars"><i class="a" style="height:6.451612903225806%"></i><i class="b" style="height:51.61290322580645%"></i></div><span>3</span></div><div class="day" title="11 月 12-4：入库 1，查找 6"><div class="bars"><i class="a" style="height:3.225806451612903%"></i><i class="b" style="height:19.35483870967742%"></i></div><span>4</span></div><div class="day" title="11 月 12-5：入库 3，查找 8"><div class="bars"><i class="a" style="height:9.67741935483871%"></i><i class="b" style="height:25.806451612903224%"></i></div><span>5</span></div><div class="day" title="11 月 12-6：入库 5，查找 21"><div class="bars"><i class="a" style="height:16.129032258064516%"></i><i class="b" style="height:67.74193548387096%"></i></div><span>6</span></div></div><div class="legend"><i class="a"></i>入库<i class="b"></i>查找<span class="spacer"></span><span>11 月 23 日 – 12 月 6 日</span></div></section>
+  </div>
+  <div class="stack" style="gap:16px">
+  <section class="card"><div class="card-head"><h3>内容构成</h3><span class="spacer"></span></div><div class="hbars"><div class="hbar"><span>网页</span><div><i style="width:100%"></i></div><b>412</b></div><div class="hbar"><span>开源</span><div><i style="width:40%"></i></div><b>163</b></div><div class="hbar"><span>笔记</span><div><i style="width:34%"></i></div><b>141</b></div><div class="hbar"><span>网址</span><div><i style="width:14%"></i></div><b>58</b></div><div class="hbar"><span>PDF</span><div><i style="width:11%"></i></div><b>47</b></div><div class="hbar"><span>备忘</span><div><i style="width:9%"></i></div><b>39</b></div><div class="hbar"><span>图片</span><div><i style="width:3%"></i></div><b>12</b></div></div></section>
+  <section class="card"><div class="card-head"><h3>运行状态</h3><span class="spacer"></span></div><dl class="kv"><dt>索引同步</dt><dd><span class="badge ok">成功</span> 12 分钟前 · 入库后空闲 60 秒自动同步</dd><dt>语义检索</dt><dd><span class="badge ok">常驻 QMD 运行中</span> 重排序：已自动启用（实测 1.8 秒）</dd><dt>备份</dt><dd>11 月 27 日 03:00 · 218 MB</dd><dt>Git 镜像</dt><dd>861 篇，上次发布 12 分钟前</dd><dt>提醒</dt><dd>未完成 5 条，其中到期 2 条 · 没有配置推送</dd></dl></section>
+  </div>
+</div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A3</i><b>一切正常时</b>“需要处理”卡片不消失，换成一句确认。</figcaption>
+      <div class="frame w-half">
+<div style="padding:20px"><section class="card"><div class="card-head"><h3>需要处理</h3><span class="spacer"></span></div><div class="empty sm"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><b>没有需要处理的事</b><p>待确认、被拦下、失败的文档，以及备份、同步、标签的问题会出现在这里。</p></div></section></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="pending">
+  <h2><small>B</small>待处理</h2>
+  <p class="lead">左边列表、右边详情。详情里先说“为什么没有直接入库”，再给动作。J / K 上下移动，A 确认入库，X 丢弃。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>B1</i><b>待确认</b>主操作是“确认入库”；分类可以在确认前改。</figcaption>
+      <div class="frame w-wide" style="min-height:760px;--fh:760px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>待处理</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">需要你确认、因含敏感信息被拦下、处理失败，或因本地模型不可用而搁置的文档。</p>
+    <div class="toolbar"><div class="seg" role="tablist"><button class="on" role="tab" aria-selected="true">全部待处理<span class="count warn">3</span></button><button role="tab">待确认<span class="count">1</span></button><button role="tab">已拦下<span class="count">1</span></button><button role="tab">失败<span class="count">1</span></button><button role="tab">私密未处理<span class="count">0</span></button></div><span class="spacer"></span><span class="help"><kbd>J</kbd> <kbd>K</kbd> 上下　<kbd>A</kbd> 确认入库　<kbd>X</kbd> 丢弃　<kbd>/</kbd> 筛选</span></div>
+<div class="split"><section class="card"><table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择这一页的全部"></label></th><th>文档</th><th style="width:84px">状态</th><th style="width:124px">分类</th><th class="sortable on" style="width:100px">更新 ↓</th></tr></thead><tbody><tr class="click sel" aria-selected="true"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Agents in production: what we learned"></label></td><td><div class="t" title="Agents in production: what we learned">Agents in production: what we learned</div><div class="s">网页 · simonwillison.net/2026/Nov/18/agents-in-production/</div></td><td class="nowrap"><span class="badge warn">待确认</span></td><td class="nowrap">ai</td><td class="nowrap muted">今天 10:48</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 生产环境部署备忘.md"></label></td><td><div class="t" title="生产环境部署备忘.md">生产环境部署备忘.md</div><div class="s">笔记 · 上传的文件 · 3.1 KB</div></td><td class="nowrap"><span class="badge warn">已拦下</span></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">今天 09:15</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 https://mp.weixin.qq.com/s/Zk3xQ0aB9"></label></td><td><div class="t" title="https://mp.weixin.qq.com/s/Zk3xQ0aB9">https://mp.weixin.qq.com/s/Zk3xQ0aB9</div><div class="s">网页 · 抓取失败：页面要求验证（环境异常）</div></td><td class="nowrap"><span class="badge bad">失败</span></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">昨天 18:02</td></tr></tbody></table><div class="pager"><span>共 3 篇</span></div></section><aside class="card pane" aria-label="详情"><div class="pane-body">
+  <div class="row"><span class="badge warn">待确认</span><span class="help">网页 · 2,140 字 · 张的 MacBook 提交</span><span class="spacer"></span><button class="ic sq" aria-label="在新窗口打开来源" title="打开来源"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button></div>
+  <h3 class="pane-title">Agents in production: what we learned</h3>
+  <div class="why-box"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div><b>为什么没有直接入库</b><br>分类把握只有 0.42（低于 0.6）；清洗时删掉了 62% 的内容（超过 50%）。</div></div>
+  <dl class="kv"><dt>来源</dt><dd><a href="#">simonwillison.net/2026/Nov/18/agents-in-production/</a></dd><dt>模型给的分类</dt><dd>ai（把握 0.42），其次 dev（0.37）</dd><dt>模型给的标签</dt><dd><span class="tag">agent</span> <span class="tag">生产环境</span> <span class="tag">评测</span> <span class="tag">工具调用</span></dd><dt>质量评分</dt><dd>4 / 5</dd></dl>
+  <div class="preview"><div class="prose"><h2>Agents in production: what we learned</h2><p>过去一年我们把三个 Agent 放进了生产环境。这篇记录哪些做法留了下来、哪些被我们撤掉了。</p><p>第一，工具越少越好。最初的版本给了模型 23 个工具，调用准确率只有 71%；砍到 8 个之后到了 94%……</p></div></div>
+  <div class="row"><label class="field inline"><span>入库到</span><select class="select"><option>ai</option><option>dev</option><option>deploy</option><option>troubleshooting</option><option>reading</option></select></label><span class="spacer"></span><label class="check"><input type="checkbox"><span>保留疑似注入段落</span></label></div>
+  <div class="pane-acts"><button class="btn primary">确认入库 <kbd style="background:transparent;border-color:currentColor;color:inherit;opacity:.8">A</kbd></button><button class="btn">重新处理</button><span class="spacer"></span><button class="btn ghost danger">丢弃 <kbd>X</kbd></button></div>
+</div></aside></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B2</i><b>详情：已拦下</b>和主页上的处理方式是同一个组件；预览里把命中的片段标出来。</figcaption>
+      <div class="frame w-half">
+<div style="padding:20px"><aside class="card pane" style="width:520px"><div class="pane-body">
+  <div class="row"><span class="badge warn">已拦下</span><span class="help">笔记 · 上传的文件 · 3.1 KB</span></div>
+  <h3 class="pane-title">生产环境部署备忘.md</h3>
+  <div class="held">
+  <div><b>这篇内容还没有发给任何模型。</b>里面有 2 处像是敏感信息：</div>
+  <div class="found"><div><span class="tag">密钥</span><code>sk-proj-8fK2…Qm4T</code><span class="muted">第 41 行</span></div><div><span class="tag">手机号</span><code>138****6021</code><span class="muted">第 77 行</span></div></div>
+  <div class="opts"><button class="btn sm primary" title="按私密处理，只交给本地模型；之后只有带私密权限的令牌能查到">不外发，仅本地处理</button><button class="btn sm" title="把上面列出的片段换成“[已打码]”，其余内容照常处理">打码后继续</button><button class="btn sm ghost" title="这些不是真的敏感信息（例如示例号码），原样处理">是误报，原样处理</button><button class="btn sm ghost danger">丢弃</button></div>
+</div>
+  <div class="preview"><div class="prose"><p>……部署前先导出环境变量：</p><pre><code>export OPENAI_API_KEY=<mark style="background:var(--warn-soft);color:var(--warn)">sk-proj-8fK2…Qm4T</mark></code></pre><p>值班电话 <mark style="background:var(--warn-soft);color:var(--warn)">138****6021</mark>（王工），夜间变更要提前报备……</p></div></div>
+</div></aside></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B3</i><b>详情：失败</b>错误写原因和出路；主操作是“重试”。</figcaption>
+      <div class="frame w-half">
+<div style="padding:20px"><aside class="card pane" style="width:520px"><div class="pane-body">
+  <div class="row"><span class="badge bad">失败</span><span class="help">网页 · 昨天 18:02 · 试过 2 次</span></div>
+  <h3 class="pane-title" style="font-family:var(--mono);font-size:var(--fs-md)">https://mp.weixin.qq.com/s/Zk3xQ0aB9</h3>
+  <div class="banner bad" role="alert"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><div class="body"><b>抓取失败：页面要求验证（环境异常）</b><br>公众号文章对服务器抓取限制很严。用浏览器扩展在已登录的浏览器里保存这一页，可以绕过。</div></div>
+  <div class="pane-acts" style="border:0;padding:0"><button class="btn primary"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重试</button><span class="spacer"></span><button class="btn ghost danger">丢弃</button></div>
+</div></aside></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B4</i><b>没有待处理的文档</b></figcaption>
+      <div class="frame w-wide" style="min-height:420px;--fh:420px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>待处理</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">需要你确认、因含敏感信息被拦下、处理失败，或因本地模型不可用而搁置的文档。</p>
+    <section class="card"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><b>没有需要处理的文档</b><p>待确认、被拦下、失败和私密未处理的文档会出现在这里。</p></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="items">
+  <h2><small>C</small>全部内容</h2>
+  <p class="lead">所有提交过的来源及其状态。勾选后表格上方出现批量操作条；点一行在右侧编辑。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>C1</i><b>已选 2 篇，正在看其中一篇</b></figcaption>
+      <div class="frame w-wide" style="min-height:760px;--fh:760px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>全部内容</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">所有提交过的来源及其状态。点一行查看和修改。</p>
+    <div class="toolbar"><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标题、来源或 ID 筛选" aria-label="筛选"></div><select class="select"><option>全部状态</option><option>已入库</option><option>待确认</option><option>失败</option><option>已拦下</option><option>私密未处理</option><option>已失效</option><option>已丢弃</option><option>已删除</option></select><select class="select"><option>全部类型</option><option>网页</option><option>开源</option><option>笔记</option><option>图片</option><option>网址</option><option>备忘</option></select><select class="select"><option>全部分类</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal</option></select><span class="spacer"></span><span class="help"><kbd>J</kbd> <kbd>K</kbd> 上下　<kbd>/</kbd> 筛选</span></div>
+<div class="split"><section class="card" style="overflow:hidden"><div class="bulk" role="toolbar" aria-label="批量操作"><b>已选 2 篇</b><select class="select sm"><option>改到分类…</option><option>deploy</option><option>dev</option><option>ai</option><option>reading</option></select><button class="btn sm">重新处理</button><button class="btn sm danger">删除</button><span class="spacer"></span><button class="btn sm ghost">取消选择</button></div>
+<table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择这一页的全部"></label></th><th>文档</th><th style="width:84px">状态</th><th style="width:124px">分类</th><th class="sortable on" style="width:100px">更新 ↓</th></tr></thead><tbody><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 RAG 评测到底该测什么：从召回率到“答对了吗”" checked></label></td><td><div class="t" title="RAG 评测到底该测什么：从召回率到“答对了吗”">RAG 评测到底该测什么：从召回率到“答对了吗”</div><div class="s">网页 · sspai.com/post/93210 · a41f9c</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">ai</td><td class="nowrap muted">今天 14:32</td></tr><tr class="click sel" aria-selected="true"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 astral-sh/uv" checked></label></td><td><div class="t" title="astral-sh/uv">astral-sh/uv</div><div class="s">开源 · github.com/astral-sh/uv · 7be210</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">dev</td><td class="nowrap muted">昨天 22:10</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 4090 掉卡排查"></label></td><td><div class="t" title="4090 掉卡排查">4090 掉卡排查</div><div class="s">笔记 · 网页输入 · 259b28</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">troubleshooting</td><td class="nowrap muted">昨天 19:26</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 租房合同-2026.pdf"></label></td><td><div class="t" title="租房合同-2026.pdf">租房合同-2026.pdf</div><div class="s">PDF · 上传的文件 · e03d77 · <span style="color:var(--private)">私密</span></div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">personal</td><td class="nowrap muted">12 月 3 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 网址：代码评审"></label></td><td><div class="t" title="网址：代码评审">网址：代码评审</div><div class="s">网址 · 7 个链接 · c9a4e1</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">11 月 30 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Kubernetes 1.29 升级说明"></label></td><td><div class="t" title="Kubernetes 1.29 升级说明">Kubernetes 1.29 升级说明</div><div class="s">网页 · kubernetes.io/blog/2023/12/13/… · 5d0c2a</div></td><td class="nowrap"><span class="badge bad">已失效</span></td><td class="nowrap">deploy</td><td class="nowrap muted">11 月 22 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 用 Claude Code 做代码评审：团队约定的流程和提示词"></label></td><td><div class="t" title="用 Claude Code 做代码评审：团队约定的流程和提示词">用 Claude Code 做代码评审：团队约定的流程和提示词</div><div class="s">笔记 · 网页输入 · 81cc0f</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">dev</td><td class="nowrap muted">11 月 28 日</td></tr></tbody></table><div class="pager"><span>共 872 篇 · 第 1 / 18 页</span><button class="btn sm" disabled>上一页</button><button class="btn sm">下一页</button></div></section><aside class="card pane"><div class="pane-body">
+  <div class="row"><span class="badge ok">已入库</span><span class="help">开源 · ★ 58.2k · 最近提交 2026-12-04</span><span class="spacer"></span><button class="ic sq" aria-label="打开来源"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button></div>
+  <h3 class="pane-title">astral-sh/uv</h3>
+  <dl class="kv"><dt>来源</dt><dd><a href="#">github.com/astral-sh/uv</a></dd><dt>文件</dt><dd><code>raw_mds/dev/astral-sh-uv-7be210.md</code></dd><dt>历史版本</dt><dd>2 版 · <a href="#">查看</a></dd></dl>
+  <label class="field"><span>标题</span><input class="input" value="astral-sh/uv" placeholder=""></label>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="field"><span>分类</span><select class="select"><option>dev</option><option>deploy</option><option>ai</option></select></label><label class="field"><span>标签</span><input class="input" value="python，包管理，rust" placeholder="用逗号分隔"></label></div>
+  <label class="field"><span>备注</span><input class="input" value="替代 pip + venv + pyenv，新项目都用它" placeholder="这是什么、为什么存它"></label>
+  <div class="pane-acts"><button class="btn primary">保存修改</button><button class="btn">重新处理</button><span class="spacer"></span><button class="btn ghost danger"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg>删除</button></div>
+</div></aside></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>C2</i><b>批量删除确认</b>写清数量和后果；可选连原件一起删。</figcaption>
+      <div class="frame w-wide" style="min-height:760px;--fh:760px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>全部内容</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">所有提交过的来源及其状态。点一行查看和修改。</p>
+    <div class="toolbar"><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标题、来源或 ID 筛选" aria-label="筛选"></div><select class="select"><option>全部状态</option><option>已入库</option><option>待确认</option><option>失败</option><option>已拦下</option><option>私密未处理</option><option>已失效</option><option>已丢弃</option><option>已删除</option></select><select class="select"><option>全部类型</option><option>网页</option><option>开源</option><option>笔记</option><option>图片</option><option>网址</option><option>备忘</option></select><select class="select"><option>全部分类</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal</option></select><span class="spacer"></span><span class="help"><kbd>J</kbd> <kbd>K</kbd> 上下　<kbd>/</kbd> 筛选</span></div>
+<div class="split"><section class="card" style="overflow:hidden"><div class="bulk" role="toolbar" aria-label="批量操作"><b>已选 2 篇</b><select class="select sm"><option>改到分类…</option><option>deploy</option><option>dev</option><option>ai</option><option>reading</option></select><button class="btn sm">重新处理</button><button class="btn sm danger">删除</button><span class="spacer"></span><button class="btn sm ghost">取消选择</button></div>
+<table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择这一页的全部"></label></th><th>文档</th><th style="width:84px">状态</th><th style="width:124px">分类</th><th class="sortable on" style="width:100px">更新 ↓</th></tr></thead><tbody><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 RAG 评测到底该测什么：从召回率到“答对了吗”" checked></label></td><td><div class="t" title="RAG 评测到底该测什么：从召回率到“答对了吗”">RAG 评测到底该测什么：从召回率到“答对了吗”</div><div class="s">网页 · sspai.com/post/93210 · a41f9c</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">ai</td><td class="nowrap muted">今天 14:32</td></tr><tr class="click sel" aria-selected="true"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 astral-sh/uv" checked></label></td><td><div class="t" title="astral-sh/uv">astral-sh/uv</div><div class="s">开源 · github.com/astral-sh/uv · 7be210</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">dev</td><td class="nowrap muted">昨天 22:10</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 4090 掉卡排查"></label></td><td><div class="t" title="4090 掉卡排查">4090 掉卡排查</div><div class="s">笔记 · 网页输入 · 259b28</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">troubleshooting</td><td class="nowrap muted">昨天 19:26</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 租房合同-2026.pdf"></label></td><td><div class="t" title="租房合同-2026.pdf">租房合同-2026.pdf</div><div class="s">PDF · 上传的文件 · e03d77 · <span style="color:var(--private)">私密</span></div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">personal</td><td class="nowrap muted">12 月 3 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 网址：代码评审"></label></td><td><div class="t" title="网址：代码评审">网址：代码评审</div><div class="s">网址 · 7 个链接 · c9a4e1</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">11 月 30 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Kubernetes 1.29 升级说明"></label></td><td><div class="t" title="Kubernetes 1.29 升级说明">Kubernetes 1.29 升级说明</div><div class="s">网页 · kubernetes.io/blog/2023/12/13/… · 5d0c2a</div></td><td class="nowrap"><span class="badge bad">已失效</span></td><td class="nowrap">deploy</td><td class="nowrap muted">11 月 22 日</td></tr><tr class="click"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 用 Claude Code 做代码评审：团队约定的流程和提示词"></label></td><td><div class="t" title="用 Claude Code 做代码评审：团队约定的流程和提示词">用 Claude Code 做代码评审：团队约定的流程和提示词</div><div class="s">笔记 · 网页输入 · 81cc0f</div></td><td class="nowrap"><span class="badge ok">已入库</span></td><td class="nowrap">dev</td><td class="nowrap muted">11 月 28 日</td></tr></tbody></table><div class="pager"><span>共 872 篇 · 第 1 / 18 页</span><button class="btn sm" disabled>上一页</button><button class="btn sm">下一页</button></div></section><aside class="card pane"><div class="pane-body">
+  <div class="row"><span class="badge ok">已入库</span><span class="help">开源 · ★ 58.2k · 最近提交 2026-12-04</span><span class="spacer"></span><button class="ic sq" aria-label="打开来源"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button></div>
+  <h3 class="pane-title">astral-sh/uv</h3>
+  <dl class="kv"><dt>来源</dt><dd><a href="#">github.com/astral-sh/uv</a></dd><dt>文件</dt><dd><code>raw_mds/dev/astral-sh-uv-7be210.md</code></dd><dt>历史版本</dt><dd>2 版 · <a href="#">查看</a></dd></dl>
+  <label class="field"><span>标题</span><input class="input" value="astral-sh/uv" placeholder=""></label>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="field"><span>分类</span><select class="select"><option>dev</option><option>deploy</option><option>ai</option></select></label><label class="field"><span>标签</span><input class="input" value="python，包管理，rust" placeholder="用逗号分隔"></label></div>
+  <label class="field"><span>备注</span><input class="input" value="替代 pip + venv + pyenv，新项目都用它" placeholder="这是什么、为什么存它"></label>
+  <div class="pane-acts"><button class="btn primary">保存修改</button><button class="btn">重新处理</button><span class="spacer"></span><button class="btn ghost danger"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg>删除</button></div>
+</div></aside></div>
+  </div>
+</div>
+</div><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="删除 2 篇？"><h3>删除 2 篇？</h3><p>文档会从知识库和索引里删除；原件保留在 <code>sources/</code> 里，之后可以重新入库。</p><div style="margin-top:14px"><label class="check"><input type="checkbox"><span>同时删除留存的原件</span></label></div><div class="actions"><button class="btn">取消</button><button class="btn danger solid">删除 2 篇</button></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="tasks">
+  <h2><small>D</small>后台任务</h2>
+  <p class="lead">添加、导入、同步、备份这些在后台排队执行的事，最近 40 条。只读，没有主操作。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>D1</i><b>后台任务</b></figcaption>
+      <div class="frame w-wide" style="min-height:600px;--fh:600px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>后台任务</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">添加、导入、同步、备份这些在后台排队执行的事，最近 40 条。</p>
+    <section class="card"><table class="table mid"><thead><tr><th>任务</th><th>状态</th><th>结果</th><th>设备</th><th>时间</th></tr></thead><tbody>
+<tr><td><div class="t">检查网页更新</div><div class="s">50 个最久没查过的网页</div></td><td><span class="badge info"><span class="spinner" style="width:10px;height:10px;border-width:1.5px"></span>处理中</span></td><td style="width:260px"><div class="progress"><i style="width:68%"></i></div><div class="s" style="margin-top:4px">34 / 50 · 2 篇有更新</div></td><td class="muted">张的 MacBook</td><td class="muted nowrap">2 分钟前</td></tr>
+<tr><td><div class="t">添加 4 个来源</div><div class="s">sspai.com/post/93210 等</div></td><td><span class="badge ok">完成</span></td><td>3 篇已入库，1 篇待确认</td><td class="muted">张的 MacBook</td><td class="muted nowrap">今天 14:32</td></tr>
+<tr><td><div class="t">同步索引</div><div class="s">自动</div></td><td><span class="badge ok">完成</span></td><td>新增 3 篇，更新 1 篇 · 4.2 秒</td><td class="muted">—</td><td class="muted nowrap">今天 14:34</td></tr>
+<tr><td><div class="t">导入 bookmarks_2026_12_06.html</div><div class="s">186 个链接，存为网址</div></td><td><span class="badge ok">完成</span></td><td>186 个网址，分到 5 个主题</td><td class="muted">张的 MacBook</td><td class="muted nowrap">今天 11:20</td></tr>
+<tr><td><div class="t">添加 1 个来源</div><div class="s">mp.weixin.qq.com/s/Zk3xQ0aB9</div></td><td><span class="badge bad">失败</span></td><td style="color:var(--bad)">抓取失败：页面要求验证</td><td class="muted">张的 iPhone</td><td class="muted nowrap">昨天 18:02</td></tr>
+<tr><td><div class="t">备份</div><div class="s">手动</div></td><td><span class="badge ok">完成</span></td><td>218 MB · /data/backup/kb-20261127.tar.zst</td><td class="muted">张的 MacBook</td><td class="muted nowrap">11 月 27 日</td></tr>
+</tbody></table></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="stats">
+  <h2><small>E</small>查询统计</h2>
+  <p class="lead">来自查询记录：哪些词搜不到、哪些文档常用、哪些没人碰。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>E1</i><b>查询统计</b></figcaption>
+      <div class="frame w-wide" style="min-height:900px;--fh:900px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>查询统计</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">来自查询记录：哪些词搜不到、哪些文档常用、哪些没人碰。</p>
+    <div class="toolbar"><div class="seg"><button>7 天</button><button class="on">30 天</button><button>90 天</button><button>全部</button></div></div>
+<div class="tiles"><a class="card tile" href="#"><div class="l">查找</div><div class="n">486</div><div class="help">另有 12 次私密查找不计入</div></a><a class="card tile" href="#"><div class="l">阅读</div><div class="n">213</div></a><a class="card tile warn" href="#"><div class="l">没有结果</div><div class="n">41 次</div><div class="help">占 8.4%</div></a><a class="card tile" href="#"><div class="l">耗时中位数</div><div class="n">180 ms</div><div class="help">语义检索 6,400 ms</div></a></div>
+<div class="cols">
+<section class="card"><div class="card-head"><h3>搜不到的词</h3><span class="help">库里缺这方面的内容，或者换个说法才搜得到</span><span class="spacer"></span></div><table class="table mid"><tbody><tr><td>k8s 灰度发布</td><td class="num muted nowrap">5 次</td></tr><tr><td>ollama 并发</td><td class="num muted nowrap">4 次</td></tr><tr><td>公司报销流程</td><td class="num muted nowrap">3 次</td></tr><tr><td>vllm lora 热加载</td><td class="num muted nowrap">3 次</td></tr></tbody></table></section>
+<section class="card"><div class="card-head"><h3>有结果但没人读</h3><span class="help">结果可能不对路</span><span class="spacer"></span></div><table class="table mid"><tbody><tr><td>向量库 选型</td><td class="num muted nowrap">6 次</td></tr><tr><td>代理 配置</td><td class="num muted nowrap">4 次</td></tr><tr><td>docker 清理</td><td class="num muted nowrap">3 次</td></tr></tbody></table></section>
+<section class="card"><div class="card-head"><h3>读得最多的文档</h3><span class="spacer"></span></div><table class="table mid"><tbody><tr><td>用 Claude Code 做代码评审：团队约定的流程和提示词</td><td class="num muted nowrap">读 31 · 搜到 44</td></tr><tr><td>vLLM 部署 Qwen3 的参数备忘</td><td class="num muted nowrap">读 22 · 搜到 37</td></tr><tr><td>4090 掉卡排查</td><td class="num muted nowrap">读 9 · 搜到 12</td></tr></tbody></table></section>
+<section class="card"><div class="card-head"><h3>没被搜到也没被读的文档</h3><span class="help">共 164 篇，这里列入库最早的几篇</span><span class="spacer"></span></div><table class="table mid"><tbody><tr><td>2024 年读书清单</td><td class="num muted nowrap">入库 412 天</td></tr><tr><td>Nginx 反向代理 WebSocket</td><td class="num muted nowrap">入库 388 天</td></tr><tr><td>旧版 CUDA 11.8 安装记录</td><td class="num muted nowrap">入库 371 天</td></tr></tbody></table></section>
+</div>
+<section class="card"><div class="card-head"><h3>检索评测</h3><span class="help">评测集 48 个问题，上次运行 12 月 1 日。在中心机上运行 <code>kb eval</code> 重新评测</span><span class="spacer"></span></div><table class="table mid"><thead><tr><th>方式</th><th class="num">第 1 条就对</th><th class="num">前 3 条有</th><th class="num">每次耗时</th></tr></thead><tbody><tr><td>关键词</td><td class="num">62%</td><td class="num">81%</td><td class="num">0.2 秒</td></tr><tr><td>默认（关键词，没命中改语义）</td><td class="num">71%</td><td class="num">90%</td><td class="num">0.9 秒</td></tr><tr><td>语义 + 重排序</td><td class="num">78%</td><td class="num">93%</td><td class="num">6.4 秒</td></tr></tbody></table></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>E2</i><b>还没有数据</b></figcaption>
+      <div class="frame w-half">
+<div style="padding:20px"><section class="card"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg><b>这段时间还没有查询记录</b><p>Agent 或你自己用 kb find、网页查找之后，这里会有数据。</p></div></section></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="cats">
+  <h2><small>F</small>分类</h2>
+  <p class="lead">分类保持一级、由人定义。0.4：模型想新增的分类只进建议队列，采纳后才加进表里。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>F1</i><b>分类表 + 建议队列（刚采纳了 security，还没保存）</b>采纳把建议填成表格最后一行，等“保存”一起生效。</figcaption>
+      <div class="frame w-wide" style="min-height:860px;--fh:860px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>分类</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">模型分类时只能从这张表里选。说明会原样发给模型，写得越具体分得越准。</p>
+    <section class="card"><div class="card-head"><h3>模型建议的新分类</h3><span class="help">只是建议，不会自动生效。采纳后新分类加进下面的表，原来那几篇可以一起移过去</span><span class="spacer"></span><span class="count">2</span></div><div class="dupe"><div class="names"><b style="font-size:var(--fs-base)">security</b><span class="muted">安全：漏洞、加固、密钥管理、审计</span><div class="why">最近 30 天有 11 篇文档，模型认为现有分类都不合适，都在待处理里等着 · <a href="#">看其中 5 篇</a></div></div><span class="badge info">已加进下表，保存后生效</span><button class="btn sm ghost">撤回</button></div>
+<div class="dupe"><div class="names"><b style="font-size:var(--fs-base)">design</b><span class="muted">界面与交互设计、设计系统</span><div class="why">最近 30 天有 4 篇，现在都在 reading · <a href="#">看这 4 篇</a></div></div><button class="btn sm">采纳…</button><button class="btn sm ghost">忽略</button></div></section>
+<section class="card"><div class="card-head"><h3>分类表</h3><span class="spacer"></span></div><table class="table mid"><thead><tr><th style="width:190px">分类名</th><th>说明</th><th style="width:110px">隐私</th><th class="num" style="width:80px">文档</th></tr></thead><tbody>
+<tr><td><code>deploy</code></td><td><input class="input" value="部署与运维：模型服务、容器、显卡、环境配置" aria-label="deploy 的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num">148 篇</td></tr><tr><td><code>troubleshooting</code></td><td><input class="input" value="故障排查记录：现象、原因、处理步骤" aria-label="troubleshooting 的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num">96 篇</td></tr><tr><td><code>dev</code></td><td><input class="input" value="编程语言、框架、工具的用法与实践" aria-label="dev 的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num">287 篇</td></tr><tr><td><code>ai</code></td><td><input class="input" value="大模型、Agent、RAG、提示词相关的原理与方法" aria-label="ai 的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num">201 篇</td></tr><tr><td><code>reading</code></td><td><input class="input" value="值得保存的文章与资料，不属于以上技术分类" aria-label="reading 的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num">117 篇</td></tr><tr><td><code>personal</code></td><td><input class="input" value="个人事务：财务、证件、合同、健康等" aria-label="personal 的说明"></td><td><label class="check"><input type="checkbox" checked><span>仅本地</span></label></td><td class="num">23 篇</td></tr>
+<tr><td><input class="input mono is-focus" value="security" aria-label="新分类名"></td><td><input class="input" value="安全：漏洞、加固、密钥管理、审计" aria-label="新分类的说明"></td><td><label class="check"><input type="checkbox"><span>仅本地</span></label></td><td class="num"><span class="badge info">新增</span></td></tr>
+</tbody></table>
+<div class="sysrow"><div class="s">分类名定下后不能改名或删除（已有文档按分类名分目录存放）。建议保持在 10 到 15 个以内。保存在 <code>.kb/settings.json</code>，优先于 <code>kb.toml</code>。</div><div class="row"><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-plus"/></svg>新增分类</button><button class="btn primary">保存</button></div></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>F2</i><b>采纳时顺便移动文档</b></figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:330px"><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="采纳“security”？"><h3>采纳“security”？</h3><p>新分类加进分类表（还要点“保存”才生效）。</p><div class="stack" style="margin-top:14px"><label class="field"><span>说明（会原样发给模型）</span><input class="input" value="安全：漏洞、加固、密钥管理、审计" placeholder=""></label><label class="check"><input type="checkbox" checked><span>保存后把还在待处理里的 5 篇归到这个分类<small>现在在 deploy（7）和 dev（4）</small></span></label></div><div class="actions"><button class="btn">取消</button><button class="btn primary">加进分类表</button></div></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="tags">
+  <h2><small>G</small>标签（0.4 新增）</h2>
+  <p class="lead">对应 kb tags check 和 kb tags merge。四个页签：疑似重复、只用一次、全部标签、别名表。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>G1</i><b>疑似重复</b>每组一行：选留下哪个（默认用得最多的），写明判断依据和会改多少篇。点“合并”后按钮就地变成“确认合并，改 N 篇”（第二行就是这个状态），再点一次才执行，不弹对话框。</figcaption>
+      <div class="frame w-wide" style="min-height:860px;--fh:860px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>标签</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">标签由模型在入库时打，优先复用已有的。这里处理写法不一的重复标签和几乎没用上的标签；合并会记进别名表，以后遇到旧写法自动换成留下的那个。</p>
+    <div class="tiles"><a class="card tile" href="#"><div class="l">标签</div><div class="n">312</div><div class="help">平均每篇 4.1 个</div></a><a class="card tile warn" href="#"><div class="l">疑似重复</div><div class="n">6 组</div><div class="help">涉及 14 个标签</div></a><a class="card tile" href="#"><div class="l">只用过一次</div><div class="n">87 个</div><div class="help">占 28%</div></a><a class="card tile" href="#"><div class="l">别名</div><div class="n">41 条</div><div class="help">遇到旧写法自动换成正名</div></a></div><div class="toolbar"><div class="seg" role="tablist"><button role="tab" aria-selected="true" class="on">疑似重复<span class="count warn">6</span></button><button role="tab" aria-selected="false">只用一次<span class="count">87</span></button><button role="tab" aria-selected="false">全部标签<span class="count">312</span></button><button role="tab" aria-selected="false">别名表<span class="count">41</span></button></div><span class="spacer"></span><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="找标签" aria-label="找标签" style="width:200px"></div><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重新检查</button></div><section class="card"><div class="card-head"><h3>疑似重复</h3><span class="help">每组选一个留下（默认是用得最多的），其余的并进去</span><span class="spacer"></span><button class="btn sm">按建议全部合并（6 组）</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g1" checked>claude-code<small>38</small></label><label class="pick-tag"><input type="radio" name="g1">Claude Code<small>9</small></label><label class="pick-tag"><input type="radio" name="g1">claude_code<small>2</small></label><div class="why">只差大小写、空格和连字符</div></div><span class="arrow-into">留下 <b style="color:var(--text)">claude-code</b>，改 11 篇</span><button class="btn sm">合并</button><button class="btn sm ghost">不是重复</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g2" checked>k8s<small>41</small></label><label class="pick-tag"><input type="radio" name="g2">kubernetes<small>17</small></label><div class="why">内置别名表里是同一个</div></div><span class="arrow-into">留下 <b style="color:var(--text)">k8s</b>，改 17 篇</span><button class="btn sm primary">确认合并，改 17 篇</button><button class="btn sm ghost">取消</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g3" checked>评测<small>26</small></label><label class="pick-tag"><input type="radio" name="g3">评估<small>8</small></label><label class="pick-tag"><input type="radio" name="g3">eval<small>5</small></label><div class="why">意思相近，但有 2 篇文档同时带着它们，可能不是重复</div></div><span class="arrow-into">留下 <b style="color:var(--text)">评测</b>，改 13 篇</span><button class="btn sm">合并</button><button class="btn sm ghost">不是重复</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g4" checked>向量库<small>19</small></label><label class="pick-tag"><input type="radio" name="g4">向量数据库<small>6</small></label><div class="why">一个包含另一个</div></div><span class="arrow-into">留下 <b style="color:var(--text)">向量库</b>，改 6 篇</span><button class="btn sm">合并</button><button class="btn sm ghost">不是重复</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g5" checked>显卡<small>22</small></label><label class="pick-tag"><input type="radio" name="g5">GPU<small>15</small></label><div class="why">经常出现在同一批文档上（重合 64%）</div></div><span class="arrow-into">留下 <b style="color:var(--text)">显卡</b>，改 15 篇</span><button class="btn sm">合并</button><button class="btn sm ghost">不是重复</button></div>
+<div class="dupe"><div class="names"><label class="pick-tag"><input type="radio" name="g6">prompt<small>12</small></label><label class="pick-tag"><input type="radio" name="g6" checked>提示词<small>31</small></label><div class="why">内置别名表里是同一个</div></div><span class="arrow-into">留下 <b style="color:var(--text)">提示词</b>，改 12 篇</span><button class="btn sm">合并</button><button class="btn sm ghost">不是重复</button></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G2</i><b>只用一次</b>给出最接近的已有标签作建议；没有相近的就建议保留。可以多选后批量处理。</figcaption>
+      <div class="frame w-wide" style="min-height:820px;--fh:820px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>标签</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">标签由模型在入库时打，优先复用已有的。这里处理写法不一的重复标签和几乎没用上的标签；合并会记进别名表，以后遇到旧写法自动换成留下的那个。</p>
+    <div class="tiles"><a class="card tile" href="#"><div class="l">标签</div><div class="n">312</div><div class="help">平均每篇 4.1 个</div></a><a class="card tile warn" href="#"><div class="l">疑似重复</div><div class="n">6 组</div><div class="help">涉及 14 个标签</div></a><a class="card tile" href="#"><div class="l">只用过一次</div><div class="n">87 个</div><div class="help">占 28%</div></a><a class="card tile" href="#"><div class="l">别名</div><div class="n">41 条</div><div class="help">遇到旧写法自动换成正名</div></a></div><div class="toolbar"><div class="seg" role="tablist"><button role="tab" aria-selected="false">疑似重复<span class="count warn">6</span></button><button role="tab" aria-selected="true" class="on">只用一次<span class="count">87</span></button><button role="tab" aria-selected="false">全部标签<span class="count">312</span></button><button role="tab" aria-selected="false">别名表<span class="count">41</span></button></div><span class="spacer"></span><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="找标签" aria-label="找标签" style="width:200px"></div><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重新检查</button></div><section class="card" style="overflow:hidden"><div class="bulk"><b>已选 3 个</b><button class="btn sm">按建议并入</button><button class="btn sm danger">从文档上去掉</button><span class="spacer"></span><button class="btn sm ghost">取消选择</button></div>
+<table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="全选"></label></th><th>标签</th><th>用在</th><th>建议</th><th></th></tr></thead><tbody>
+<tr class="sel"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 uv-pip" checked></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">uv-pip</span></td><td class="muted">astral-sh/uv</td><td>并入 <b>python</b>（142）</td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr><tr class="sel"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 12vhpwr" checked></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">12vhpwr</span></td><td class="muted">4090 掉卡排查</td><td>并入 <b>显卡</b>（22）</td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr><tr class="sel"><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 conventional-comments" checked></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">conventional-comments</span></td><td class="muted">网址：代码评审</td><td>并入 <b>代码评审</b>（18）</td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 房租"></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">房租</span></td><td class="muted">租房合同-2026.pdf</td><td><span class="muted">没有相近的标签，保留</span></td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 pg18"></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">pg18</span></td><td class="muted">PostgreSQL 18 的异步 I/O 到底快了多少</td><td>并入 <b>postgresql</b>（27）</td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 读书清单"></label></td><td><span class="tag" style="font-size:var(--fs-sm);height:24px">读书清单</span></td><td class="muted">2024 年读书清单</td><td><span class="muted">没有相近的标签，保留</span></td><td class="acts"><button class="btn sm ghost">并入…</button><button class="btn sm ghost">去掉</button></td></tr>
+</tbody></table><div class="pager"><span>共 87 个 · 第 1 / 5 页</span><button class="btn sm" disabled>上一页</button><button class="btn sm">下一页</button></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G3</i><b>全部标签（暗色）</b>按使用次数排序；每行可以改名或并入别的标签。</figcaption>
+      <div class="frame w-wide" data-theme="dark" style="min-height:760px;--fh:760px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>标签</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">标签由模型在入库时打，优先复用已有的。这里处理写法不一的重复标签和几乎没用上的标签；合并会记进别名表，以后遇到旧写法自动换成留下的那个。</p>
+    <div class="tiles"><a class="card tile" href="#"><div class="l">标签</div><div class="n">312</div><div class="help">平均每篇 4.1 个</div></a><a class="card tile warn" href="#"><div class="l">疑似重复</div><div class="n">6 组</div><div class="help">涉及 14 个标签</div></a><a class="card tile" href="#"><div class="l">只用过一次</div><div class="n">87 个</div><div class="help">占 28%</div></a><a class="card tile" href="#"><div class="l">别名</div><div class="n">41 条</div><div class="help">遇到旧写法自动换成正名</div></a></div><div class="toolbar"><div class="seg" role="tablist"><button role="tab" aria-selected="false">疑似重复<span class="count warn">6</span></button><button role="tab" aria-selected="false">只用一次<span class="count">87</span></button><button role="tab" aria-selected="true" class="on">全部标签<span class="count">312</span></button><button role="tab" aria-selected="false">别名表<span class="count">41</span></button></div><span class="spacer"></span><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="找标签" aria-label="找标签" style="width:200px"></div><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-refresh"/></svg>重新检查</button></div><section class="card"><table class="table mid"><thead><tr><th class="sortable">标签</th><th class="num sortable on" style="width:100px">文档 ↓</th><th>别名（遇到自动换成它）</th><th></th></tr></thead><tbody>
+<tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">python</span></td><td class="num">142</td><td class="muted">py · python3</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">k8s</span></td><td class="num">41</td><td class="muted">kubernetes · K8S</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr class="is-hover"><td><span class="tag" style="font-size:var(--fs-sm);height:24px">claude-code</span></td><td class="num">38</td><td class="muted">Claude Code · claude_code</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">提示词</span></td><td class="num">31</td><td class="muted">prompt · prompts</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">postgresql</span></td><td class="num">27</td><td class="muted">postgres · pg</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">评测</span></td><td class="num">26</td><td class="muted">—</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr><tr><td><span class="tag" style="font-size:var(--fs-sm);height:24px">显卡</span></td><td class="num">22</td><td class="muted">—</td><td class="acts"><button class="btn sm ghost">看文档</button><button class="btn sm ghost">改名</button><button class="btn sm ghost">并入…</button></td></tr>
+</tbody></table><div class="pager"><span>共 312 个 · 第 1 / 16 页</span><button class="btn sm" disabled>上一页</button><button class="btn sm">下一页</button></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G4</i><b>全部合并的确认</b>单组合并在行内确认；全部合并涉及的文档多，用对话框确认一次。</figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:300px"><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="按建议合并 6 组？"><h3>按建议合并 6 组？</h3><p>14 个标签会并成 6 个，一共改 74 篇文档的标签。被并掉的写法记进别名表，以后入库时自动换成留下的那个。</p><p>正文不会改。手动改过标签的文档同样会被合并。</p><div class="actions"><button class="btn">取消</button><button class="btn primary">合并</button></div></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G5</i><b>手动并入</b>输入时在已有标签里找；默认记进别名表。</figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:420px"><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="把“pg18”并入…"><h3>把“pg18”并入…</h3><p>用在 1 篇文档上：PostgreSQL 18 的异步 I/O 到底快了多少</p><div class="stack" style="margin-top:14px"><label class="field"><span>并入哪个标签</span><input class="input is-focus" value="postgres" aria-label="并入哪个标签" role="combobox" aria-expanded="true"></label>
+<div class="menu" style="box-shadow:none;margin-top:-8px"><div class="menu-item sel"><span class="tag">postgresql</span><span class="end">27 篇</span></div><div class="menu-item"><span class="tag">postgres-fm</span><span class="end">3 篇</span></div></div>
+<label class="check"><input type="checkbox" checked><span>记进别名表<small>以后遇到“pg18”自动换成 postgresql</small></span></label></div><div class="actions"><button class="btn">取消</button><button class="btn primary">并入 postgresql</button></div></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G6</i><b>合并后的反馈</b>这一组从列表里消失，底部提示改了多少篇。</figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:120px"><div class="toasts"><div class="toast" role="status"><svg class="i s16" aria-hidden="true"><use href="#i-okc"/></svg>已把 Claude Code、claude_code 并入 claude-code，改了 11 篇文档</div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>G7</i><b>没有疑似重复</b></figcaption>
+      <div class="frame w-half">
+<div style="padding:20px"><section class="card"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><b>没有疑似重复的标签</b><p>上次检查是 12 分钟前，共 312 个标签。入库时会自动归一大小写、空白和别名。</p></div></section></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="tokens">
+  <h2><small>H</small>访问令牌</h2>
+  <p class="lead">每台设备一个令牌，丢了哪台吊销哪台。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>H1</i><b>访问令牌</b></figcaption>
+      <div class="frame w-wide" style="min-height:640px;--fh:640px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>访问令牌</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">每台设备一个令牌，丢了哪台吊销哪台。库里只保存令牌的哈希。</p>
+    <section class="card"><div class="card-head"><h3>新增设备</h3><span class="spacer"></span></div><div class="form" style="flex-direction:row;align-items:flex-end;gap:12px"><label class="field" style="flex:1"><span>设备名</span><input class="input" value="" placeholder="例如 laptop、phone"></label><label class="field" style="width:220px"><span>权限</span><select class="select"><option>读写：还能添加</option><option>只读：查找和阅读</option><option>管理：还能进后台</option></select></label><div style="height:36px;display:flex;align-items:center"><label class="check"><input type="checkbox"><span>允许读取私密文档</span></label></div><button class="btn primary">生成令牌</button></div></section>
+<section class="card"><table class="table mid"><thead><tr><th>设备</th><th>权限</th><th>创建</th><th>最近使用</th><th></th></tr></thead><tbody>
+<tr><td><div class="t">张的 MacBook <span class="badge info">当前</span></div></td><td>管理 · 可读私密</td><td class="muted">9 月 2 日</td><td class="muted">刚刚</td><td class="acts"><button class="btn sm ghost danger">吊销</button></td></tr>
+<tr><td><div class="t">张的 iPhone</div></td><td>读写</td><td class="muted">9 月 2 日</td><td class="muted">昨天 18:02</td><td class="acts"><button class="btn sm ghost danger">吊销</button></td></tr>
+<tr><td><div class="t">browser</div><div class="s">浏览器扩展</div></td><td>读写</td><td class="muted">9 月 14 日</td><td class="muted">今天 14:32</td><td class="acts"><button class="btn sm ghost danger">吊销</button></td></tr>
+<tr><td><div class="t">claude-code</div><div class="s">Agent · MCP</div></td><td>只读</td><td class="muted">10 月 8 日</td><td class="muted">12 分钟前</td><td class="acts"><button class="btn sm ghost danger">吊销</button></td></tr>
+<tr><td><div class="t">old-thinkpad</div></td><td>读写</td><td class="muted">2025 年 3 月 11 日</td><td style="color:var(--warn)">从未使用</td><td class="acts"><button class="btn sm ghost danger">吊销</button></td></tr>
+</tbody></table></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>H2</i><b>新令牌只显示一次</b></figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:280px"><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="pixel-8 的令牌"><h3>pixel-8 的令牌</h3><p>它只显示这一次。在那台设备上用它登录网页，或放进环境变量 <code>KB_TOKEN</code>。</p><pre class="secret" style="margin-top:12px">kb_w_7Qx2mVn4Lr9TzBc6HsYp3KdF8aWe1JuG</pre><div class="actions"><button class="btn">关闭</button><button class="btn primary"><svg class="i s16" aria-hidden="true"><use href="#i-copy"/></svg>复制</button></div></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>H3</i><b>吊销确认</b></figcaption>
+      <div class="frame w-half">
+<div style="position:relative;height:240px"><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="吊销 张的 iPhone 的令牌？"><h3>吊销 张的 iPhone 的令牌？</h3><p>这台设备会立即失去访问权限，已登录的网页也会退出。</p><div class="actions"><button class="btn">取消</button><button class="btn danger solid">吊销</button></div></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="system">
+  <h2><small>I</small>系统</h2>
+  <p class="lead">维护动作、入库把关和只读的配置信息。维护区每行一件事：名字、现状、按钮。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>I1</i><b>系统</b>正在执行的动作按钮换成进度并禁用；不能用的按钮禁用并在悬停时说明原因。</figcaption>
+      <div class="frame w-wide" style="min-height:1100px;--fh:1100px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>系统</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    <p class="sub">维护动作、入库把关和只读的配置信息。</p>
+    <section class="card"><div class="card-head"><h3>维护</h3><span class="spacer"></span></div>
+<div class="sysrow" style="border-top:0"><div><div class="t">索引</div><div class="s">上次同步 12 分钟前，成功。新文档入库后空闲 60 秒自动同步。</div></div><div class="row"><button class="btn">立即同步</button></div></div>
+<div class="sysrow"><div><div class="t">备份</div><div class="s">上次备份 11 月 27 日 03:00（9 天前）· 218 MB</div><div class="help">备份位置和自动备份在 kb.toml 的 [backup] 里设置。</div></div><div class="row"><button class="btn">立即备份</button></div></div>
+<div class="sysrow"><div><div class="t">内容更新</div><div class="s">检查收藏的项目和已入库的网页有没有变化</div><div class="help">网页一次最多检查 50 个最久没查过的；有更新的重新处理，原链接失效的会标出来。</div></div><div class="row"><button class="btn">更新 GitHub 项目信息</button><button class="btn" disabled><span class="spinner"></span>正在检查 34 / 50</button></div></div>
+<div class="sysrow"><div><div class="t">提醒</div><div class="s">未完成 5 条，其中到期 2 条 · 没有配置推送，到期只在网页里提示</div><div class="help">推送地址在 kb.toml 的 [remind] 里设置；提醒在主页用 /提醒 管理。</div></div><div class="row"><button class="btn" disabled title="先在 kb.toml 的 [remind] 里填推送地址">发一条测试</button></div></div>
+<div class="sysrow"><div><div class="t">保险箱</div><div class="s">4 条密文 · 网页里解锁：不允许（只在扩展和命令行里解锁）</div><div class="help">端到端加密：这里只有密文，后台看不到内容，也不能重设主密码。</div></div><div class="row"></div></div>
+<div class="sysrow"><div><div class="t">语义检索 <span class="badge ok">运行中</span></div><div class="s">常驻 QMD 运行中 · 重排序：已自动启用（实测 1.8 秒）</div><div class="help">重启时语义检索会中断几秒到几十秒（要重新加载模型）。</div></div><div class="row"><button class="btn">重启常驻 QMD</button></div></div>
+<div class="sysrow"><div><div class="t">Git 镜像</div><div class="s">861 篇，上次发布 12 分钟前 · 每次同步后自动发布</div></div><div class="row"><button class="btn">发布镜像</button></div></div>
+<div class="sysrow"><div><div class="t">自检</div><div class="s">检查依赖、目录、索引和模型连通</div></div><div class="row"><button class="btn">运行检查</button><button class="btn ghost">完整检查本地模型</button></div></div></section>
+<div class="cols">
+<section class="card"><div class="card-head"><h3>入库把关</h3><span class="spacer"></span></div><div class="form"><label class="field"><span>最低质量评分（1–5）：低于它的文档进待确认</span><input class="input" value="3" placeholder="" type="number" style="width:120px"></label><label class="field"><span>分类最低把握（0–1）：低于它的文档进待确认</span><input class="input" value="0.6" placeholder="" type="number" style="width:120px"></label><label class="field"><span>最大删除比例（0–1）：清洗时删掉的内容超过它就进待确认</span><input class="input" value="0.3" placeholder="" type="number" style="width:120px"></label><div class="row"><button class="btn primary">保存</button><span class="help">立即生效，保存在 <code>.kb/settings.json</code></span></div></div></section>
+<section class="card"><div class="card-head"><h3>只能在配置文件里改的项目</h3><span class="spacer"></span></div><dl class="kv"><dt>外部模型</dt><dd>gpt-4.1-mini · api.openai.com</dd><dt>本地模型</dt><dd>qwen3:14b / qwen2.5vl:7b · 127.0.0.1:11434</dd><dt>隐私规则</dt><dd>路径 <code>~/Documents/私人/**</code>　域名 <code>*.bank.com</code></dd><dt>配置文件</dt><dd><code>/srv/kb/kb.toml</code></dd></dl><div class="card-pad help" style="padding-top:0">模型地址、密钥、抓取线路、备份位置和隐私规则涉及安全，只能在中心机的 kb.toml 里修改，改后重启 kb serve。</div></section>
+</div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>I2</i><b>自检结果</b></figcaption>
+      <div class="frame w-opt">
+<div style="position:relative;height:400px"><div class="overlay"><div class="dialog wide" role="dialog" aria-modal="true" aria-label="检查发现问题"><h3>检查发现问题</h3><pre class="secret" style="user-select:text;font-size:var(--fs-sm);margin-top:10px">✓ 依赖：qmd 0.9.4、pandoc 3.5
+✓ 目录：raw_mds、rag_ready_mds、sources 可写
+✓ 索引：872 篇，和状态库一致
+✓ 外部模型：gpt-4.1-mini 可用（0.8 秒）
+✗ 本地模型：127.0.0.1:11434 连接被拒绝
+  私密内容会搁置，直到它恢复
+✓ 四层校验：抽查 20 篇，代码块哈希一致</pre><div class="actions"><button class="btn primary">关闭</button></div></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="edge">
+  <h2><small>J</small>加载、出错、没有权限、窗口太窄</h2>
+  
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>J1</i><b>加载中</b>超过 300 毫秒才显示骨架，形状和将要出现的内容一致。</figcaption>
+      <div class="frame w-wide" style="min-height:420px;--fh:420px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>概览</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="tiles"><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div></div><div class="card card-pad"><span class="skel title"></span><span class="skel w80" style="margin-top:14px"></span><span class="skel w60" style="margin-top:10px"></span><span class="skel w80" style="margin-top:10px"></span></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>J2</i><b>读取失败</b>页面内的错误横幅，带“重试”。导航仍然可用。</figcaption>
+      <div class="frame w-wide" style="min-height:320px;--fh:320px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>查询统计</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="banner bad" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><b>读取失败</b><br>连不上中心机（pkbs.ai）。检查网络，或者 kb serve 是否还在运行。</div><button class="btn sm">重试</button></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>J3</i><b>没有管理权限</b>用可提交或只读令牌打开后台地址。</figcaption>
+      <div class="frame w-half">
+<div class="narrow" style="min-height:380px"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><b>这个令牌不能进管理后台</b><p>当前登录的是“张的 iPhone”（可提交）。换一个管理权限的令牌，或在中心机上运行 <code>kb token add 设备名 --scope admin</code>。</p><div class="row" style="justify-content:center"><a class="btn" href="#">回到主页</a><button class="btn primary">换一个令牌登录</button></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>J4</i><b>窗口太窄（不到 1000 像素）</b>不渲染后台，只留一句话和回主页的按钮。</figcaption>
+      <div class="frame w-half">
+<div class="narrow" style="min-height:380px"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><b>管理功能请在电脑上使用</b><p>把窗口拉宽到 1000 像素以上，或换到电脑上。手机上可以查找、阅读和添加。</p><a class="btn primary" href="#">回到主页</a></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>J5</i><b>后台里的头像菜单</b></figcaption>
+      <div class="frame w-wide" style="min-height:420px;--fh:420px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>概览</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="true">张</button><div class="menu amenu" role="menu">
+  <div class="who"><div><b>张的 MacBook</b><small>管理员 · 可读私密</small></div></div>
+  
+  
+  
+  <div class="theme"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg><span>外观</span><div class="seg sm" role="radiogroup" aria-label="外观"><button role="radio" aria-checked="true">跟随系统</button><button role="radio" aria-checked="false">浅色</button><button role="radio" aria-checked="false">深色</button></div></div>
+  <button class="menu-item" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>手机使用</button>
+  <button class="menu-item" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-keyboard"/></svg>快捷键和命令<span class="end"><kbd>?</kbd></span></button>
+  <hr>
+  <a class="menu-item" role="menuitem" href="#"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>回到主页</a>
+  <button class="menu-item" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg>退出登录</button>
+</div></div></header>
+  <div class="page">
+    
+    <div class="tiles"><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div><div class="card tile"><span class="skel w60"></span><span class="skel" style="height:28px;width:40%;margin-top:10px"></span></div></div><div class="card card-pad"><span class="skel title"></span><span class="skel w80" style="margin-top:14px"></span><span class="skel w60" style="margin-top:10px"></span><span class="skel w80" style="margin-top:10px"></span></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="trash">
+  <h2><small>K</small>回收站（0.6）</h2>
+  <p class="lead">删除和丢弃的内容先到这里，30 天后自动清掉。“放回去”恢复到原来的分类和状态；原来的分类已经不在了就放进待处理。保险箱和提醒不进回收站。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>K1</i><b>回收站</b>最快到期的用警示色。丢弃的草稿放回去之后回到待处理。</figcaption>
+      <div class="frame w-wide" style="min-height:460px;--fh:460px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>回收站</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="toolbar"><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标题或来源筛选" aria-label="筛选"></div><span class="spacer"></span><span class="trash-note"><svg class="i s16" aria-hidden="true"><use href="#i-clock"/></svg>删除的内容在这里保留 30 天，到期自动清掉</span><button class="btn danger">清空回收站</button></div>
+<section class="card" style="overflow:hidden"><table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择全部"></label></th><th>文档</th><th style="width:124px">原来在</th><th style="width:210px">删除时间 · 设备</th><th style="width:96px">到期</th><th style="width:190px"></th></tr></thead><tbody><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 reviewdog/reviewdog"></label></td><td><div class="t" title="reviewdog/reviewdog">reviewdog/reviewdog</div><div class="s">开源 · github.com/reviewdog/reviewdog</div></td><td class="nowrap">dev</td><td class="nowrap muted">今天 14:40 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 30 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 打印机在 3 楼东侧，驱动选 HP M479 PCL6" checked></label></td><td><div class="t" title="打印机在 3 楼东侧，驱动选 HP M479 PCL6">打印机在 3 楼东侧，驱动选 HP M479 PCL6</div><div class="s">备忘 · 22 字</div></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">12 月 3 日 · 张的 iPhone</td><td class="nowrap"><span class="left-days">还留 25 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Agents in production: what we learned"></label></td><td><div class="t" title="Agents in production: what we learned">Agents in production: what we learned</div><div class="s">网页 · simonwillison.net/2026/Nov/18/agents-in-production/</div></td><td class="nowrap"><span class="badge warn">丢弃的草稿</span></td><td class="nowrap muted">11 月 22 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 14 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 旧的部署笔记（已被新版替代）"></label></td><td><div class="t" title="旧的部署笔记（已被新版替代）">旧的部署笔记（已被新版替代）</div><div class="s">笔记 · deploy-old.md</div></td><td class="nowrap">deploy</td><td class="nowrap muted">11 月 10 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days soon">还留 2 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr></tbody></table><div class="pager"><span>共 4 篇 · 占 1.2 MB</span></div></section>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>K2</i><b>放回去之后</b>提示条里说清放回了哪里，以及多久能搜到。</figcaption>
+      <div class="frame w-wide" style="min-height:460px;--fh:460px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>回收站</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="toolbar"><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标题或来源筛选" aria-label="筛选"></div><span class="spacer"></span><span class="trash-note"><svg class="i s16" aria-hidden="true"><use href="#i-clock"/></svg>删除的内容在这里保留 30 天，到期自动清掉</span><button class="btn danger">清空回收站</button></div>
+<section class="card" style="overflow:hidden"><table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择全部"></label></th><th>文档</th><th style="width:124px">原来在</th><th style="width:210px">删除时间 · 设备</th><th style="width:96px">到期</th><th style="width:190px"></th></tr></thead><tbody><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 reviewdog/reviewdog"></label></td><td><div class="t" title="reviewdog/reviewdog">reviewdog/reviewdog</div><div class="s">开源 · github.com/reviewdog/reviewdog</div></td><td class="nowrap">dev</td><td class="nowrap muted">今天 14:40 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 30 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 打印机在 3 楼东侧，驱动选 HP M479 PCL6" checked></label></td><td><div class="t" title="打印机在 3 楼东侧，驱动选 HP M479 PCL6">打印机在 3 楼东侧，驱动选 HP M479 PCL6</div><div class="s">备忘 · 22 字</div></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">12 月 3 日 · 张的 iPhone</td><td class="nowrap"><span class="left-days">还留 25 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Agents in production: what we learned"></label></td><td><div class="t" title="Agents in production: what we learned">Agents in production: what we learned</div><div class="s">网页 · simonwillison.net/2026/Nov/18/agents-in-production/</div></td><td class="nowrap"><span class="badge warn">丢弃的草稿</span></td><td class="nowrap muted">11 月 22 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 14 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 旧的部署笔记（已被新版替代）"></label></td><td><div class="t" title="旧的部署笔记（已被新版替代）">旧的部署笔记（已被新版替代）</div><div class="s">笔记 · deploy-old.md</div></td><td class="nowrap">deploy</td><td class="nowrap muted">11 月 10 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days soon">还留 2 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr></tbody></table><div class="pager"><span>共 4 篇 · 占 1.2 MB</span></div></section>
+  </div>
+</div>
+</div><div class="toasts"><div class="toast" role="status"><svg class="i s16" aria-hidden="true"><use href="#i-okc"/></svg>已放回 dev 分类。索引约 60 秒后更新，之后就能搜到<button class="linkbtn">去看看</button></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>K3</i><b>清空的确认</b>确认按钮写动作和数量；说明连同历史版本一起删，原件不删。</figcaption>
+      <div class="frame w-wide" style="min-height:460px;--fh:460px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>回收站</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="toolbar"><div class="search"><svg class="i s16" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标题或来源筛选" aria-label="筛选"></div><span class="spacer"></span><span class="trash-note"><svg class="i s16" aria-hidden="true"><use href="#i-clock"/></svg>删除的内容在这里保留 30 天，到期自动清掉</span><button class="btn danger">清空回收站</button></div>
+<section class="card" style="overflow:hidden"><table class="table mid"><thead><tr><th class="pick"><label class="check"><input type="checkbox" aria-label="选择全部"></label></th><th>文档</th><th style="width:124px">原来在</th><th style="width:210px">删除时间 · 设备</th><th style="width:96px">到期</th><th style="width:190px"></th></tr></thead><tbody><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 reviewdog/reviewdog"></label></td><td><div class="t" title="reviewdog/reviewdog">reviewdog/reviewdog</div><div class="s">开源 · github.com/reviewdog/reviewdog</div></td><td class="nowrap">dev</td><td class="nowrap muted">今天 14:40 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 30 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 打印机在 3 楼东侧，驱动选 HP M479 PCL6" checked></label></td><td><div class="t" title="打印机在 3 楼东侧，驱动选 HP M479 PCL6">打印机在 3 楼东侧，驱动选 HP M479 PCL6</div><div class="s">备忘 · 22 字</div></td><td class="nowrap"><span class="muted">—</span></td><td class="nowrap muted">12 月 3 日 · 张的 iPhone</td><td class="nowrap"><span class="left-days">还留 25 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 Agents in production: what we learned"></label></td><td><div class="t" title="Agents in production: what we learned">Agents in production: what we learned</div><div class="s">网页 · simonwillison.net/2026/Nov/18/agents-in-production/</div></td><td class="nowrap"><span class="badge warn">丢弃的草稿</span></td><td class="nowrap muted">11 月 22 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days">还留 14 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr><tr><td class="pick"><label class="check"><input type="checkbox" aria-label="选择 旧的部署笔记（已被新版替代）"></label></td><td><div class="t" title="旧的部署笔记（已被新版替代）">旧的部署笔记（已被新版替代）</div><div class="s">笔记 · deploy-old.md</div></td><td class="nowrap">deploy</td><td class="nowrap muted">11 月 10 日 · 张的 MacBook</td><td class="nowrap"><span class="left-days soon">还留 2 天</span></td><td class="nowrap" style="text-align:right"><button class="btn sm">放回去</button> <button class="btn sm ghost danger">彻底删除</button></td></tr></tbody></table><div class="pager"><span>共 4 篇 · 占 1.2 MB</span></div></section>
+  </div>
+</div>
+</div><div class="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="清空回收站？"><h3>清空回收站？</h3><p>4 篇文档和它们的历史版本会被彻底删除，不能找回。</p><p class="help" style="margin-top:8px">原件（<code>sources/</code>）不受影响，要连原件一起删请用 <code>kb remove --purge</code>。</p><div class="actions"><button class="btn primary">取消</button><button class="btn danger">彻底删除 4 篇</button></div></div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>K4</i><b>空的回收站</b></figcaption>
+      <div class="frame w-wide" style="min-height:360px;--fh:360px">
+<div class="admin2">
+<nav class="side" aria-label="管理导航">
+  <a class="side-brand" href="#"><svg class="mark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>pkbs</b><span>管理</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>概览</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="count warn">3</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>全部内容</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-activity"/></svg>后台任务</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>查询统计</a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>分类<span class="count">2</span></a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>标签<span class="count">6</span></a>
+  <div style="height:10px"></div>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>访问令牌</a>
+  <a class="nav" href="#"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>系统</a>
+  <div style="height:10px"></div>
+  <a class="nav on" href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>回收站<span class="count">4</span></a>
+  <a class="nav back" href="#"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>回到主页</a>
+</nav>
+<div class="main">
+  <header class="main-head"><div><h2>回收站</h2></div><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+  <div class="page">
+    
+    <div class="empty"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><b>回收站是空的</b><p>删除或丢弃的内容会在这里保留 30 天。保留天数在 <code>kb.toml</code> 的 <code>[trash] keep_days</code> 里改，设成 0 就是直接删除。</p></div>
+  </div>
+</div>
+</div>
+      </div>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>

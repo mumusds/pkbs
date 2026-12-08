@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>github 样本 01（按结构手写）</title><link rel="canonical" href="https://github.com/handwritten/repo/issues/1"></head>
+<body>
+<article class="markdown-body entry-content container-lg" itemprop="text"><h1>样本页</h1>
+<p>（第 1 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<p>（第 2 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto" dir="auto"><pre>$ python3 -m venv .venv
+$ source .venv/bin/activate
+$ pip install -r requirements.txt --index-url https://pypi.org/simple</pre><div class="zeroclipboard-container"><clipboard-copy aria-label="Copy" class="ClipboardButton btn btn-invisible" value="x" tabindex="0" role="button"><svg aria-hidden="true" height="16" width="16"></svg></clipboard-copy></div></div>
+<p>（第 3 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<div class="highlight highlight-source-python notranslate position-relative overflow-auto" dir="auto"><pre>import asyncio
+
+async def fetch(url: str, retries: int = 3) -&gt; bytes:
+    """抓一个地址，失败了重试。"""
+    for i in range(retries):
+        try:
+            return await _get(url)
+        except TimeoutError:
+            await asyncio.sleep(2 ** i)   # 退避：1、2、4 秒
+
+    raise RuntimeError(f"&lt;{url}&gt; 一直超时 &amp;&amp; 放弃")</pre><div class="zeroclipboard-container"><clipboard-copy aria-label="Copy" class="ClipboardButton btn btn-invisible" value="x" tabindex="0" role="button"><svg aria-hidden="true" height="16" width="16"></svg></clipboard-copy></div></div>
+<p>（第 4 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<div class="snippet-clipboard-content notranslate position-relative overflow-auto"><pre class="notranslate"><code>第一行输出
+    缩进的第二行
+
+空行之后的第四行
+</code></pre><div class="zeroclipboard-container"><clipboard-copy value="x"><svg height="16" width="16"></svg></clipboard-copy></div></div>
+<p>（第 5 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p></article><div class="tool-box"><div class="snippet"><pre>out_of_scope_should_not_appear()</pre></div></div>
+</body></html>

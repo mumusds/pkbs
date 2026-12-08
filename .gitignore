@@ -1,0 +1,12 @@
+eval/bench_latest.json
+eval/enrich_report.json
+*.tmp
+.kb/
+__pycache__/
+*.egg-info/
+agent-kb.zip
+build/
+dist/
+tests/e2e/_out/
+.qmd/
+node_modules/

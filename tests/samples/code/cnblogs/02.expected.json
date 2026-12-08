@@ -1,0 +1,10 @@
+[
+  {
+    "lang": "csharp",
+    "code": "public class Counter\n{\n    private int _n;\n\n    public int Next()\n    {\n        return ++_n;   // 线程不安全\n    }\n}"
+  },
+  {
+    "lang": "go",
+    "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfor i := 0; i < 3; i++ {\n\t\tfmt.Println(\"第\", i, \"次\")\n\t}\n}"
+  }
+]

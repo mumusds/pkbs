@@ -1,0 +1,13 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "open-input": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+9"
+      },
+      "global": true
+    }
+  }
+}

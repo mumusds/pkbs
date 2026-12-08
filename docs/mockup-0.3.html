@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kb 0.3 主页样稿</title>
+<style>
+:root{--bg:#fff;--fg:#1a1c21;--mut:#6b7280;--line:#e4e6eb;--soft:#f5f6f8;--acc:#4353e0;--acc-soft:#eef0fe;--ok:#15803d;--warn:#b45309;--card:#fff;--shadow:0 2px 12px rgba(20,25,50,.10)}
+[data-theme=dark]{--bg:#111318;--fg:#e8eaf0;--mut:#9aa1ae;--line:#2a2e37;--soft:#1a1d24;--acc:#8e9bff;--acc-soft:#20254a;--ok:#4ade80;--warn:#fbbf24;--card:#171a20;--shadow:0 2px 14px rgba(0,0,0,.5)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
+.top{position:fixed;top:0;right:0;padding:14px 20px;display:flex;gap:10px;align-items:center;z-index:5}
+.ghost{padding:6px 12px;border-radius:8px;color:var(--mut);font-size:13px}.ghost:hover{background:var(--soft);color:var(--fg)}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--acc);color:#fff;font-weight:600;position:relative}
+[data-theme=dark] .avatar{color:#111}
+.avatar i{position:absolute;top:-1px;right:-1px;width:10px;height:10px;border-radius:50%;background:#e5484d;border:2px solid var(--bg)}
+.menu{position:absolute;top:58px;right:20px;width:250px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px;display:none}
+.menu.on{display:block}
+.menu .who{padding:10px 12px 8px;border-bottom:1px solid var(--line);margin-bottom:6px}.menu .who small{color:var(--mut);display:block}
+.menu button{display:flex;justify-content:space-between;width:100%;padding:8px 12px;border-radius:8px;text-align:left}.menu button:hover{background:var(--soft)}
+.menu button span{color:var(--mut);font-size:13px}.menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+main{max-width:720px;margin:0 auto;padding:0 16px;transition:padding-top .2s}
+main.home{padding-top:26vh}main.work{padding-top:72px}
+.logo{font-size:52px;font-weight:650;letter-spacing:-2px;text-align:center;margin:0 0 26px;transition:all .2s}
+.logo b{color:var(--acc);font-weight:650}
+main.work .logo{display:none}
+.box{max-width:640px;margin:0 auto;border:1px solid var(--line);border-radius:26px;background:var(--card);display:flex;align-items:flex-start;padding:5px;transition:box-shadow .15s,border-color .15s;position:relative}
+main.work .box{max-width:none}
+.box:focus-within{box-shadow:var(--shadow)}
+.box.add{border-color:var(--acc);box-shadow:0 0 0 4px var(--acc-soft);border-radius:18px}
+.ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--mut);flex:none}.ic:hover{background:var(--soft);color:var(--fg)}
+.box.add .plus{background:var(--acc);color:#fff;transform:rotate(45deg)}[data-theme=dark] .box.add .plus{color:#111}
+.plus{transition:transform .15s}
+.field{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 6px;min-width:0}
+.chip{background:var(--acc-soft);color:var(--acc);border-radius:6px;padding:1px 8px;font-size:13px;white-space:nowrap}
+textarea{flex:1;min-width:120px;border:0;outline:0;resize:none;background:none;color:inherit;font:inherit;line-height:24px;height:24px;max-height:192px;padding:0}
+.box.big textarea{height:46vh;max-height:none}
+.slash{position:absolute;left:44px;top:calc(100% + 6px);width:340px;max-width:calc(100vw - 76px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;display:none;z-index:4;max-height:320px;overflow:auto}
+.slash.on{display:block}.slash h6{margin:6px 10px 2px;font-size:12px;color:var(--mut);font-weight:500}
+.slash div{display:flex;gap:10px;padding:6px 10px;border-radius:8px;cursor:pointer;align-items:baseline}.slash div.sel,.slash div:hover{background:var(--soft)}
+.slash b{font-weight:600;min-width:52px}.slash span{color:var(--mut);font-size:13px;flex:1}.slash code{color:var(--mut);font-size:12px}
+.quick{text-align:center;margin-top:18px;color:var(--mut);font-size:13px}.quick button{padding:4px 10px;border-radius:14px}.quick button:hover{background:var(--soft);color:var(--fg)}
+.quick em{font-style:normal;color:var(--acc);font-weight:600;margin-left:3px}
+main.work .quick{display:none}
+.panel{margin:12px 0 0;display:none}.panel.on{display:block}
+.filters{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
+.pill{border:1px solid var(--line);border-radius:16px;padding:3px 12px;color:var(--mut)}.pill:hover{color:var(--fg);border-color:var(--mut)}
+.pill.on{background:var(--acc-soft);color:var(--acc);border-color:transparent}
+.setup{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--card)}
+.setup .row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:10px;font-size:14px}
+.setup label{color:var(--mut)}.setup input[type=text],.setup select{border:1px solid var(--line);border-radius:8px;padding:5px 9px;background:var(--bg);color:inherit;font:inherit;font-size:14px}
+.setup .act{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.btn{padding:7px 18px;border-radius:9px;border:1px solid var(--line)}.btn.pri{background:var(--acc);color:#fff;border-color:transparent}[data-theme=dark] .btn.pri{color:#111}
+.res{margin-top:20px}.res p.n{color:var(--mut);font-size:13px;margin:0 0 4px}
+.item{padding:14px 44px 14px 0;border-bottom:1px solid var(--line);position:relative}
+.item h3{margin:0 0 2px;font-size:17px;font-weight:550;color:var(--acc)}.item .meta{font-size:12px;color:var(--mut);display:flex;gap:8px;flex-wrap:wrap}
+.item .tag{background:var(--soft);border-radius:5px;padding:0 6px}.item p{margin:4px 0 0;color:var(--fg);opacity:.85;font-size:14px}
+.item mark{background:none;color:inherit;font-weight:650}
+.item .edit{position:absolute;right:0;top:14px;opacity:0;transition:opacity .12s}.item:hover .edit{opacity:1}
+@media (hover:none){.item .edit{opacity:1}}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--card);border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(105%);transition:transform .2s;padding:20px;z-index:9;display:flex;flex-direction:column;gap:10px}
+.drawer.on{transform:none}.drawer input,.drawer textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;height:auto;max-height:none;flex:none;background:var(--bg)}
+.drawer textarea{flex:1;font-family:ui-monospace,monospace;font-size:13px}.drawer .act{display:flex;justify-content:space-between}
+.note{position:fixed;left:12px;bottom:10px;font-size:12px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (max-width:600px){main.home{padding-top:18vh}.logo{font-size:42px}.note{display:none}.slash{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;border-radius:16px 16px 0 0}}
+</style>
+</head>
+<body>
+<div class="top">
+  <button class="ghost" id="theme">深色</button>
+  <button class="avatar" id="avatar" aria-label="账户">张<i></i></button>
+  <div class="menu" id="menu">
+    <div class="who">张的笔记本<small>管理员 · 3 条待处理</small></div>
+    <button>保险箱<span>已锁定 · 解锁</span></button>
+    <button>外观<span>跟随系统</span></button>
+    <button>手机使用</button><button>快捷键</button>
+    <hr><button>进入管理<span>仅电脑端</span></button><button>退出登录</button>
+  </div>
+</div>
+
+<main class="home" id="main">
+  <h1 class="logo">k<b>b</b></h1>
+  <div class="box" id="box">
+    <button class="ic plus" id="plus" title="添加（Ctrl+I）"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <div class="field" id="field"><textarea id="q" rows="1" placeholder="搜索，或输入 / 使用命令"></textarea></div>
+    <button class="ic" id="go" title="搜索"><svg viewBox="0 0 24 24" id="goicon"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <div class="slash" id="slash"></div>
+  </div>
+  <div class="quick"><button data-c="最近">最近</button><button data-c="开源">开源</button><button data-c="待看">待看<em>3</em></button><button data-c="提醒">提醒<em>1</em></button></div>
+
+  <div class="panel" id="filters"><div class="filters">
+    <button class="pill on">全部类型</button><button class="pill">全部分类</button><button class="pill">时间不限</button><button class="pill">来源</button><button class="pill">排序：相关</button><button class="pill">语义检索</button><button class="pill">含私密</button>
+  </div></div>
+
+  <div class="panel" id="setup"><div class="setup">
+    <div class="row"><label>识别为</label><select id="kind"><option>网页</option><option>开源</option><option>网址</option><option>笔记</option><option>备忘</option><option>提醒</option><option>待看</option><option>加密</option><option>导入</option></select><span id="hint" style="color:var(--mut)"></span></div>
+    <div class="row"><label>分类</label><select><option>自动</option><option>deploy</option><option>dev</option><option>ai</option></select><label>标签</label><input type="text" size="12"><label>备注</label><input type="text" size="18"></div>
+    <div class="row"><label><input type="checkbox"> 私密（只交给本地模型）</label><label><input type="checkbox" id="enc"> 加密（存进保险箱）</label></div>
+    <div class="act"><button class="btn" id="cancel">取消</button><button class="btn pri">添加</button></div>
+  </div></div>
+
+  <div class="res panel" id="res">
+    <p class="n">3 条结果 · 0.08 秒</p>
+    <div class="item"><h3>Redis 持久化配置：<mark>AOF</mark> 与 RDB 怎么选</h3><div class="meta"><span class="tag">笔记</span><span class="tag">deploy</span><span>自己写的</span><span>2026-11-02</span></div><p>生产环境开启 <mark>appendonly</mark> yes，appendfsync everysec；RDB 只留作备份……</p><button class="ic edit" title="编辑"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button></div>
+    <div class="item"><h3>redis/redis</h3><div class="meta"><span class="tag">开源</span><span class="tag">dev</span><span>★ 68.2k</span><span>C</span><span>2026-10-18 收藏</span></div><p>内存数据库。备注：对照官方配置文件看 <mark>AOF</mark> 重写参数。</p><button class="ic edit" title="编辑"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button></div>
+    <div class="item"><h3>Redis persistence – 官方文档</h3><div class="meta"><span class="tag">网页</span><span class="tag">deploy</span><span>redis.io</span><span>2026-09-30</span></div><p><mark>AOF</mark> 记录每一次写操作，重启时重放……</p><button class="ic edit" title="编辑"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button></div>
+  </div>
+</main>
+
+<aside class="drawer" id="drawer">
+  <strong>编辑</strong>
+  <input value="Redis 持久化配置：AOF 与 RDB 怎么选">
+  <input value="deploy · redis, 持久化">
+  <textarea># Redis 持久化配置
+
+生产环境：
+appendonly yes
+appendfsync everysec</textarea>
+  <div class="act"><button class="btn" style="color:#e5484d">删除</button><span><button class="btn" id="dclose">取消</button> <button class="btn pri">保存</button></span></div>
+</aside>
+<div class="note">样稿：数据是假的。试试 ＋、输入 /、回车搜索、鼠标移到结果上。</div>
+
+<script>
+const $=id=>document.getElementById(id),q=$('q'),box=$('box'),main=$('main'),slash=$('slash');
+const CMDS=[['开源','ky github repo g','找收藏的项目','收藏开源项目'],['网页','wy web article w','找归档的网页','抓全文归档'],['网址','wz url link u','找书签','只存链接（书签）'],['笔记','bj note doc b','找笔记','存一篇笔记'],['备忘','bw memo m','找备忘','原样存一小段'],['提醒','tx remind t','看提醒','存一条提醒'],['待看','dk later d','看待看队列','放进待看'],['加密','jm enc secret j','按标签找保险箱','加密后存入'],['导入','dr import i','导入记录','批量导入链接、文件夹、书签'],['最近','zj recent z','最近的内容','最近添加的']];
+const CATS=['deploy','troubleshooting','dev','ai','reading'];
+let add=false,sel=0,shown=[];
+const SEARCH='<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',DOWN='<path d="m6 9 6 6 6-6"/>',UP='<path d="m6 15 6-6 6 6"/>';
+function mode(on){add=on;box.classList.toggle('add',on);box.classList.remove('big');
+  q.placeholder=on?'粘贴链接、写点什么，或拖入文件':'搜索，或输入 / 使用命令';$('goicon').innerHTML=on?DOWN:SEARCH;$('go').title=on?'展开输入框':'搜索';
+  $('res').classList.remove('on');$('filters').classList.remove('on');detect();q.focus()}
+function grow(){if(box.classList.contains('big'))return;q.style.height='24px';q.style.height=Math.min(q.scrollHeight,192)+'px'}
+function menu(){const v=q.value;if(!v.startsWith('/')||/\s/.test(v)){slash.classList.remove('on');return}
+  const k=v.slice(1).toLowerCase();shown=[];let html='<h6>快捷</h6>';
+  CMDS.forEach(c=>{if(!k||c[0].startsWith(k)||c[1].split(' ').some(a=>a.startsWith(k)))shown.push(c[0])});
+  html+=CMDS.filter(c=>shown.includes(c[0])).map(c=>`<div data-c="${c[0]}"><b>/${c[0]}</b><span>${add?c[3]:c[2]}</span><code>/${c[1].split(' ').pop()}</code></div>`).join('');
+  const cats=CATS.filter(c=>!k||c.startsWith(k));if(cats.length)html+='<h6>分类</h6>'+cats.map(c=>`<div data-c="${c}"><b>/${c}</b><span>${add?'存到这个分类':'只在这个分类里找'}</span></div>`).join('');
+  shown=shown.concat(cats);if(!shown.length){slash.classList.remove('on');return}
+  slash.innerHTML=html;sel=Math.min(sel,shown.length-1);mark();slash.classList.add('on')}
+function mark(){[...slash.querySelectorAll('div')].forEach((d,i)=>d.classList.toggle('sel',i===sel))}
+function pick(c){const s=document.createElement('span');s.className='chip';s.textContent='/'+c;$('field').insertBefore(s,q);q.value='';slash.classList.remove('on');
+  const i=[...$('kind').options].findIndex(o=>o.text===c);if(i>=0)$('kind').selectedIndex=i;detect();q.focus()}
+function detect(){const v=q.value.trim(),chips=document.querySelectorAll('.chip').length;
+  if(!add||(!v&&!chips)||(v.startsWith('/')&&!/\s/.test(v))){$('setup').classList.remove('on');if(!add&&!$('res').classList.contains('on'))main.className='home';return}
+  main.className='work';$('setup').classList.add('on');
+  if(!chips){const urls=v.match(/https?:\/\/\S+/g)||[];let k='笔记',h=v.length+' 字';
+    if(urls.length>1){k='导入';h=urls.length+' 个链接'}else if(urls.length&&/github\.com|gitee\.com/.test(urls[0])){k='开源';h=urls[0].split('/').slice(3,5).join('/')}
+    else if(urls.length){k='网页';h=urls[0].split('/')[2]}else if(v.length<=120&&!v.includes('\n')){k='备忘'}
+    $('kind').value=k;$('hint').textContent=h}}
+function search(){main.className='work';$('filters').classList.add('on');$('res').classList.add('on');slash.classList.remove('on')}
+$('plus').onclick=()=>mode(!add);
+$('go').onclick=()=>{if(!add)return search();const b=box.classList.toggle('big');$('goicon').innerHTML=b?UP:DOWN;if(!b)grow()};
+q.oninput=()=>{grow();menu();detect()};
+q.onkeydown=e=>{const open=slash.classList.contains('on');
+  if(open&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+shown.length)%shown.length;mark()}
+  else if(open&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();pick(shown[sel])}
+  else if(e.key==='Enter'&&!add){e.preventDefault();search()}
+  else if(e.key==='Backspace'&&!q.value){const c=[...document.querySelectorAll('.chip')].pop();if(c){c.remove();detect()}}
+  else if(e.key==='Escape'){if(open)slash.classList.remove('on');else if(add)mode(false)}};
+slash.onclick=e=>{const d=e.target.closest('div[data-c]');if(d)pick(d.dataset.c)};
+document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{pick(b.dataset.c);if(!add)search()});
+$('cancel').onclick=()=>{q.value='';document.querySelectorAll('.chip').forEach(c=>c.remove());mode(false);main.className='home'};
+$('avatar').onclick=e=>{e.stopPropagation();$('menu').classList.toggle('on')};document.body.onclick=()=>$('menu').classList.remove('on');
+document.querySelectorAll('.edit').forEach(b=>b.onclick=()=>$('drawer').classList.add('on'));$('dclose').onclick=()=>$('drawer').classList.remove('on');
+document.querySelectorAll('.pill').forEach(p=>p.onclick=()=>p.classList.toggle('on'));
+$('theme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme!=='dark';d.dataset.theme=dark?'dark':'';$('theme').textContent=dark?'浅色':'深色'};
+document.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='i'){e.preventDefault();mode(!add)}else if(e.key==='/'&&document.activeElement!==q){q.focus()}};
+</script>
+</body>
+</html>

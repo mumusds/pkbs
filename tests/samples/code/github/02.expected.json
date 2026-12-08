@@ -1,0 +1,6 @@
+[
+  {
+    "lang": "go",
+    "code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfor i := 0; i < 3; i++ {\n\t\tfmt.Println(\"第\", i, \"次\")\n\t}\n}"
+  }
+]

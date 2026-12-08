@@ -1,0 +1,1065 @@
+# 工作包（0.4、0.5 已完成；0.6 待做，见文件后半的“0.6 工作包”）
+
+用途：把 `docs/00-PLAN.md` 第 3 节的六件事拆成可以逐个交给 AI 开发的任务。每个任务写明：改哪些文件、做什么、怎么验收、依赖谁。
+读者：AI 开发者。开工前先读 `docs/11-AI-DEV-GUIDE.md`。
+
+规则：
+
+- 按编号顺序做；一个任务做完、测试全过，再做下一个。每个任务单独提交。
+- 任务里写“见某文档某节”的，那一节是规格的唯一来源；本文只列改动点和验收，不重复规格。文档之间有出入时按 `docs/00-PLAN.md` 第 7 节和 7.1 的裁决办。
+- 没有 `.git` 时先 `git init` 并把现状提交为基线。
+- 每个任务都要：新增或更新测试；跑全部测试；改了模板文件就运行 `python3 scripts/sync_templates.py`。
+- 规格里没写清的地方：按“最小改动、与现有代码风格一致”处理，并在提交说明里写明自己做的决定。
+
+依赖关系：
+
+```
+T0 ✔                              现有小问题
+—— 0.4.0 ——
+T1 ✔ ─► T2 ✔ ─► T3 ✔ ─► T4 ✔      代码块保真（服务器 → 样本 → 兜底 → 扩展端）
+T3 ─► T5 ✔ ─► T6 ✔                四层落盘 → 版本
+T5 ─► T6a；T6, T6a ─► T6b；T6c；T6d   图片本地化、老文档回填、模型用量、备份验证
+T14（第一次）                      发 0.4.0
+—— 0.5.0 ——
+T7 ─► T8 ─► T9                    标签（核心 → 命令和接口 → 分类建议）
+T4, T5, T7 ─► T10 ─► T11 ─► T12   扩展（动作 → 输入框 → 两个浏览器的包）
+T6, T8, T9, T10, T11 ─► T13       界面
+T14（第二次）                      发 0.5.0
+```
+
+按编号顺序做就满足全部依赖。
+
+---
+
+## 开工前
+
+### T0 修掉现有的小问题
+
+写文档时对照代码发现的，先修再做新功能（每条配一个测试）：
+
+| 问题 | 位置 | 改法 |
+|---|---|---|
+| Git 镜像会带出备忘 | `kb/mirror.py: publish` | 默认排除 `_memo`；`_links`、`_collections` 照旧 |
+| 改文件不是原子写 | `kb/manage.py: edit_item`、`kb/quick.py: save_memo / save_links`、`kb/__main__.py: write_collection` | 统一成“写临时文件再 `replace`”，抽一个公共函数 |
+| 模型把代码块报成可疑指令时，确认入库会把代码删掉 | `kb/pipeline.py`、`kb/manage.py: approve_item` | 围栏代码块不进 `suspicious`：模型报的和规则命中的都不标记，确认入库时自然不会被移除 |
+| 已失效（`gone`）但保留了文档的条目按 ID 读不到 | `kb/search.py: _resolve` | 有文档的 `gone` 条目也能读，结果里标“原链接失效” |
+| 同一令牌上传同名不同内容的文件被当成同一条的更新 | `kb/server.py: _save_upload` | 来源标识里加内容哈希的前 8 位 |
+| “网址”文档按时间筛选只认第一次保存的日期 | `tools/enrich_md_for_rag.py: PASSTHROUGH_KEYS` | 加 `updated_at`（会让流程卡版本变化，和 T10 的透传改动放同一次发版） |
+| `inbox/` 的草稿没有处理入口，`verified_at`、`applies_to`、`owner` 入库时丢失 | `kb/convert.py: _markdown_file`、后台 | 保留这三个字段；后台“待处理”里列出 `inbox/` 的草稿，可一键入库或删除 |
+| 文档和注释与代码不符 | `README.md`（状态库版本）、`kb/store.py` 状态注释、`kb/remind.py: tick` 说明 | 改文字 |
+
+写接口参考时又查出一批，完整清单在 `docs/05-API.md` 第 6.3 节（逐条带文件和函数名）。其中这几条必须在 0.4 里修，其余按清单顺手处理：
+
+| 问题 | 位置 | 改法 |
+|---|---|---|
+| 没有私密权限的管理令牌能列出、编辑、删除私密条目，还能把私密文档改成可外发 | `kb/webadmin.py: route / bulk`、`kb/manage.py: move_item`、`settings_put` 的 `local_only` | 管理接口里凡是触及 `privacy: local` 条目的操作都检查 `allow_private`；列表里对没有权限的令牌隐藏私密条目 |
+| `/v1/status` 对可写令牌不过滤私密条目的标题 | `kb/server.py: App.status` | 同上 |
+| 客户端机器上 `kb add --dry-run` 会真的入库；`--no-llm`、`--trust` 静默无效 | `kb/__main__.py: remote_add` | 转发这些参数；服务端不支持的直接报错，不许静默忽略 |
+| `kb read --all` 超过 2000 行时静默截断 | `kb/search.py: read` | 读全文时不截断，或返回里标明还有多少行 |
+| 任务号由客户端指定且不查归属，任何可写令牌能读别人的任务 | `kb/server.py: App.add / App.job` | 任务记下提交者，只读令牌和别的令牌取不到（管理令牌除外） |
+| `/share` 不鉴权却把最多 32 MiB 的请求体读进内存 | `kb/server.py: Handler._share` | 加大小上限（如 12 MiB）和按来源地址的限速 |
+| 数字参数写错返回 500 | `App.find / read / recent`、`webadmin.route` | 统一的参数解析函数，写错返回 400 |
+| 条目编辑失败时已经写入的 `later` 等不回滚 | `kb/server.py: App.item` | 先校验全部字段，再在写锁里一次写入 |
+| 上传同名不同内容的文件互相覆盖 | `kb/server.py: App._save_upload` | 落盘文件名带内容哈希前 8 位（与上表的来源标识一起改） |
+| `kb token add` 不校验令牌名，带 `/` 的吊销不了 | `kb/__main__.py: cmd_token` | 用和后台同一个校验函数 |
+
+写安全文档时查出的问题在 `docs/08-SECURITY.md` 第 11 节（22 条安全问题、7 条前端问题，都来自读代码，没有实测）。0.4 必修的：
+
+| 问题 | 位置 | 改法 |
+|---|---|---|
+| 错误路径不读完请求体也不关连接，长连接下可能污染下一个请求（**先实测确认**） | `kb/server.py: Handler._handle` | 提前返回时发 `Connection: close` 并关闭连接 |
+| 没有私密权限的管理令牌能签发带私密权限的新令牌 | `kb/webadmin.py: token_add` | 只有自己带 `allow_private` 的令牌才能签发带它的令牌 |
+| 任何可写令牌都能“放行”别人被拦下的敏感条目 | `/v1/items/<id>/release`、`kb/manage.py: release_item` | 只有提交者本人的令牌或管理令牌能处理 |
+| 图片和扫描版 PDF 在敏感信息检查之前就发给了视觉模型 | `kb/pipeline.py: _process_source` | 文档里写明这是已知限制；提供 `[privacy] vision = "local"`，设了之后图片只给本地视觉模型，没有就搁置 |
+| 本地没有视觉模型时，私密内容的识图回落到外部模型 | `kb/pipeline.py: pick_models` | 私密内容不回落，搁置为“私密未处理” |
+| 吊销令牌后用同名重建，旧的登录会话复活 | `kb/store.py: token_revoke / session_token` | 吊销时删掉该令牌的全部会话 |
+| 抓取的内网地址检查漏了 100.64.0.0/10，回退线路不检查 | `kb/fetch.py: guard_url` | 补上该网段；所有线路都检查 |
+| 备忘会进 Git 镜像 | `kb/mirror.py: publish` | 见上表第一行 |
+| 外部接口的密钥出现在子进程的命令行里 | `kb/__main__.py: cmd_sync` | 改用环境变量传给流程卡工具 |
+| 保险箱查看窗口自动关闭后，等待它的代码永远不返回 | `kb/web/app.js: doVault` | 自动关闭走对话框自己的关闭函数 |
+| 勾“含私密”后只查私密的，不是两边一起查 | `kb/web/app.js`、`kb/search.py` | 改成合并两边的结果，或把选项改名为“只看私密” |
+
+其余低风险项按清单逐条处理或在文档里写明是已知限制。
+
+验收：每条有测试；全部测试通过。
+
+**状态：已完成**（版本号 `0.4.0.dev0`，测试 `tests/test_t0.py`，全部测试 136 项通过）。实现时做的决定和没做的部分：
+
+- 上面三张表里的每一条都改了并有测试。“错误路径不读请求体”先实测确认了：修复前，一条连接上跟在 403 后面的请求体会被当成第二个请求执行；现在回完就关连接。
+- 状态库升到第 6 版：`items` 加一列 `device`（提交它的令牌名）。“只有提交者或管理员能放行”需要知道是谁提交的，原来没有地方记。命令行入库的这一列为空。
+- 管理接口的私密检查有一个例外：`blocked_sensitive`（被拦下）和 `blocked_private`（搁置）的条目，没有私密权限的管理令牌也能列出和处理（看不到正文）。它们还没成为文档，本来就是等管理员处理的；不留这个口子，日常用的后台令牌就处理不了待处理队列。
+- “含私密”做成了合并两边的结果：`POST /v1/find` 的 `private` 传 `"both"`，结果里私密的条目带 `private: true`。`private: true` 仍然是只查私密的（`kb find --private` 不变）。
+- 上传的文件落盘名是 `<原名>-<内容哈希前 8 位><后缀>`。副作用：没有标题的文件，兜底标题里会带这 8 位。
+- `[privacy] vision = "local"`：图片和扫描件只给本地识图模型，本地没有就搁置成“私密未处理”。没设时，“先在本机分类”的那条路线也不再把图片退给外部模型。
+- inbox 草稿：`GET /v1/admin/inbox`、`POST /v1/admin/inbox {name, action: add|delete, category?}`；后台“待处理”页顶部列出。入库的草稿按 `trust: own`。
+- `updated_at` 加进了流程卡工具的透传字段，但没有改它的脚本版本号：已有的“网址”文档要等下次有新链接加入时才带上这个字段，不会为此重新生成全部流程卡。
+- 顺手改掉的小项：单条“丢弃”对被拦下的条目可用；`GET /v1/reminders/<id>` 和不带 ID 的 `DELETE` 回 404；提醒的重复规则和时间范围校验；标签上限统一成 10；设置接口对非对象的分类项回 400；“打开来源”只认 http/https；后台列表翻页后勾选框显示不对；负数或非数字的 `Content-Length` 回 400。
+- **没有改、留作已知限制的**（`docs/05-API.md` 6.3 的第 6、7、8、11、16、18、19、22、29、30 条；`docs/08-SECURITY.md` 11.1 的第 4、8、12、13、15、16、17、18、19、21、22 条，11.2 的 F2、F4、F5、F7）：都是低风险或设计取舍，后面的任务碰到相关代码时再处理。
+- 没有验证的：`[privacy] vision` 和识图路由只用模拟模型测过；Git 镜像排除备忘只在本地裸仓库上测过；“含私密”的合并在浏览器里没有用真实的私密文档走过（接口有测试）。
+
+---
+
+## T1 之后的全面审核（2026-12-06）
+
+做完 T1 后对文档、代码、配置做了两轮交叉审核（文档之间、文档对代码、T2–T14 能不能直接开工），结果：
+
+- 第一轮查出约 130 条：文档之间的冲突（状态库版本、`code_sha256` 的算法、标签长度、分类建议的做法、合并接口的形状等）、正文还在按 0.3.0 描述现状的地方、任务里要实现者自己拍板的空白、8 个代码缺陷。全部裁决写在 `docs/00-PLAN.md` 7.1，各文档正文已按它改；T2–T14 的条目按裁决重写（见下）。
+- 修掉的代码问题（`tests/test_audit.py` 和 `tests/test_codeblocks.py` 里各有测试）：段落里的代码块顺序和文字位置；公众号路径丢说明；`conf` 误标 nginx；`code_blocks`/`code_sha256` 按最终正文算并在确认入库后重算；`DELETE /v1/items/<id>/edit` 会删文档；`tags`、`urls`、`links` 类型不对时返回 500；重新处理后标签超过 10 个；`all` 依赖组缺 `pynacl`；`cookie_secure`、`deep_timeout` 没有默认值和说明。
+- 新增 `scripts/build_release.py`：一条命令完成同步模板、测试、安装包、发版压缩包和全新环境里的冒烟测试。
+- 第二轮复核剩 21 条，已全部改完。代码、模板、打包脚本和文档对得上。
+- 之后又复查了一遍功能，发现方案没覆盖的四个缺口，补成 T6a–T6d，并把发版拆成 0.4.0 和 0.5.0 两次（`docs/00-PLAN.md` 7.2）。
+- 审核改不了的：7 条站点规则仍然没有用真实页面核对过（T2）；`design/screenshots/` 里的截图是改文案之前截的，个别画面上还是旧文案（以 `design/*.html` 和 `design/SPEC.md` 为准）。
+
+## WP1 代码块保真
+
+### T1 `kb/codeblocks.py`：冻结与还原
+
+- 规格：`docs/04-PIPELINE.md` 第 3 节。
+- 新增 `kb/codeblocks.py`：`CodeBlock`、`freeze(html, url)`、`thaw(markdown, blocks)`、`detect_language(text, hints)`、`SITE_RULES`、`fence(text, lang)`。
+- 改 `kb/convert.py`：`html_to_markdown` 和 `wechat_to_markdown` 在调用提取器之前 `freeze`，之后 `thaw`；占位符缺失时用偏召回参数重提一次；仍缺失的追加到文末并在 `Converted.notes` 里记一条。去掉对整篇做的 `md.replace("\\_", "_")`，改成只作用于代码块以外的部分（代码块此时还是占位符，天然不受影响；确认顺序正确）。
+- `Converted.extra` 带上 `code_blocks`（个数）和 `code_sha256`。
+- 没有 lxml 时：`freeze` 原样返回并在 notes 里记“未安装 lxml，代码块没有做归一化”。
+- 验收：
+  - 新测试 `tests/test_codeblocks.py`：每种通用结构一个最小 HTML（逐行 `span`、`<br>` 换行、行号表格、hljs-ln、嵌套 `pre>code`、代码里含三个反引号、制表符缩进、行尾空格、空行、中文注释），断言还原出的文本逐字符相等。
+  - 占位符被提取器丢弃的情形有测试（构造一个会被 `favor_precision` 丢掉的结构）。
+  - 现有测试全过。
+
+**状态：已完成**（测试 `tests/test_codeblocks.py` 40 项，全部测试当时 176 项通过，审核修正后 204 项；测试基类拆开后去掉了重复执行的，是 182 项）。实现时做的决定和没做的部分：
+
+- 选择器：环境里没有 `cssselect`，也不想为此加依赖，`codeblocks._xpath` 自己把 CSS 的一个小子集（标签、`.类`、`#id`、`[属性]`、`[属性="值"]`、`*=` `^=` `$=`、后代、`>`、逗号）翻成 XPath。站点规则只能用这个子集。
+- `fence` 的签名是 `fence(block)`（收一个 `CodeBlock`），不是规格里写的 `fence(text, lang)`。
+- 围栏解析提前统一了：`codeblocks.iter_fences` 是唯一的实现，`pipeline.split_blocks`、`pipeline.is_fence`、`sensitive.injection_hits`、`codeblocks.fenced` 都用它。支持任意长度的反引号和波浪线围栏。和 CommonMark 不同的一点：围栏前面的空白不限 3 个（旧文档里有缩进更深的围栏，要保持能认出来）。
+- `freeze(html, url, normalized=False)` 先留好了 `normalized` 参数（T4 用）：为真时直接采用 `pre[data-kb-code]`。
+- 类名像装饰、里面却是代码的元素不删：`code.has-numbering`（CSDN）、`pre.line-numbers`（Prism）。只有数字的 `pre` 才当行号列。
+- lxml 解析时会把 `pre` 里的 `ul`（CSDN 的行号列）挪到 `pre` 后面，所以冻结时把紧跟在容器后面、命中站点装饰选择器的兄弟元素一并删掉。
+- 不在 `pre` 里的块级 `code`：源码里的换行按浏览器的规则折叠（开头结尾的去掉，中间的变一个空格），制表符不保证保留。
+- 本地 HTML 文件没有网址时，用页面里的 `canonical` 或 `og:url` 来选站点规则。
+- 表格单元格里的代码块：单元格里留“（代码块 k，见表格下方）”，代码放在表格后面。
+- `tools/enrich_md_for_rag.py` 的透传字段加了 `code_blocks`（`code_sha256` 不透传，T3/T5 再定）。
+- `pyproject.toml` 的 `web` 和 `all` 两组依赖加了 `lxml`。
+- 没做，留给后面的任务：`looks_like_code` 和哈希校验（T3）、`rules_json`（T4）、CodeMirror 没渲染出来的行从 `textarea` 取（遇到真实样本再说）。
+- 审核时修的（`tests/test_audit.py`、`tests/test_codeblocks.py`）：一个段落里有两个代码块时占位符顺序反了、段落里的文字被挪了位置；公众号路径丢了“未能定位”的说明；`conf` 被标成 nginx；`code_blocks`、`code_sha256` 改成由流水线按最终正文算（所有来源类型），确认入库后重算。
+- 没验证的：7 条站点规则是照对各站点结构的了解写的，测试用的是手写的最小 HTML，没有用真实页面核对过（T2 的事）；提取器丢占位符的情形是用替身函数模拟的，没找到一个真的会被 `favor_precision` 丢掉占位段落的页面。
+
+### T2 站点样本（0.4.0）
+
+- 依赖：T1。规格：`docs/04-PIPELINE.md` 3.12“样本与验收”；`docs/09-TESTING.md` 3.1。
+- 新增 `tests/samples/code/<站点>/<编号>.html`、`.expected.json` 和每个站点的 `index.json`：公众号、CSDN、掘金、知乎、博客园、GitHub、Stack Overflow，每站至少 2 个，覆盖该站的每种结构。`generic/` 目录可有可无。
+- 样本来源：**优先用真实页面**另存的 HTML（去掉无关的脚本和个人信息后保留正文区域的原始结构）。拿不到真实页面时按该站的已知结构手写。`index.json` 每项带 `"origin": "real"` 或 `"handwritten"`；“原始页和渲染后各一份”只要求 `real` 的，手写的每种结构一份。手写的样本不能证明规则对真实页面有效，要在发版说明里如实写。
+- 在 `tests/test_codeblocks.py` 里加 `SamplesTest`（不另起文件）：遍历样本目录，跑 `convert.html_to_markdown`，取出全部围栏代码块，与期望逐字符比对（语言也比）。“规则和扩展里的那份一致”的测试不在这里，归 T4。
+- 验收：全部样本通过；故意改坏一条站点规则，确认对应样本变红，再改回来（做一次即可，提交说明里写改的是哪条）。
+
+**状态：已完成，但样本全部是手写的**（`tests/test_codeblocks.py::SamplesTest` 4 项）。
+
+- 七个站点各 2 个样本，共 14 个，覆盖 04 的 3.7 里列的每种结构；由 `tests/samples/code/make_handwritten.py` 生成，`index.json` 里都是 `origin: handwritten`。期望值是脚本里写死的代码原文，页面由它生成。
+- **没有真实样本。** 这个环境里抓各站的真实文章被拒绝（权限和站点本身都不允许自动访问），所以规则仍然只在“我们以为的结构”上验证过。发版说明里要如实写。拿到浏览器另存的真实页面后按 `tests/samples/code/README.md` 的步骤加进去，编号从 `03` 起。
+- 每个样本页在正文区域外面放了一段代码（类名看不出是评论或侧栏），只有站点规则的“正文范围”能排除它。这样七条规则每一条都真的被样本用到。
+- “改坏一条规则对应样本变红”做成了自动测试 `test_each_site_rule_matters`：逐条去掉规则，恰好是那个站点的样本变红。不再是手工做一次。
+- GitHub 的 README 样本用的是议题页的网址：仓库首页的网址会走“开源项目”那条路（调 GitHub 接口），不经过网页转换。
+- 没做：`generic/` 目录（通用结构已经由 T1 的单元测试覆盖）。
+
+### T3 清洗阶段的校验和兜底（0.4.0）
+
+- 依赖：T1。规格：`docs/04-PIPELINE.md` 3.8“冻结校验”、3.10“兜底”，5.2 的新提示词。
+- 已经有的（不用再做）：围栏代码块不进可疑段落（T0）；`code_blocks`、`code_sha256` 由流水线按最终正文写入、确认入库后重算（`pipeline.code_meta`、`refresh_code_meta`）。
+- 改 `kb/pipeline.py`：
+  - 清洗前记下每个围栏块的 SHA-256；`kept` 生成后核对数量、顺序、哈希；不一致则 `drop = []`、不采纳 `code_ranges`，入库说明里记“代码块校验未通过，已退回未清洗版本”。不加标记。
+  - `ANALYZE_SYSTEM` 按 04 的 5.2 分步换：本任务只加第 10 条、第 8 条的“代码块不算”和输出里的 `code_ranges`；第 4 条（标签 3 到 6 个、带候选）归 T7，第 9 条和 `suggest_category` 归 T9。`code_ranges` 的形状是 `[[起始行, 结束行], …]`。
+  - 采纳 `code_ranges`：按 `codeblocks.looks_like_code(lines)` 判定（这个函数在本任务里加）；通过的区间合并成一个围栏块，头部记 `code_promoted`。
+- 改 `kb/manage.py: approve_item`：移除可疑段落后只去掉 `flags` 里“可疑指令”那一项，不再删掉整行（04 第 8 节第 4 条）。
+- 改 `kb/webadmin.py: item_detail`：返回 `code_blocks`、`code_sha256`（两个详情接口共用它）。
+- 改 `tests/support.py`：模型替身加 `DROP-ME`、`CODE-RANGE-*` 两个触发词，另加 `KBCase.add`（09 的 1.3）。
+- 验收：测试覆盖——模型返回要删代码块时不删；模型把正文区间标成代码时被规则拒绝；真正像代码的连续段落被合并且字符不变；人为让校验失败时退回未清洗版本并有说明。
+
+**状态：已完成**（`tests/test_codeblocks.py` 的 `LooksLikeCode`、`FreezeCheckTest`、`CodeRangesTest` 共 13 项，`tests/test_audit.py` 加 1 项）。
+
+- `pipeline.code_intact(base, text)` 是核对函数；清洗后不一致就退回未清洗的正文、只按规则重新标可疑段再核对一次，还不过就原样送进待确认。正常情况下走不到这一支（删段和标可疑本来就跳过代码块），测试里是把“是不是代码块”的判断故意弄坏来验证它能兜住。
+- `codeblocks.looks_like_code(lines)` 和 `codeblocks.accept_ranges(blocks, ranges, excluded, marker)`；阈值是 `kb/codeblocks.py` 里的常量。采纳的区间原样用空行连起来包成一个代码块，头部记 `code_promoted`。
+- 提示词：第 8 条加了“代码块不算”，`code_ranges` 这一条现在编号是 9（规格的最终稿里它是第 10 条，T9 插入 `suggest_category` 时顺延）。标签那一条没动，归 T7。
+- “只说明、不拦”的原因现在排在原因列表的最后（`notes`），不计入待确认的理由。
+- `approve_item` 确认入库时只去掉 `injection_suspect`，别的标记留着。
+- 两个详情接口返回 `code_blocks`、`code_sha256`。
+- 和规格不同的一处：只有一行的 `print(x)` 这类，`looks_like_code` 判为真；“至少两段，或一段至少三行”由 `accept_ranges` 把关（规格本来就是这样分工的，09 的表里写“按最小行数规则”）。
+- 没验证的：阈值只用我写的十几个正反例固定过，没有在真实的“代码排成普通段落”的页面上试过；模型实际会不会给出 `code_ranges` 只用替身测过。
+
+### T4 扩展端的代码归一化（0.4.0）
+
+- 依赖：T2（样本）、T3。规格：`docs/04-PIPELINE.md` 3.11（唯一的规格；`docs/07-EXTENSION.md` 第 3 节只是指向它）。
+- 改 `kb/codeblocks.py`：加 `rules_json()`，形状见 `docs/00-PLAN.md` 7.1。`extension/lib.js` 里用 `KB_CODE_RULES` 标记括起来的那一段由它生成：`scripts/sync_templates.py` 除了复制文件，还要用 `codeblocks.rules_json()` 重写这一段；测试 `test_extension_rules_in_sync` 检查两边一致。
+- 改 `extension/lib.js` 的 `KB.capture`；`popup.js`、`background.js` 提交时带 `code_normalized: true`。
+- 改 `kb/pipeline.py`、`kb/convert.py`、`kb/server.py`：`Options` 加 `code_normalized`，`/v1/add` 接受它并放进排队参数，`convert_url` 传给 `html_to_markdown(…, normalized)`（这个参数 T1 已经留好）。只有它为真时才把 `pre[data-kb-code]` 当作已归一化的代码块直接采用。
+- 新增 `tests/test_e2e.py`（本任务只建 `ExtCodeE2E`）、`tests/e2e/lib.js`、`tests/e2e/ext_code.js`：对 T2 的每个样本页，在页面里执行 `KB.capture`，把得到的 HTML 交回测试入口跑转换，与期望比对。没有 Node 或 Playwright、或没设 `KB_E2E=1` 时跳过（这个开发环境预装了 Node 的 Playwright 和 Chromium）。
+- 验收：全部样本在扩展路径上也逐字符一致（转换时传 `normalized=True`）；实时页面上的临时标记（`data-kb-code-id`）在 capture 之后不残留（有断言）。
+
+**状态：已完成**（`tests/test_e2e.py` 的 `ExtCodeE2E` 6 项、`ExtPopupE2E` 2 项，要 `KB_E2E=1`；`tests/test_codeblocks.py` 的 `ExtensionRules` 8 项；`tests/test_audit.py` 加 1 项）。
+
+- `extension/lib.js` 的 `KB.capture`：在实时页面上找容器、取文本和语言，只加一个临时属性，克隆后立刻去掉；克隆里换成 `<pre data-kb-code="1" data-lang="…"><code>文本</code></pre>`。选中内容按 04 的 3.11 处理。
+- `codeblocks.rules_json()`；`scripts/sync_templates.py` 把它写进 `lib.js` 的两个标记之间；改了站点规则要再跑一次这个脚本，否则 `test_extension_rules_in_sync` 变红。
+- `Options.code_normalized`；`/v1/add` 接受 `code_normalized`（只认布尔真、要有 `html`），同步和排队两条路都带到 `convert_url(…, normalized=…)`。
+- 14 个站点样本在扩展路径上全部逐字符一致；每个页面都断言了临时属性不残留、实时页面执行前后完全相同。
+- 多做的：`tests/e2e/ext_popup.js` 把扩展真的装进 Chromium 点“保存”，检查中心机收到 `code_normalized` 并且入库的代码逐字符正确（测试用的扩展副本在清单里多了主机权限）。
+- 和规格不同、已经改回规格里的几处：
+  - 代码文本外面多包一层 `<code>`。规格原来写的是直接放在 `<pre>` 里；紧跟 `<pre>` 的换行解析时会被吃掉、有的浏览器序列化时又会补一个，代码第一行是空行时就不可靠。
+  - `user-select: none` 只认“自己不可选、父元素可选”的元素。按规格原文，站点为了防复制把整段代码设成不可选时，代码会整段丢掉。
+  - 换行留不留看每个元素自己的 `white-space`，不是只看容器的。
+  - `rules_json()` 比 7.1 定的形状多六个键（`decor_tags`、`skip_names`、`no_promote`、`lineno_tables`、`known_langs`、`max_blocks`），免得这些常量在扩展里再抄一份。
+  - 已归一化的块没带语言时，服务器对它跑 `detect_lang`（规格里说了“服务器收到空语言时会自己跑”，T1 留的那一支没做，这次补上）。
+  - 找容器出异常时 `codeNormalized` 为 `false`、页面原样提交，不让保存失败。
+- 一处已知差别：源码里 `<pre>` 后面连着两个换行（代码第一行故意留空）时，扩展得到的比服务器少一个空行。
+- 没验证的：
+  - 样本都是手写的、不带站点的样式表。“显示成块的是一行”“不可选中的是装饰”这两条在真实站点的样式下会不会多出或吃掉换行，只用我自己写的五个小页面测过。
+  - 只在 Chromium 里跑过；Firefox 没有。
+  - 右键菜单那条路（`background.js`）没有在浏览器里点过，只检查了代码里带了这个字段。
+  - 博客园行号认不准时服务器会在入库说明里记一条，扩展端不记（行号原样留在代码里，和服务器端结果相同）。
+  - 扩展版本号还是 `0.2.0`，到 T14 再改成 `0.2.1`。
+
+## WP2 四层落盘和版本
+
+### T5 抽取层落盘和四层校验（0.4.0）
+
+- 依赖：T3（校验要用代码块哈希）。规格：`docs/03-DATA-MODEL.md` 第 2 节；`docs/04-PIPELINE.md` 4.1、4.2、4.5、6.5。
+- 改 `kb/pipeline.py`：
+  - `write_atomic` 扩成接受 `str` 或 `bytes` 并 `fsync`，另起别名 `atomic_write`；原件（现在是 `write_bytes`）和抽取文件都用它；发现 `sources/` 里的原件比记录的短（上次写到一半）时重新写（04 第 8 节第 5 条）。
+  - 转换之后把转换器的原始 Markdown 写到 `sources/<sha16>.extract.md`（已存在且内容相同不动；之后的步骤都不改它；重新转换结果不同时整份替换，细则见 04 的 4.2）；头部记 `extract_file`。
+- 改 `kb/manage.py: remove_item`：`purge=True` 时连 `.extract.md` 和旧原件的抽取文件一起删。`kb cleanup` 不碰 `sources/` 里的原件，只加一条：清掉各目录里写到一半留下的 `*.tmp`；备份本来就带整个 `sources/`，不用改。
+- 改 `kb/doctor.py`、`kb/__main__.py`：默认查最近更新的 50 篇，`kb doctor --layers` 全查——原件存在且哈希对得上；抽取文件存在；清洁正文里的代码块哈希等于头部的 `code_sha256`；`rag_ready_mds` 里 `RAW_DOCUMENT_START` 之后的内容与清洁正文一致；抽取层的代码块集合包含清洁正文的代码块集合（共五条，04 的 4.5）。
+- 改 `tools/enrich_md_for_rag.py`（改完同步模板）：流程卡的缓存键改成“正文哈希 + 工具版本”，只改头部不重新调用模型；缓存放在输出目录下的 `.cards/`。不提高 `SCRIPT_VERSION`。
+- 验收：入库一篇后三个文件都在；删掉抽取文件后 `kb doctor` 报出来；`kb remove --purge` 连抽取文件一起删；只改标签后 `kb sync` 不调用模型。
+
+**状态：已完成**（`tests/test_layers.py` 32 项；`tests/test_mirror_search.py` 的一项加了“流程卡缓存不进镜像”）。
+
+- `pipeline.write_atomic(path, str | bytes)` 写完 `fsync` 再改名，别名 `atomic_write`。
+- `pipeline.save_layers(cfg, conv, sha, force)` 在转换之后、敏感检查之前写原件和 `sources/<sha16>.extract.md`；原件大小和这次的不一样（上次写到一半）就重写。头部记 `extract_file`，被拦下的敏感文档也记。
+- 抽取和已有的不一样时：没用识图模型的整份替换并说明；用了识图模型的沿用已有的，带 `--force` 才替换。本地图片文件的抽取层还在时不再调用识图模型（`pipeline.cached_image`）。
+- `kb remove --purge` 连抽取文件、旧原件的抽取文件一起删；`kb cleanup` 多清一类：文档目录、待确认目录、`sources/`、`versions/` 下超过一小时的 `*.tmp`。
+- `kb doctor` 多一节“四层核对”，默认查最近更新的 50 篇，`kb doctor --layers` 全查；只读不改。
+- 流程卡缓存：`<输出目录>/.cards/<正文哈希前 32 位>.json`，输出头部加 `body_sha256`；只改标签、改分类后 `kb sync` 不调用模型；`--prune` 时清掉没人用的卡片。
+- 和规格不同的：
+  - `manage.edit_item` 改了正文时现在就重算代码块指纹、写 `edited_at`（规格放在 T6）。不这样做，“四层核对”会把每篇人改过正文的文档报成失败。
+  - 四层核对里 `no_card` 的文档不比 ID；“还没有同步”单独显示一行，没和原有的那条合并（04 的 4.5 已写明）。
+  - “抽取层在就不调用识图模型”只做了本地图片文件；扫描件 PDF 和网址上的图片没做。
+- 没验证的：
+  - `fsync` 只验证了“先落盘再改名”的调用顺序，没法在这里模拟断电。
+  - 流程卡缓存用的是假模型（返回空流程卡）；真实模型下重新排版出来的流程卡和第一次是否逐字相同没有比过。
+  - 没有在一个真实的、从 0.3 升上来的库上跑过四层核对；旧文档应当只出现“没有抽取层”的说明，不该有失败。
+
+### T6 清洁正文的版本（0.4.0）
+
+- 依赖：T5。规格：`docs/04-PIPELINE.md` 4.3；`docs/05-API.md` 5.3。
+- 改 `kb/manage.py: edit_item`：它已经能改正文（现在只把 `trust` 改成 `own`）；本任务加：正文变了时，先把旧文件复制到 `versions/<id>/<UTC 时间 YYYYMMDD-HHMMSS>.md`，只留最近 10 个；头部 `revisions` 加一、写 `edited_at`，并调用 `pipeline.refresh_code_meta` 重算代码块字段。
+- 改 `kb/pipeline.py`：重新处理一篇带 `edited_at` 的文档时，先把改过的正文存进 `versions/`，去掉 `edited_at`，`trust` 按来源重定（04 的 4.3）。没改过的文档照旧只记 `previous_versions`。
+- 改 `kb/config.py`、`kb.toml`（同步模板）：`[paths] versions = "versions"`；`kb/initkb.py` 建目录；`kb/backup.py` 纳入备份；`kb/mirror.py` 不进镜像；`kb/manage.py: remove_item` 普通删除就一并删掉 `versions/<id>/`（原件仍然只有 `--purge` 才删）。不加查看旧版的命令，不加 `kb edit --body`。
+- 改 `AGENTS.md`（同步模板）：“不要修改”的目录里加 `versions/`。
+- 改 `kb/server.py`、`kb/webadmin.py`：`GET /v1/items/<id>/versions`、`GET /v1/items/<id>/versions/<ts>`（写权限；私密文档要求 `allow_private`；`saved_at` 是文件名里的时间换成纪元秒）；条目详情里现有的 `versions` 字段（旧原件）改名为 `previous_sources`，`kb/web/app.js` 读它的地方同步改。
+- 改 `kb/web/app.js: editDrawer`（正文现在就能改）：正文下方加“历史版本”折叠区，列出时间，点开只读查看，“恢复这一版”把内容填回编辑框（保存时又会产生一个新版本）。设计稿里的第二个标签页和差别对比留给 T13。
+- 新增 `tests/e2e/home.js`（本任务只放 `edit_body_and_versions`）和 `tests/test_e2e.py` 的 `HomeE2E`。
+- 验收：改两次正文后有两个版本文件；第 11 次修改后最旧的被删；恢复后内容一致；改正文后 `code_sha256` 和正文对得上；重新抓取一篇改过的文档，改过的正文进了 `versions/`。
+
+**状态：已完成**（`tests/test_versions.py` 17 项；`tests/test_e2e.py` 的 `HomeE2E` 1 项，要 `KB_E2E=1`）。
+
+- 改正文时，改之前的整个文档文件原样存到 `versions/<id>/<UTC 时间>.md`，同一秒内的加 `-2`、`-3`，每篇留最近 10 版；头部 `revisions` 加一。只改标题、标签、备注，或正文没变，不产生版本。
+- 重新处理一篇人改过正文的文档：改过的那版先存进 `versions/`，新文档不带 `edited_at`，`trust` 按来源重定，入库说明里告诉你旧版存在哪（不因此进待确认）。
+- `kb remove` 连 `versions/<id>/` 一起删，原件仍然只有 `--purge` 才删；改分类不动它。
+- `[paths] versions`；`kb init` 建目录；备份包含它；不进镜像和索引；`AGENTS.md` 的“不要修改”加了 `versions/`。
+- 接口 `GET /v1/items/<id>/versions`、`GET /v1/items/<id>/versions/<ts>`（权限同读这篇文档）；条目详情的 `versions` 改名 `previous_sources`，网页里那一行的标题改成“以前抓到的原件”。
+- 网页编辑抽屉：正文下面有“历史版本”折叠区，点一版只读查看，“恢复这一版”把内容填回编辑框，点“保存”才生效。
+- 顺手修的：
+  - 编辑抽屉顶部会多出“null”四个字（原有的问题，截图时发现的）。
+  - 正文太长时的提示原来说“请用 kb edit 在命令行里改”，而命令行并不能改正文，改成了“不能在网页里改正文”。
+  - 删除确认框里说明了历史版本会一并删除。
+- 和规格不同的：`edited_at` 和重算代码块指纹在 T5 已经提前做了，这里只补了 `revisions` 和版本文件。
+- 没验证的：
+  - 浏览器测试里编辑抽屉是直接调页面里的 `editDrawer` 函数打开的，没有经过“搜索 → 点结果上的编辑按钮”（搜索要 QMD，测试环境没有）；登录走的是真的登录框。
+  - 只在 Chromium 桌面尺寸下看过；手机宽度下“历史版本”区的排版没看。
+  - 私密文档的旧版本只测了接口的权限，没在网页里点过。
+
+## WP7 补齐的四件事
+
+规格：`docs/04-PIPELINE.md` 第 9 节；口径：`docs/00-PLAN.md` 7.2。这四个任务做完，0.4.0 就可以发版（做一次 T14）。
+
+### T6a 正文图片存到本地（0.4.0）
+
+- 依赖：T5（`atomic_write`、原件的附属文件怎么删）。规格：04 的 9.1；接口 `docs/05-API.md` 5.5。
+- 新增 `kb/assets.py`：`localize(cfg, markdown, page_url, src_file, private) -> (saved, failed, notes)`、`index(src_file) -> dict`、`path_for(cfg, item, name) -> Path | None`。下载走 `kb/fetch.py`：给它加一个不走备用接口、能带 `Referer`、能限大小的入口（现有的 `_open` 基础上包一层），每个地址和重定向后的地址都过 `guard_url`。
+- 改 `kb/pipeline.py: _process_source`：`web`、`html` 来源在转换之后调用；头部写 `assets`；入库说明里记没存下来的张数。
+- 改 `kb/config.py`、`kb.toml`（同步模板）：`[fetch] images = true`、`image_max_mb = 5`、`images_per_doc = 40`。
+- 改 `kb/server.py`、`kb/webadmin.py`：`GET /v1/items/<id>/assets/<文件名>`；两个详情接口返回 `assets`。改 `kb/web/app.js`：渲染正文时把存下来的图片换成本机地址，没存下来的显示成说明加链接。
+- 改 `kb/manage.py: remove_item`（`purge` 时删 `.assets/`）、`kb/doctor.py`（对照表里的文件都在）。
+- 测试 `tests/test_assets.py`：用本机起的小服务当图片站——存得下来并能从接口取回；同一张图只存一份；太大、类型不对、SVG、指向内网地址的都不存且不影响入库；没有 `Referer` 就拒绝的站也能存；重新处理不重复下载；私密文档的图片没有私密权限取不到；`images = false` 时整步跳过。
+- 验收：入库一篇带 3 张图的网页，`sources/<sha16>.assets/` 里有 3 个文件和对照表，正文一个字没变，网页上看得到图。
+
+**状态：已完成（2026-12-07）。**
+
+- 新模块 `kb/assets.py`：`localize`、`index`、`image_urls`、`for_text`（正文里的地址 → 本地文件名）、`path_for`、`missing_files`。`kb/fetch.py` 加了 `fetch_image`（带 `Referer`、边下边数、只直连）和 `TooLarge`；`guard_url` 多了 `force` 参数。
+- 流水线在写完原件和抽取层之后、敏感检查之前下载；头部写 `assets`（0 张不写）；有没存下来的在 `reasons` 末尾记一条说明，不会因此进待确认。
+- 接口 `GET /v1/items/<id>/assets/<文件名>`；两个详情接口返回 `assets`；网页把存下来的图片换成本机地址（点一下在新标签页打开），没存下来的显示“图片（没有存下来）”加原地址链接。
+- `kb remove --purge` 连 `.assets/` 一起删；`kb doctor --layers` 检查对照表里的文件都在。
+- 测试：`tests/test_assets.py` 19 条；浏览器测试 `HomeE2E.test_saved_image_shows` 1 条。
+- 和规格不同的：
+  - **通用网页的正文提取原来不保留图片**（只有公众号那条路保留），所以这一步原本没有图可存。给 `trafilatura.extract` 加了 `include_images=True`：新入库的网页正文里会多出 `![说明](地址)` 行。提取器只认扩展名像图片的地址（`.png .jpg .gif .webp` 等），没有扩展名的图片地址进不了正文，也就不会存。
+  - 对照表的键是补全后的绝对地址；详情接口 `assets` 的键是**正文里写的那个地址**（两者通常相同，公众号等正文里写相对地址时不同），这样网页不用自己补全。
+  - 内网地址：规格写“过 `guard_url`”，而 `guard_url` 平时只在 `kb serve` 里生效。实际做法更严：图片地址**任何时候**都查，唯一的例外是不在 `kb serve` 里运行、并且图片和页面是同一个主机（本机命令行入库内网 wiki 时图也能存）。中心机上没有例外。
+  - 对照表里“太大”“类型不支持”的下次不再试；“下载失败”“超过上限”的下次重新处理时会再试（规格写的是“对照表里已经有的地址跳过”，那样临时失败的图永远补不回来）。
+  - 读文档的接口 `GET /v1/docs/<引用>` 也多返回 `id` 和 `assets`（有图时），否则只读令牌的阅读区显示不了图。`kb read` 的文字输出没变。
+  - 取图片的响应多带了一个 `Content-Security-Policy: default-src 'none'; sandbox`。
+- 没验证的：
+  - 没有拿真实网站试过（这个环境不允许抓真实站点）：公众号、知乎、CSDN 的防盗链是否只靠 `Referer` 就能过，没有实测；测试里的“防盗链”是自己写的小服务。
+  - `include_images=True` 对真实网页正文的影响（会不会带进头像、广告图、表情图）没有在真实页面上看过。
+  - 扩展送来的页面（懒加载、`srcset`）只靠提取器处理，没有单独的测试。
+  - WebP 只测了文件头识别，没有真的下载和显示过；浏览器里只看了 PNG，只在 Chromium 里看过。
+  - 浏览器测试是直接调页面里的 `md()` 画正文，没有经过“搜索 → 展开阅读”；私密文档的图片只测了接口权限。
+  - 整步 60 秒和总量 30 MB 这两个上限没有专门的测试（每篇张数和单张大小测了）。
+
+### T6b 老文档回填 `kb reprocess`（0.4.0）
+
+- 依赖：T6（改正文前存旧版）、T6a。规格：04 的 9.2；命令 `docs/05-API.md` 第 3 节。
+- 改 `kb/manage.py`：`reprocess(cfg, store, ids, *, mode="code", dry_run=False)`、`reprocess_one(…)`。
+- 改 `kb/__main__.py`：`kb reprocess [ID…] [--all] [--category] [--since] [--mode code|full] [--limit] [--dry-run]`，拿写入锁；客户端机器上提示只能在中心机跑。
+- 改 `AGENTS.md`（同步模板）：禁止事项加 `kb reprocess`。
+- 测试 `tests/test_reprocess.py`：造一篇“0.3 入库的”文档（代码块丢了换行、头部没有代码字段）和它的原件——`--mode code` 之后代码块逐字符正确、别的段落不变、旧正文在 `versions/` 里；代码块个数对不上的不改并提示；混进行号的不改并提示；人改过正文的跳过；`--dry-run` 什么都不写；没有原件的跳过；`--mode full` 走完整流水线且分类不变。
+- 验收：对一个 0.3 的库跑 `kb reprocess --all --dry-run` 能看到每篇会怎样；真跑之后 `kb doctor --layers` 通过。
+
+**状态：已完成（2026-12-07）。**
+
+- `kb/manage.py`：`reprocess`、`reprocess_one`、`swap_code`、`format_reprocess`。`kb reprocess` 命令拿写入锁，客户端机器上提示到中心机跑。
+- `--mode code`（默认）：用原件重新转换，不联网抓页面、不调用模型；代码块个数相同且每一对去掉空白后相等才换，换之前旧正文进 `versions/`；顺手补抽取文件、图片和头部字段。
+- `--mode full`：把原件交给完整流水线重新入库，分类不变。
+- `AGENTS.md` 的禁止事项加了 `kb reprocess`。
+- 测试：`tests/test_reprocess.py` 13 条。
+- 和规格不同的：
+  - 头部多了一个字段 `code_normalized: true`（扩展归一化过的页面才写）。没有它，回填时不知道该按哪种方式认原件里的代码块。
+  - 多一种结果“失败”，有失败时退出码 1；原件不是 `.html` 的网页文档（备用接口抓的）跳过。
+  - `ID` 和 `--all` 只能选一样；`--limit` 不算跳过的。
+  - 人改过正文的文档，`--mode full` 也跳过（规格只在 `--mode code` 下写了这条），点名给 ID 才处理。
+  - `--mode full` “受每日上限约束”还没有：每日上限是 T6c 的事，做 T6c 时接上。
+- 没验证的：
+  - **没有在真实的 0.3 库上跑过。** 测试里的“0.3 文档”是把新入库的文档人为弄坏（代码块的换行换成空格、删掉头部字段和抽取文件）造出来的。真实的 0.3 正文还经过当时的提取器和模型清洗，代码块坏的方式可能不一样（比如丢了整块、混进行号），那些会落到“要用 --mode full”，比例多大不知道。
+  - `--mode full` 用的是模型替身；真实模型下重新清洗的效果、花多少钱没有测。
+  - 0.3 时扩展送来的页面在原件里是什么样、现在的转换能不能认出其中的代码块，没有真实样本。
+  - 大库上跑一遍要多久没测（每篇要重新转换一次，图片还要下载）。
+
+### T6c 模型用量和每日上限（0.4.0）
+
+- 依赖：无（放在这里是为了让 T6b 的 `--mode full` 受上限约束）。规格：04 的 9.3。
+- 新增 `kb/usage.py`：`record(store, route, usage)`、`today(store)`、`days(store, n)`、`over_limit(cfg, store)`。
+- 改 `kb/llm.py`（`on_usage` 回调）、`kb/pipeline.py: pick_models`（接上回调；调用外部模型前查上限，超了记 `failed`，`error` 以 `quota: ` 开头）、`tools/enrich_md_for_rag.py`（报告里加 `llm`；同步模板，不提高 `SCRIPT_VERSION`）、`kb/__main__.py`（`cmd_sync` 记用量并在超限时说明；`kb status` 加一行）。
+- 改 `kb/server.py: _housekeeping`（日期变了把 `error` 以 `quota: ` 开头的条目重新排队）、`kb/webadmin.py: stats_view`（返回 `llm`）、`kb/web/app.js`（“查询统计”页加“模型调用”表）。
+- 改 `kb/config.py`、`kb.toml`（同步模板）：`[llm] daily_external_calls = 0`。
+- 测试 `tests/test_usage.py`：入库一篇后当天外部调用次数加了；上限设 1 时第二篇记 `failed`、`error` 以 `quota: ` 开头；日期变了自动重新排队；本地模型不受限；`--no-llm` 不受限；超过 90 天的记录被清掉；统计接口返回当天和历史。
+- 验收：`kb status` 能看到今天调用了几次；设了上限后超出的条目第二天自动处理。
+
+**状态：已完成（2026-12-07）。**
+
+- 新模块 `kb/usage.py`：`record`、`today`、`days`、`limit`、`remaining`、`over_limit`、`check`、`summary`、`status_line`、`QuotaExceeded`。
+- `kb/llm.py`：`LLM` 加了 `before_call`（每次请求前调用，抛异常就不发）和 `on_usage`（请求成功后调用）。`pick_models` 多一个 `store` 参数，把两者接上。
+- 入库到了上限：这一条 `failed`，`error` 以 `quota: ` 开头；已经入库的旧文档不动。`kb reprocess --mode full` 走同一条路，到了上限的列为“失败”。
+- 中心机空闲时（每小时一次的例行维护里）发现日期变了，把这些条目重新排队，一天一次。
+- `kb sync`：按当天剩余次数给流程卡工具传 `--max-calls`；工具在报告里写 `llm`，`kb sync` 读出来记到当天。
+- `kb status`（本机和客户端）多一行“今天调用模型：…”；`GET /v1/admin/stats` 和 `GET /v1/status` 返回 `llm`；后台“查询统计”页有“模型调用”表。
+- 配置 `[llm] daily_external_calls = 0`。
+- 测试：`tests/test_usage.py` 13 条；浏览器测试 `HomeE2E.test_llm_usage_table` 1 条。
+- 和规格不同的：
+  - 上限是**每次请求前**查，不只是每篇开头查一次：一篇文档要调用两次、只剩一次额度时，这一篇整篇记为失败，第二天重做（第一次调用的钱已经花了）。好处是不会超出上限。
+  - `kb sync` 不只是“开始前查一次”：把剩余次数交给流程卡工具，生成到一半用完就停，剩下的文档这次不生成（已有的旧流程卡照常可查），不算失败。
+  - 流程卡工具报告里的 `llm` 分成 `external` 和 `local` 两项（规格是一项，再由 `kb sync` 猜是哪边）：一次同步里公开文档走外部、私密文档走本地，两边都可能有。
+  - 只记**成功**的调用。超时、报错后重试的那几次没有记（接口没返回，也不知道 token 数）；如果服务商对失败的请求也收费，这里会偏少。
+  - `kb status` 没有 `--json` 参数（规格提到了，但这个命令本来就没有），没有加。`GET /v1/status` 多返回了 `llm`，客户端机器上的 `kb status` 靠它显示那一行。
+  - 自动重新排队挂在每小时一次的例行维护上，所以是“过了零点之后一小时内、且中心机空闲时”才排，不是零点整。
+- 没验证的：
+  - 用的都是模型替身。真实服务商返回的 `usage` 字段是否都叫 `prompt_tokens`/`completion_tokens`、Ollama 的两个字段在真实响应里是否如预期，没有实测。
+  - 识图（图片、扫描件）的调用走的是同一个模型对象，按理也会记、也受上限约束，但没有专门的测试。
+  - `kb serve` 和命令行同时在跑时，两个进程都往 `llm_usage` 里加数，可能互相覆盖、少记几次（没有跨进程的锁）；没有测。
+  - 第二天自动重试只测了“排进队列”，没有测排进去之后真的处理成功。
+  - 客户端机器上的 `kb status` 那一行只测了接口返回，没有真的起一台客户端跑。
+
+### T6d 备份后验证（0.4.0）
+
+- 依赖：无。规格：04 的 9.4。
+- 改 `kb/backup.py`：`verify(archive)`；`create` 写完后默认调用它，结果并进返回值和 `meta.last_backup`。
+- 改 `kb/__main__.py`：`kb backup [--no-verify]`、`kb backup --verify <文件>`；验证没过时非零退出。改 `kb/webadmin.py: overview`、`kb/web/app.js`：概览里备份那一行显示“已验证”或“验证没过”。
+- 测试（加在 `tests/test_manage.py` 的备份用例旁边）：正常的包验证通过；截掉尾部的包、删掉一篇文档的包、状态库被写坏的包、原件内容被换掉的包，各自报出对应的问题；`--no-verify` 不验证。
+- 验收：`kb backup` 的输出最后一行是“已验证：N 个文件，M 篇文档”。
+
+**状态：已完成（2026-12-07）。**
+
+- `kb/backup.py`：`verify(archive)`、`verify_message`；`create(..., check=True)` 写完后验证，结果并进返回值（`verified`、`check`）和 `meta.last_backup`（`verified`、`problems`）。
+- 验证只读这个包：成员边读边算哈希，只有状态库被复制到一个临时目录里只读打开，用完即删；别的文件不解出来。
+- `kb backup --no-verify`、`kb backup --verify <文件>`；验证没过时逐条列出问题、退出码 1、压缩包留着。
+- 自动备份和后台的“立即备份”也验证；后台任务验证没过时记为失败。概览和系统页的备份那一行显示“已验证”或“验证没过（N 个问题）”，后者还会出现在概览的“需要处理”里。
+- 测试：`tests/test_backup_verify.py` 10 条；浏览器测试 `HomeE2E.test_backup_verified_badge` 1 条。
+- 和规格不同的：
+  - 测试放在新文件 `tests/test_backup_verify.py`，没有加进 `tests/test_manage.py`（现有的备份用例其实在 `tests/test_tier2.py`）。
+  - **新备份验证没过时，这次不清理旧备份**（规格没写）。否则可能出现“坏的新包留着、好的旧包被按份数清掉”。
+  - 多查了一样：包里要有 `kb.toml`（`kb restore` 没有它会拒绝）。
+  - 文档不在包里的问题最多逐条列 20 条，其余合成一句“另外还有 N 篇”。
+  - `create` 的参数叫 `check`（不叫 `verify`，免得和函数同名）。
+- 没验证的：
+  - 验证的是“包是完整的、状态库和文档对得上”，**没有真的恢复一遍再跑 `kb doctor`**。能通过验证但恢复后仍有问题的情况（比如流程卡目录不全）查不出来。
+  - 大库上验证要多久没测：整个包要从头读一遍并算哈希，时间大致和备份本身相当。
+  - 原件抽查只看前 200 篇有原件的文档，不是随机抽。
+  - 界面只在 Chromium 桌面尺寸下看过。
+
+## WP4 标签治理
+
+### T7 `kb/tags.py`：索引、归一化、候选（0.5.0）
+
+- 依赖：无（可以和 WP1、WP2 交叉做，但先于 T8、T10）。规格：`docs/04-PIPELINE.md` 第 6 节。
+- 新增 `kb/tags.py`（函数签名以 04 的 6.2 为准）：`load_index(cfg, store=None)`（标签 → 次数、写法、所在文档；带缓存 `.kb/tags.json`；把别名表和“不是重复”的对子读进 `index.aliases`、`index.not_dup`）、`TagIndex.public()`（去掉私密文档后重新统计的副本，给没有私密权限的令牌用）、`norm_key(tag)`、`normalize(cfg, index, raw, from_model=…)`、`candidates(cfg, index, text, title, …, limit=40)`、`examples(cfg, index, …, limit=5)`、内置别名表。
+- 改 `kb/config.py`、`kb.toml`（同步模板）：`[tags] max_candidates = 40`、`stop = []` 和 `[tags.aliases]`；别名成环时 `Config` 初始化报 `KBError`。标签最长 40 个字符（模型给的超长的丢掉，用户输入的截断）；模型给 3 到 6 个，和用户给的、清单主题合并后上限 10 个。
+- 改 `kb/pipeline.py`：提示里加【已有标签】和【用户改过的例子】；模型返回的标签逐个 `normalize`，去重，截到上限；旧文档头部有 `tags_by: user` 时保留原标签；所有文档都写 `user_tags`。
+- 改 `kb/refresh.py`：重新抓取时不再把旧标签传回去（04 第 8 节第 6 条）。改 `kb/quick.py: save_memo`：备忘的标签也过 `normalize`。
+- 改 `kb/manage.py: edit_item`：改了标签就写 `tags_by: user` 和 `tags_at: <日期>`（合并标签不算手动改，不写）。
+- 改 `tests/support.py`：模型替身加 `TAGS=` 触发词，并能看到提示里的候选和例子。
+- 验收：测试——先入库一篇带 `Kubernetes` 的；再入库时模型返回 `k8s`、`kubernetes`、`K8S` 都归成 `Kubernetes`；候选里出现已有的相关标签；手动改过标签的文档 `--force` 重新处理后标签不变。
+
+**状态：已完成（2026-12-07）。**
+
+- 做了的：`kb/tags.py`（`norm_key`、`alias_key`、`load_index` 和 `.kb/tags.json` 缓存、`TagIndex.public()`、`normalize`、`combine`、`candidates`、`examples`、`prompt_sections`、`check_alias_config`、内置别名表 120 多条）；`[tags]`、`[tags.aliases]`；提示词第 4 条换成 3 到 6 个并带【已有标签】【标签示例】两节；所有文档写 `user_tags`；`edit_item` 改了标签写 `tags_by` / `tags_at`；重新处理时保留用户改过的标签；`refresh` 不再回传旧标签；备忘的标签也归一化；`tests/test_tags.py` 44 项。
+- 和规格不同的：
+  - 字符二元组重合度（`gram`）只给含非 ASCII 字符的标签算，纯英文标签只认整词命中（原因见 04 的 6.4 后“实现时定下来的细节”）。
+  - 多了“库里已有的写法优先于内置别名表”这一层；`[tags.aliases]` 里指向自己的条目表示取消内置的那条。
+  - 提示里第二节的名字用的是 04 的【标签示例】，不是本任务写的【用户改过的例子】。
+  - `load_index` 多了 `fresh` 参数；入库时每次重读。
+- 没验证的：
+  - 只用模型替身测过。真实模型看到【已有标签】后是否真的优先复用、3 到 6 个的粒度是否合适，没有测。
+  - 内置别名表是凭常识写的，没有拿真实的库对过；中文别名很少（只有大模型、机器学习等几条）。
+  - 上千个标签时 `candidates` 的耗时没有量过（每个标签对正文做一次正则查找）。
+  - 0.4.0 及更早入库的文档没有 `user_tags`：重新处理后当时用 `--tags` 给的标签会丢，只剩清单主题和模型新给的。没有写迁移。
+
+### T8 标签的命令、接口和合并（0.5.0）
+
+- 依赖：T7、T5（合并只改头部，靠流程卡缓存才不会重新调用模型）。规格：`docs/05-API.md` 5.1；`docs/04-PIPELINE.md` 6.5“合并”、6.7“体检”；返回的形状见 `docs/00-PLAN.md` 7.1。
+- 改 `kb/tags.py`：`check(cfg, index)`、`merge(cfg, store, sources, target, *, alias=True, dry_run=False)`（改写所有相关文档的头部，连私密文档一起；记别名到 `meta.tag_aliases`；排一次同步；写一条日志）、`alias(cfg, store, alias, target)`、`unalias(cfg, store, alias)`、`not_dup(cfg, store, a, b)`（记到 `meta.tags_not_dup`）。不加表。
+- 改 `kb/__main__.py`：`kb tags [list]`、`kb tags check`、`kb tags merge <旧>… --to <新> [--no-alias] [--dry-run]`、`kb tags alias <别名> <标签>`；`merge`、`alias` 拿写入锁（按子命令判断，`list`、`check` 不拿）。镜像客户端上 `kb tags list` 提示加 `--hub`。
+- 改 `kb/server.py`、`kb/webadmin.py`：`GET /v1/tags`、`GET /v1/admin/tags/check`、`POST /v1/admin/tags/merge`、`POST /v1/admin/tags/alias`、`DELETE /v1/admin/tags/alias`、`POST /v1/admin/tags/notdup`。没有私密权限的令牌，`/v1/tags` 和体检结果不计入私密文档。
+- 每月体检：`App._housekeeping` 里距上次满 30 天就跑一次 `check`，结果记 `meta.tags_checked_at`、`meta.tags_check`；`overview()` 加 `tags_check: {duplicates, singletons, at}`；`kb doctor`：`meta.tags_check.duplicates > 0` 时提示“有 N 组疑似重复”；上次体检超过 35 天（或从没跑过）时提示运行 `kb tags check`。
+- 改 `AGENTS.md`（同步模板）：禁止事项加 `kb tags merge`、`kb tags alias`。
+- 验收：造 `k8s`/`Kubernetes`、`postgres`/`PostgreSQL`、`Redis`/`redis ` 三组，`check` 全部列出并带规则编号和把握程度；`merge` 后文档里只剩目标标签，之后再入库的同名别名自动归并；`--dry-run` 什么都不改；标成“不是重复”的一对不再列出；合并期间有写锁；合并后 `kb sync` 不调用模型。
+
+**状态：已完成（2026-12-07）。**
+
+- 做了的：`tags.check`（R1–R6、同时出现降级、只用过一次的标签）、`merge`、`alias`、`unalias`、`not_dup`、`listing`、`monthly_check`；`kb tags [list] / check / merge / alias`（`merge`、`alias` 拿写入锁，在线客户端的 `list` 转发给中心机）；`GET /v1/tags`、`GET /v1/admin/tags/check`、`POST /v1/admin/tags/merge`、`POST` 和 `DELETE /v1/admin/tags/alias`、`POST /v1/admin/tags/notdup`；`App._housekeeping` 每 30 天体检一次，`overview` 的 `tags_check`，`kb doctor` 的两条提示；`AGENTS.md` 禁止 `kb tags merge`、`kb tags alias`；`tests/test_tags_manage.py` 50 项。
+- 和规格不同的：
+  - `cards_not_regenerated` 没有按 09 写成“需要 `qmd`”：测试里让同步跳过索引那一步，只看流程卡工具有没有再调用模型。这样没有 `qmd` 的机器上也跑，也不会碰本机的 `qmd` 索引。
+  - `takes_write_lock`：另一个进程拿着锁时，实际跑的是 `kb tags --json` 和 `kb tags check`（证明只读的不等锁）；`kb tags merge` 拿不到锁就报错这一条是把 `write_lock` 换成替身验证的，没有真的等 300 秒超时。
+  - `kb tags check` 会写状态库的 `tags_checked_at`、`tags_check` 两个键（规格说“不改任何东西”，指的是文档）。
+  - 合并方向和内置别名表相反时多记一条指向自己的别名；`kb.toml` 里的别名和合并方向相反时只提醒不报错。细节在 04 的 6.7 后面。
+  - `GET /v1/tags?category=` 接受分类表里的分类，也接受库里实际存在的目录名（如 `_memo`）。
+- 没验证的：
+  - 后台“标签”页还没有（T13），这些接口只用测试和 `curl` 式的调用验证过，没有在界面上点过。
+  - 体检规则的阈值只用人造的标签对测过，没有拿真实的库看误报有多少。300 篇、900 个标签时一次体检在 5 秒内（测试里量的）；上万个标签没有量过。
+  - 在线客户端上 `kb tags` 转发给中心机这条路径没有自动化测试（镜像客户端不带 `--hub` 时报错有测试）。
+  - 合并时如果另一个进程不经过写入锁直接改文档，会互相覆盖；这和其他改库命令的前提一样，没有另做防护。
+
+### T9 分类建议队列（0.5.0）
+
+- 依赖：T3（同一段提示词，T3 先改）、T7。规格：`docs/04-PIPELINE.md` 6.8；`docs/05-API.md` 5.1；值的形状见 `docs/03-DATA-MODEL.md` 7.1。
+- 改 `kb/pipeline.py`、`kb/tags.py: suggest_category`：`ANALYZE_SYSTEM` 加第 9 条和输出里的 `suggest_category`（04 的 5.2）。文档落进 `_unsorted` 进待确认、模型又给了 `suggest_category`（名字转小写后符合 `[a-z][a-z0-9_-]{1,30}`、不在分类表里）时，记到 `meta.category_suggestions`（名字、理由、次数、`ignored_count`、首次和最近时间、最多 5 个示例文档 ID、状态；最多 50 项）。不合规则的名字忽略。
+- 改 `kb/webadmin.py`：`GET /v1/admin/categories/suggestions`、`POST …/suggestions {name, action: "ignore" | "restore"}`。采纳 = 后台“分类”页点“采纳”，走现有的 `PUT /v1/admin/settings` 新增分类（说明不能为空）；`settings_put` 发现分类表里出现同名分类时把这条建议去掉，别的不做。把例子归过去是前端的事（T13）：对仍在待确认里的例子逐篇调 `approve`。
+- 改 `kb/webadmin.py: overview`：加 `category_suggestions`（未处理的条数）。
+- 改 `kb/__main__.py`：`kb status` 有未处理的建议时加一行“有 N 条分类建议”。改 `tests/support.py`：加 `SUGGEST-CAT=` 触发词。
+- 验收：同一个建议出现三次后次数为 3；忽略后不再显示，`count - ignored_count >= 5` 时重新出现；采纳后分类表里有它、队列里没有它；中文或带空格的名字不进队列。
+
+**状态：已完成（2026-12-07）。**
+
+- 做了的：提示词第 9 条 `suggest_category`（`code_ranges` 顺延为第 10 条）；`tags.category_suggestion`、`suggest_category`、`suggestions`、`suggestion_act`、`drop_adopted`、`open_suggestions`；`GET` 和 `POST /v1/admin/categories/suggestions`；`settings_put` 采纳后去掉同名建议；`overview` 的 `category_suggestions`；`kb status` 多一行；模型替身的 `SUGGEST-CAT=`（另加了 `MODEL-CAT=`）；`tests/test_tags_suggest.py` 17 项。
+- 和规格不同的：
+  - 同一篇文档重新处理不重复计数（规格没说）。
+  - 05 写说明是“最近一次的”，04 写“为空时补上”；按 04 做了，05 已改。
+  - 待确认的原因合成了一条，中间用分号隔开，不是另起一条。
+- 没验证的：
+  - 后台“分类”页上的采纳、忽略按钮还没有（T13），只测了接口。“把这几篇归到这个分类”是前端逐篇调 `approve`，测试里只手工调了一篇。
+  - 真实模型会不会按要求只在 `_unsorted` 时给建议、名字是否合规则，没有测；不合规则的名字会被直接忽略，用户看不到。
+  - 直接改 `kb.toml` 加分类后，队列里同名的旧建议不会自动消失（见 04 的 6.8）。
+
+## WP3 浏览器扩展
+
+### T10 四种动作（0.5.0）
+
+- 依赖：T4、T5、T7。规格：`docs/07-EXTENSION.md` 第 2、4 节；`docs/05-API.md` 5.2；`docs/04-PIPELINE.md` 第 7 节。
+- 改 `extension/popup.html`、`popup.js`、`background.js`、`lib.js`、`ui.css`、`options.html`、`options.js`、`vault.html`、`vaultpage.js`（弹窗里的“输入框”按钮和两个快捷键命令归 T11）。弹窗、角标和保险箱页的样子按 `design/README.md` 5.5 第 39–43、45 条。
+- 改 `kb/server.py: _base_options / add / _add_direct`、`kb/quick.py`：接受顶层的 `page: {description, excerpt, icon}`、`describe`、`origin_url`、`origin_title`（上传文件和 `{url: <图片地址>}` 两种形式都能带）。
+- 改 `kb/quick.py`：`save_links` 把链接当场存好并返回；`describe` 为真且有可用模型且不是私密时，排一个后台任务 `quick.enrich_link(cfg, store, opts)` 为新网址补写简介和标签（返回里带 `job`；任务结果的形状见 `docs/00-PLAN.md` 7.1）。简介写成该行的缩进续行，以“简介：”开头；第一次写进模型生成的简介时把这篇“网址”文档的 `trust` 改成 `external`。图标地址只记在行末的 HTML 注释里。标签过 `tags.normalize`。
+- 改 `kb/__main__.py`：`kb link --describe`（默认不生成；在线客户端转发时带上）。网页的 `/网址` 和书签导入不生成。
+- 改 `kb/pipeline.py`：`Options` 加 `origin_url`、`origin_title`，写进头部；图片文档的流程卡里显示来源页面（改 `tools/enrich_md_for_rag.py` 的透传字段，同步模板，不提高 `SCRIPT_VERSION`）。识图失败或被拦下、没有写出文档时，把来源页面记到 `meta.pending_origin`，重试时取回。
+- 改 `kb/search.py`、`kb/webadmin.py: item_detail`：查找结果透传 `origin_url`、`origin_title`（界面显示“来自 <标题>”），条目详情返回这两个字段。
+- 改 `tests/support.py`：模型替身先认“给网址写简介”，再认“入库编辑”。新增 `tests/e2e/extension.js`（`ExtensionE2E`）。T12 之前测试直接加载 `extension/` 目录。
+- 验收：`docs/07-EXTENSION.md` 第 7 节的 E2 到 E7、E9、E10；`tests/test_linkinfo.py`。工具栏按钮、右键菜单、权限弹窗在真实浏览器里的表现列进未实测清单。
+
+**状态：已完成（2026-12-07）。**
+
+- 做了的：
+  - 服务器：`/v1/add` 接受顶层的 `page: {description, excerpt, icon}`、`describe`、`origin_url`、`origin_title`；存为网址时链接当场存好，简介和标签由 `linkinfo` 后台任务（`quick.enrich_link`）补写成那一行的缩进续行，第一次写进简介时文档的 `trust` 改成 `external`；图标地址记在行末注释里。`kb link --describe`（本机当场生成，在线客户端转发）。
+  - 图片来源：`Options.origin_url / origin_title` 写进图片文档的头部和流程卡（“来源页面”一行），查找结果和条目详情透传；识图失败或被拦下时记在 `meta.pending_origin`，重试时取回，删除条目时清掉。
+  - 扩展：弹窗改成“文章 | 网址”两段切换（记住上次的选择）、选中内容的预览、“待看”、“让中心机抓取”收进“更多”、带图标和按钮的结果块、`Ctrl+Enter` 提交；六个右键菜单项和 `handleMenu`；角标四种状态和“刚才：……”；在页面里取图片、取不到退回让中心机抓；设置页的“生成简介和标签”开关；保险箱页的恢复码（四位一组、复制）和关不掉的公钥警告。
+  - 测试：`tests/test_linkinfo.py` 39 项；`tests/test_e2e.py` 的 `ExtensionE2E` 15 项（E2–E7、E9、E10、E12）；`tests/support.py` 的模型替身先认“给网址写简介”。
+- 和规格不同的：
+  - `quick.save_links` 的返回值多了内部用的 `new`；一次请求最多给 20 条新链接生成简介（`DESCRIBE_MAX`）。见 04 第 7 节末尾“实现时定下来的细节”。
+  - `KB.capture` 多返回一个 `selectionPreview`（弹窗的引用预览要用）。
+  - “网址”模式下只有主题和备注，没有标签输入框：`design/SPEC.md` 5.1 写了“主题 + 标签”，07 的 4.1 和接口都没有给网址带用户标签的字段，按 07 做。
+  - 只读令牌时表单照常显示、按钮禁用并给出说明（07 的 E10）；`design/SPEC.md` 写的是不显示表单。
+  - “在知识库里打开”打开的是中心机首页：网页没有“直接打开某一篇”的地址。
+  - 右键“只收藏此链接的网址”不带 `page`（那是当前页的信息，不是链接指向的页面的）。
+  - 右键保存会等后台任务的结果再定角标（规格只说“沿用角标”）；等不到（约 3 分钟）时按成功显示“已提交，中心机还在处理”。
+  - 公钥对不上的警告只在解锁期间显示；“怎么办”写的是从可信的备份恢复（换主密码不会改公钥）。
+  - 09 的 2.6 表里的用例名和做法有出入（几条合并、图片用例给了视觉模型替身、跨域用掐掉脚本请求来模拟），实际情况写在 09 的 2.6 里。
+  - 清单版本还是 0.2.1，到 T14 才改成 0.3.0。
+- 没验证的：
+  - 真实的工具栏按钮、右键菜单、快捷键和权限弹窗（自动化里直接调 `handleMenu`、清单副本里直接给了主机权限）。正式的扩展只有 `activeTab`：右键点图片时能不能在那个页面里注入取图脚本、带登录状态的图片能不能取到，没有在真实浏览器里点过。
+  - 真实模型写出的简介和标签的质量；真实视觉模型识图后来源页面那一行的效果。
+  - 图片超过上传上限时的“图片太大”、`data:` 地址的图片、内嵌框架里的图片：代码里有，没有测试。
+  - 弹窗里的网站图标要从对方网站加载，取不到时不显示；没有在各种网站上看过。
+  - 恢复码的“复制”按钮（无头浏览器里剪贴板不可用，只测了按钮存在）。
+  - Firefox（T12）。
+
+### T10a 界面打磨和改名（0.5.0，用户在 T10 之后加的）
+
+**状态：已完成（2026-12-07）。**
+
+- 做了的：
+  - 名字暂定 pkbs（域名暂定 pkbs.ai）：新的图形标和字标（`design/build/brand.mjs` 生成 `design/brand/`、`kb/web/favicon.svg` 和各尺寸图标、`extension/icons/`）；网页的标题、主页标志、后台侧栏、应用清单，扩展的名字和三个页面都换了。命令行仍叫 `kb`，配置仍是 `kb.toml`，Python 包名和仓库目录名没动。
+  - 规范：`design/SPEC.md` 加第 0 节“品牌”和 1.2 的“哪里用哪一级”字号表；`design/build/lint.mjs` 检查样式里写死的字号、字重、圆角、动效时长和 58 组对比度（改掉 51 处）。
+  - 扩展的样式和设计稿合成一份：`design/tokens.css`、`design/ext.css` 由 `scripts/sync_templates.py` 复制成 `extension/tokens.css`、`extension/ui.css`（`PackagingTest` 检查一致）；弹窗、设置页、保险箱页改用设计稿的组件和图标。
+  - 功能和界面对齐：“网址”去掉不起作用的“标签”输入框；复选框统一成“待看”在前、“私密”在后；恢复码的两个按钮换了位置。清单见 `design/README.md` 5.6。
+  - 截图脚本 `design/build/shots.mjs`、压缩脚本 `design/build/shrink.py`；`design/screenshots/` 全部重出。
+- 和规格不同的：
+  - 网页（主页和后台）只换了名字和标志，样式仍是 0.3 的 `kb/web/app.css`，没有换成 `design/tokens.css`：那是 T13 的工作。所以现在扩展和设计稿完全一致，网页和设计稿还有差距。
+  - 网页里“待看 / 私密”两个复选框的顺序还没改（T13）。
+- 没验证的：
+  - 标志在真实设备上的样子：手机主屏图标（安卓的各种遮罩形状、iOS）、浏览器标签页、扩展工具栏的 16 像素图标只在截图里看过。
+  - 设计稿只逐张看了主页空闲和添加、后台概览、扩展弹窗和保险箱页的亮色截图；其余分区和全部暗色截图重新生成了，没有逐张看。
+  - pkbs 这个名字和 pkbs.ai 域名有没有被别人注册或占用，没有查。
+
+### T11 调出输入框（0.5.0）
+
+- 依赖：T10。规格：`docs/07-EXTENSION.md` 4.4、4.5；`docs/06-FRONTEND.md` 8.2 的 M6。
+- 改 `extension/background.js`（`commands.onCommand`：`save-selection`、`open-input`）、`extension/manifest.json`（T12 才拆清单，这里直接改这一个文件）、弹窗里的“输入框”按钮。
+- 改 `kb/web/app.js`、`app.css`：地址 `<中心机>/?mini=1`，加载时读一次记到 `state.mini`；小窗口里只留输入框和结果；窗口得到焦点时全选输入框；Esc 关窗口。已经开着时扩展只把窗口调到前面。
+- 在 `tests/e2e/home.js` 里加 `mini_mode`。
+- 验收：E8。`window.close()` 在 Chromium 里被拒绝的话列进未实测清单，不为此加权限。
+
+**状态：已完成（2026-12-08）。**
+
+- 做了的：
+  - 扩展：清单加 `save-selection`（`Alt+Shift+S`）和 `open-input`（`Ctrl+Shift+9`，全局）两个命令；`background.js` 加 `openInput()`、`handleCommand(name, tab)`；窗口 id 记在 `chrome.storage.session`（后台脚本会被浏览器停掉，不能只放在变量里）；弹窗头部加“调出输入框”按钮（给后台发消息，走同一条路）；设置页加“快捷键”卡片，列的是浏览器里实际生效的键（`chrome.commands.getAll()`），带打开快捷键设置的入口。
+  - 网页：`state.mini`（页面加载时从查询串读一次）；`html.mini` 的样式在 `design/web.css`；不显示标志，输入框贴着顶栏并吸顶；快捷入口下面一行按键说明；窗口得到焦点时全选输入框；输入框空着、不在添加模式、没有结果时按 Esc 调 `window.close()`。
+  - 测试：`ExtensionE2E.test_open_input_window`（开窗、再按回到同一个、弹窗按钮、Esc 关窗、关掉后重开、`save-selection`、设置页的快捷键表）；`HomeFlowE2E.test_mini_mode_light/dark`（`tests/e2e/home.js` 的 `mini_mode`）。
+- 和规格不同的：
+  - 没有设置中心机地址时按快捷键是打开设置页（规格没写这种情况）。
+  - `save-selection` 走的是右键“保存选中的内容”那条路，所以结果同样显示在角标上。
+- 没验证的：
+  - 真实的快捷键没有按过（自动化里直接调 `handleCommand`）。`Ctrl+Shift+9` 被别的扩展占用时浏览器不会分配，设置页会显示“没有设置”。全局快捷键（浏览器不在前台时）没有试。
+  - `window.close()`：在测试用的 Chromium 里，扩展开的窗口按 Esc 能关掉；别的浏览器没试。
+  - 小窗口的大小是请求的 720×520；无头模式下实际拿到的是视口大小，真实桌面上的样子没有看过。
+
+### T12 Chromium 和 Firefox 两个包（0.5.0）
+
+- 依赖：T11。规格：`docs/07-EXTENSION.md` 第 5 节；打包口径见 `docs/00-PLAN.md` 7.1。
+- 新增 `extension/manifest.base.json`、`manifest.chromium.json`、`manifest.firefox.json`、`scripts/build_extension.py [--out 目录]`（默认 `dist/`；复制 `extension/` 里除 `manifest.*.json` 和 `README.md` 以外的全部文件；生成两个目录和两个压缩包 `kb-extension-<浏览器>-<清单版本>.zip`；顺手重写 `extension/manifest.json`）。`extension/manifest.json` 改为生成物。`scripts/build_release.py` 发现这个脚本后会自动调用它。
+- 新增 `tests/test_extension_build.py`（用例见 `docs/09-TESTING.md` 3.3）：检查 `extension/manifest.json` 等于基础清单与 Chromium 差异的合并结果、两个包的形状、清单版本号是 `0.3.0`（现在是 0.2.0）。
+- 改 `extension/README.md`：两个浏览器的安装步骤（Firefox 临时加载不需要签名和商店账号）。
+- 验收：E11、E12；`python3 scripts/build_extension.py` 生成两个目录和两个压缩包；`npx --no-install web-ext --version` 能跑时 `web-ext lint -s dist/kb-extension-firefox` 无错误，跑不了就跳过并在发版说明里写“web-ext lint 未运行”。
+- 说明：这个开发环境里没有 Firefox，也没有装 `web-ext`。真实 Firefox 上的手工验收要由人来做，发版说明里如实写“未在真实 Firefox 上验证”，除非确实验证过。
+
+**状态：已完成（2026-12-08）。Firefox 未实测，web-ext lint 未运行。**
+
+- 做了的：
+  - `extension/manifest.base.json`、`manifest.chromium.json`、`manifest.firefox.json`；`scripts/build_extension.py`（合并规则同 07 第 5 节；压缩包里的时间固定，同样的源码打出逐字节相同的包；顺手重写 `extension/manifest.json`）。清单版本 `0.3.0`。
+  - `background.js` 开头改成 `if (typeof importScripts === 'function') importScripts('lib.js');`；设置页判断 Firefox 用特性检测（`browser.runtime.getBrowserInfo`），代码里没有 `navigator.userAgent`。
+  - `tests/test_extension_build.py`（12 项，其中 `web_ext_lint` 在没有 `web-ext` 时跳过）。`extension/README.md` 写了两个浏览器的安装步骤。`scripts/build_release.py` 会自动调用打包脚本，发布包里带两个扩展压缩包。
+- 和规格不同的：没有。
+- 没验证的：
+  - **没有在真实的 Firefox 里装过**：E11 要求的 E1、E2、E4、E6、E8 和保险箱解锁都没有走。Firefox 里后台是事件页不是 service worker，`chrome.windows`、`chrome.storage.session`、`optional_host_permissions`、WebAssembly 的 CSP 都只按文档判断能用。
+  - **`web-ext lint` 未运行**（这个环境没有装，测试里这一项是跳过的，所以全量测试有 1 项跳过）。
+  - 浏览器测试加载的是 `extension/` 目录（等于 Chromium 包的内容），没有另外加载 `dist/kb-extension-chromium/`。
+
+## WP6 界面
+
+### T13 后台“标签”页和界面收口（0.5.0）
+
+- 依赖：T6、T8、T9、T10、T11。规格：`design/SPEC.md`、`design/admin.html`、`design/home.html`、`design/mobile.html`、`design/README.md` 第 5 节“相对 0.3.0 的改动”；`docs/06-FRONTEND.md` 第 8 节。设计稿里用到、而 `docs/` 没有定义数据来源的元素不显示（`docs/00-PLAN.md` 7.1）。
+- 分三次提交：
+  - **T13a 变量和基础组件**（改动清单第 1–7 条）：`kb/web/app.css` 按 `design/tokens.css`、`design/components.css` 对齐。
+  - **T13b 主页和手机**（第 8–30 条）：`GET /v1/me` 加 `counts: {items, later}`；搜索结果的“N 处未核实”用现有的 `unverified_count`；`search.find` 透传 `code_blocks`，结果显示“N 段代码”；快捷键 `Ctrl/⌘+K`、`?`；`/网址` 带上标签（前端的 F5）；改正文抽屉的“历史版本”改成第二个标签页，差别在浏览器里按行比。
+  - **T13c 后台**（第 31–38 条）：`TABS` 加 `tags`；新增 `Tags(page)`（标签列表可筛选、疑似重复分组按把握程度排、逐组合并就地确认（先 `dry_run` 取篇数，不弹对话框）、手动“并入…”对话框带“记进别名表”勾选项、“不是重复”、只用一次的列表带并入建议、别名表里合并记下的可以删、“看文档”跳到“全部内容”并填好筛选框）；`Categories` 里加建议队列（“采纳”走 `PUT /v1/admin/settings`，勾选项“把这 N 篇归到这个分类”逐篇调 `approve`，“忽略”走建议接口）；概览的“需要处理”用 `overview.tags_check` 和建议条数。
+  - 扩展的第 39–45 条已经在 T10、T11 里。
+- 新增 `tests/e2e/admin.js`；`tests/e2e/home.js` 补主页流程；新增 `tests/test_frontend_static.py`（09 的 3.6）。
+- 验收：改动清单逐条核对（做了的、按 7.1 不做的，各列出来）；主页流程（搜索、添加各类型、提醒、保险箱）和后台各页用 Playwright 走一遍无报错（`KB_E2E=1 python3 -m unittest tests.test_e2e`）；亮色暗色各截一张图放到 `tests/e2e/_out/`，没有人对着样稿比过就写“未经人工比对”；手机尺寸下没有横向滚动。对比度和真实手机上的触摸列进未实测清单。
+
+**状态：已完成（2026-12-08），T11 的小窗口（清单第 44 条、06 的 M6）除外。**
+
+做了的：
+
+- **网址的标签（用户提出，规格新增在 04 的 7.3）。** 存网址时可以自己给标签：`links[i].tags`、顶层 `tags`、`kb link --tags`、网页和扩展的“标签”框。`#词` 总是标签；网址前后的 1–5 个短词（没有句子标点、不含虚词）自动认成标签，写成一句话的留作备注。网页把认出来的预填在标签框里，可以改。用户的标签存的时候就写进“标签：”续行，模型的补在后面。`kb/quick.py`、`kb/server.py`、`kb/__main__.py`、`kb/web/app.js`、`extension/popup.*`、`extension/lib.js`。前端的 F5 就此修掉；`design/README.md` 第 50 条撤回（50a）。
+- **T13a。** `kb/web/app.css` 改成生成的：`design/tokens.css` + `design/components.css` + `design/web.css`，`scripts/sync_templates.py` 接起来，`PackagingTest` 比对，`design/build/lint.mjs` 连 `web.css` 一起查。
+- **T13b。** 主页和手机按清单第 8–30 条重写（`app.js` 的登录、头像菜单、快捷入口、空库引导、筛选行、命令菜单、设置面板、处理卡片、编辑抽屉、快捷键表）。后端三处：`GET /v1/me` 的 `counts`、`search.find` 透传 `code_blocks`、（下一条的）`q`。
+- **T13c。** 后台加“标签”页、分类建议队列、概览的“需要处理”、令牌只显示一次的对话框、三种边界页；导航带图标和数字。`GET /v1/admin/items` 的 `q` 现在也匹配整个标签名和分类名（“看文档”“N 篇”靠它；没有加接口）。
+- 测试：`tests/test_linktags.py`（网址标签，含接口和命令行）、`tests/test_t13_api.py`、`tests/test_frontend_static.py`、`tests/e2e/admin.js` + `AdminE2E`（6 条）、`tests/e2e/home.js` 的 `home_flow` / `empty_library` + `HomeFlowE2E`（电脑和手机 × 亮暗，5 条）、扩展 `save_as_link` 加标签。
+
+改动清单逐条（`design/README.md` 第 5 节）：
+
+| 条 | 结果 |
+|---|---|
+| 1–7 | 做了（样式直接用 `design/` 的三份） |
+| 8–25 | 做了。第 15 条的“N 处未核实”用 `unverified_count`；第 21 条的差别是前端按行比的 |
+| 26–30 | 做了（样式来自 `design/components.css` 的手机段）。“不小于 44×44”没有逐个量，只看了截图 |
+| 31 | 做了。“备份太久”按 14 天算 |
+| 32 | 做了：3:2、标题列占一半、类型并成标题前的小标记。**按类型排序随那一列一起去掉了**（类型筛选还在） |
+| 33–38 | 做了。第 36 条的别名表里，配置和内置的一百多条默认收起 |
+| 39–43、45 | 在 T10 里 |
+| 44 | **没做，归 T11** |
+| 46–49、51、52 | 在 T9a / T10 里 |
+| 50 | 撤回，见 50a |
+
+和规格不同的：
+
+- 设计稿 G2“只用一次”的多选批量操作没做，只有逐行的“并入建议的那个 / 并入… / 看文档”；G3 的“改名”没有单独的按钮（就是“并入…”填一个新名字）。
+- 网页用 `/网址` 存链接时不带 `describe`（05 的规定），所以网页上存的网址只有用户标签，没有模型的简介和标签；扩展和 `kb link --describe` 才有。
+- “旁边的字认成标签”只在客户端做（网页、`kb link "…"`），服务器不从 `note` 里猜；从文件和书签导入的清单不做。
+- 后台窗口宽度的监听加了 200 毫秒的停顿：全页截图时窗口会瞬间变一下，原来会把页面重画成加载中。
+
+没验证的：
+
+- 截图在 `tests/e2e/_out/`（主页、手机、后台各页，亮暗）。**未经人工比对**：只有我看过，没有人对着 `design/` 的样稿逐页比。
+- 认标签的规则只用我编的例子测过（`SplitTagsTest`），没有拿真实的使用习惯试；中文里两到六个字的短语误认成标签的情况一定会有，靠预填后可以改来兜底。
+- 真实手机上的触摸、软键盘顶起底部按钮、屏幕阅读器、对比度的肉眼观感都没试。
+- 浏览器测试里的搜索是假的 `qmd`（按字面找），没有碰真实索引；网址的标题没有去真实网站取。
+- 设计稿的截图（`design/screenshots/`）只重截了主页和扩展两页。
+
+## 收尾
+
+### T14 文档和发版（做两次：T6d 之后发 0.4.0，T13 之后发 0.5.0）
+
+- 依赖：全部。
+- 更新 `README.md`（加“## 0.4”一节当发版说明；命令表、扩展、标签、四层）、`docs/DEPLOY.md`（升级到 0.4 的对照表、扩展安装、第 10 节未实测清单）、`docs/05-API.md`（把“0.4 计划”一节并入正文）、`docs/03`、`docs/04`、`docs/07`（去掉“待实现”的标记，改成实际做法；与规格不一致的地方如实写）。
+- 版本号：第一次改为 `0.4.0`，扩展 `0.2.1`；发完后改成 `0.5.0.dev0` 再做 T7。第二次改为 `0.5.0`，扩展 `0.3.0`。两处（`pyproject.toml`、`kb/__init__.py`）一起改。
+- 第一次发版时，文档里属于 T7–T13 的“待实现”标记保留，并写明是 0.5.0 的内容。
+- 状态库：0.4 是第 6 版（T0 升的）。T2–T14 不改表（别名、分类建议等都在 `meta` 表的 JSON 键里）。从 0.3.0 升级会迁移一次并留下 `.kb/state.db.bak-v5`，升级测试按这个写。
+- 打包：`python3 scripts/build_release.py --smoke`（步骤见 `docs/11-AI-DEV-GUIDE.md` 第 7 节）。它会跑全部测试、打安装包和扩展包、生成 `dist/agent-kb-<版本>.zip`，再在全新的虚拟环境里装一遍并入库一篇。有 `qmd` 的机器上再手工执行一次 `kb sync`、`kb find`。
+- 发版说明写清三件事：做了什么；和规格不一致的地方；没有验证的部分。
+
+**状态：两次都已完成。第二次（0.5.0）：2026-12-08。** 下面先是第二次的，再是第一次的。
+
+第二次（0.5.0）：
+
+- 版本号：`pyproject.toml`、`kb/__init__.py` 改为 `0.5.0`；扩展清单 `0.3.0`（T12 里改的）。
+- `README.md`：加“0.5.0 发版说明”（做了什么 / 和规格不一致的地方 / 没有验证的部分）；0.4.0 说明里的“下一版”一段去掉；测试项数（539 项，其中浏览器测试 41 项）、浏览器扩展一节。
+- `docs/DEPLOY.md`：对应版本 0.5.0；7.4 加“从 0.4.0 升到 0.5.0”的对照表；5.3 的扩展安装（两个浏览器、新快捷键）；第 10 节加 0.5.0 的未实测清单。
+- `docs/01`–`09`：文首的状态说明改成“T7–T13 在 0.5.0 里实现”；06 里两处“尚未实现”去掉。
+- `docs/05-API.md`：接口总表重数，从 59 个改成 70 个（0.4.0 的 3 个、0.5.0 的 8 个列为第 60–70 号）；3.9 的命令表加 `tags`；第 5 章的标题和章首改成“都已实现”。
+- 和任务描述不同的：
+  - **第 5 章的正文仍然没有搬进第 2、3 章**，只并了总表。原因和第一次一样：别的文档和代码注释里有二十多处按“05 的 5.x”引用，搬动要逐处改号。
+  - 04、09 里小节标题上的“【0.4 待实现】”字样没有逐个删（几十处），只在文首写明它们都已实现、按任务号看状态块。
+- 没验证的：见 `README.md` 的 0.5.0 发版说明；另外
+  - 全量测试 539 项里有 1 项跳过（`web_ext_lint`，没有装 `web-ext`），不满足 09 的 4.7“跳过数为 0”。
+  - 这个环境没有 `qmd`，“有 `qmd` 的机器上再手工执行一次 `kb sync`、`kb find`”没有做。
+  - 冒烟测试只做到安装、初始化、入库一篇。
+
+第一次（0.4.0，2026-12-07）：
+
+- 版本号：`pyproject.toml`、`kb/__init__.py` 改为 `0.4.0`；扩展清单 `0.2.1`。开始做 T7 时改成 `0.5.0.dev0`。
+- `README.md`：原来的“0.4（开发中）”改写成“0.4.0 发版说明”，分三节：做了什么、和规格不一致的地方、没有验证的部分；测试一节的项数和浏览器测试的跑法更新了。
+- `docs/DEPLOY.md`：对应版本改为 0.4.0；7.4 的升级对照表补齐（代码块和 `lxml`、抽取层和 `versions/`、扩展 0.2.1、`AGENTS.md` 的变化）；第 8 节的测试项数；第 10 节加了 0.4.0 新增部分的未实测清单。
+- `docs/01`–`09`：版本号和“待实现”的标记按实际状态改了——T2–T6d 的标为已实现，T7–T13 的保留并写明属于 0.5.0。`extension/README.md` 加了 0.2.1 的说明。
+- 和任务描述不同的：
+  - **`docs/05-API.md` 的第 5 章没有并入正文。** 已实现的接口（5.3、5.5、`code_normalized`）仍然留在第 5 章，只在章首和各小节标了“已实现”。搬动要改几十处交叉引用，而 0.5.0 还要往这一章加东西，放到第二次发版时一起并。
+  - 第 2 章的接口总表（“共 59 个接口”）没有重数：0.4.0 实际多了 3 个（两个旧版接口、一个图片接口）。
+- 没验证的：
+  - 这个环境没有 `qmd`，任务里说的“有 `qmd` 的机器上再手工执行一次 `kb sync`、`kb find`”没有做。
+  - 从真实的 0.3.0 部署升级没有试过（状态库迁移是用测试里造的旧库验证的）。
+  - 扩展 0.2.1 只在测试用的 Chromium 里加载过，没有在日常用的 Chrome、Edge 里装过。
+
+---
+
+# 0.6 工作包（T15–T24）
+
+来源：`docs/00-PLAN.md` 第 8 节和 7.3。规则同本文开头：按编号顺序做，一个任务做完、测试全过，再做下一个，每个任务单独提交；任务里写“见某文档某节”的，那一节是规格的唯一来源。
+
+开工前读：`docs/11-AI-DEV-GUIDE.md`（第 9 节是 0.6 特有的注意事项）、`docs/00-PLAN.md` 7.3、`tests/vectors/README.md`。
+
+依赖关系：
+
+```
+T15 ─► T16                     规则用例 → 提醒
+T15 ─► T17                     规则用例 → 敏感规则和提示
+T15 ─► T18 ─► T19              规则用例（命令表）→ 头部索引、排行、网址 → 相关
+       T18 ─► T21              头部索引 → 回顾
+T20                            回收站（独立）
+T22、T23                       重复提交的键、备份验证（独立）
+T16–T23 ─► T24                 文档和发版 0.6.0
+```
+
+按编号顺序做就满足全部依赖。每个任务的工作量在半天到两天之间；T19、T20 最大。
+
+每个任务的状态块在完成时填写，格式和前面的任务一样：**状态：已完成（日期）。** 下面三段：做了的 / 和规格不同的 / 没验证的。
+
+---
+
+## WP8 规则有据可查
+
+### T15 规则的验收用例和运行器（0.6.0）
+
+- 依赖：无。规格：`docs/04-PIPELINE.md` 10.1；`docs/09-TESTING.md` 6.1；`tests/vectors/README.md`。
+- 用例文件已经在仓库里（`tests/vectors/*.json`，写规格时已对照 0.5.0 的实现核过：不带 `task` 的用例现在全部通过）。**不要改期望值来迁就实现。**
+- 新建 `tests/test_vectors.py`：六个测试类加 `PendingTableTest`，`PENDING = {"T16", "T17", "T18", "T21"}`。`in_past` 在实现还没有这个键时按假比较。
+- 新建 `kb/web/rules.js`：把 `app.js` 的 `CMDS` 挪过来（每行加第 7 项 `findOnly`，现在都是假）；`matchCommands(token, addMode)`；`secretHint` 先放一个返回 `null` 的空实现（T17 填）。`app.js` 改用它们。`kb/web/index.html` 加 `<script src>`（在 `app.js` 之前）；`kb/server.py` 的静态文件表加这个文件。
+- 新建 `tests/vectors_node.js`：读 JSON，`require` `kb/web/rules.js`，逐条比较，输出不一致的条目，退出码非零表示有不一致（预期失败的规则同 Python 那边：从环境变量 `KB_VECTORS_PENDING` 读任务表）。
+- 改 `kb/quick.py` 的 `_tag_word` 和网页的 `splitTags`（从 `app.js` 挪进 `rules.js`）：以 `#` 开头的词不算短词（`link_tags.json` 最后一条）。这条用例的 `task` 是 T15，所以 T15 做完时它必须通过。
+- `tests/test_frontend_static.py`：`rules.js` 里的命令表和 `commands.json` 的 `table`（去掉 `task` 还在 `PENDING` 里的行）逐项相同；`rules.js` 不含 `document`、`window.`、`fetch(`（保证是纯函数）。
+- 验收：`python3 -m unittest tests.test_vectors` 通过；把 `remind.parse` 里任意一条规则改坏，对应的用例失败；主页的命令菜单行为和改之前一样（现有的端到端流程 `slash_*` 不改就通过）。
+
+**状态：已完成（2026-12-08）。**
+
+- 做了的：
+  - `tests/test_vectors.py`：`RemindVectors`、`SensitiveScanVectors`、`SensitiveHintVectors`、`LinkTagVectors`、`CommandVectors`、`NodeVectorsTest`、`PendingTableTest`，`PENDING = {"T16", "T17", "T18", "T21"}`。
+  - `kb/web/rules.js`：`CMDS`（七项）、`matchCommands`、`commandBlocked`、`findCmd`、`splitTags`、`tagWord`、`secretHint`（空实现）。`app.js` 里对应的定义删掉，改用它们；`index.html` 先加载 `rules.js`；`kb/server.py` 的 `STATIC` 加 `/rules.js`。
+  - `tests/vectors_node.js`：命令表、命令匹配（查找、添加两种模式）、置灰原因、`findCmd`、分标签、保险箱提示，共 140 条比较。
+  - `kb/quick.py` 的 `_tag_word` 和 `rules.js` 的 `tagWord`：以 `#`、`＃` 开头的词不算短词。`link_tags.json` 最后一条在两边都通过。
+  - `tests/test_frontend_static.py`：`test_rules_file`（命令表和 `commands.json` 逐项相同；`rules.js` 不含 `document`、`window.`、`fetch(`、`localStorage`、`navigator`；加载顺序；`app.js` 里没有第二份）；内容安全策略那条检查也覆盖 `rules.js`。
+  - 验收里“把 `remind.parse` 的一条规则改坏，对应用例失败”试过一次：把“晚上”的默认钟点从 20 改成 21，“今晚 看论文”那条失败；改回后通过。
+- 和规格不同的：
+  - **`extension/lib.js` 没有改。** 规格写的是“`link_tags.json` 由 `kb.quick.split_tags` 和扩展 `lib.js` 的 `splitTags` 共用”，开工时核对发现写错了：`lib.js` 的 `splitTags` 只把用户填的标签栏按逗号拆开，不认句子，也没有 `#2026` 的问题；和 `split_tags` 成对的是 `app.js` 里的 `splitTags`。所以把 `app.js` 那份挪进 `rules.js`、在那里修、在 Node 里用这组用例测。04 的 10.1、07 第 9 节、09 的 6.1、`tests/vectors/README.md`、`link_tags.json` 的 `note` 已按实际情况改。
+  - **`kb/web/sw.js` 没有改。** 规格说给它的缓存清单加一项，但它不缓存任何文件（只接分享菜单的 POST）。06 的 10.1 已改。`pyproject.toml` 的包数据原本就是 `web/*`，也不用改。
+  - `rules.js` 比规格多导出 `commandBlocked`、`findCmd`、`splitTags`、`tagWord`：置灰的原因要和命令表放在一起才测得到；后两个见上一条。
+  - `commands.json` 的 `table` 里“排行”“回顾”两行各加了 `"task": "T18"` / `"T21"`（原来只有 `since`），运行器和静态检查据此决定现在该不该有这一行。T18、T21 把自己从 `PENDING` 去掉时，静态检查会要求 `rules.js` 里有这一行。期望值没有动。
+  - “意外通过”对反例不报：`sensitive.json` 里带 `T17` 的反例（期望不命中）和 `hint` 组里期望 `null` 的，在规则还没做时本来就通过。写进了 04 的 10.1 和用例目录的 README。
+- 没验证的：
+  - 没有在真实浏览器里手动点过命令菜单；依据是带浏览器的端到端流程（`KB_E2E=1`，其中 `slash_*` 没有改）全部通过。
+
+### T16 提醒：解析修正、已过的时间、推送重试（0.6.0）
+
+- 依赖：T15。规格：`docs/04-PIPELINE.md` 10.2；`docs/05-API.md` 7.7；界面 `docs/06-FRONTEND.md` 10.2 的 P10、样稿 I12。
+- 改 `kb/remind.py`：`parse` 的 P1–P7 和 `in_past`；`create` 对句子解析出的已过时间报错；`tick` 的重试表、成功才写 `notified_at`、迟到说明；`push` 不跟随重定向。
+- 改 `kb/server.py`：`/v1/reminders/parse` 返回 `in_past`。改 `kb/__main__.py`：`kb remind "<句子>"` 时间已过时打印那句话并以状态 1 退出。
+- 改 `kb/web/app.js`：P10（横幅、时间框标红、禁用“添加”、三个快捷按钮）。
+- 改 `docs/04-PIPELINE.md` 2.15：把 P1–P7 并进正文，删掉【现有问题 10】；8 节的问题清单里把第 10 条标为“T16 已修”。
+- 测试：`tests/test_vectors.py` 的 `PENDING` 去掉 `T16`；`tests/test_remind.py` 按 `docs/09-TESTING.md` 6.2；`tests/e2e/home.js` 的 `remind_past`。
+- 验收：`remind_parse.json` 全部通过；09 的 6.4 第 2 条。
+- 注意：现有测试里如果有依赖“3 点 = 凌晨 3 点”或“今天已过 9 点得到今天 9:00”的断言，按新规格改断言，并在状态块里列出改了哪几条。
+
+**状态：已完成（2026-12-08）。**
+
+- 做了的：
+  - `kb/remind.py` 的 `parse`：P1–P7 和 `in_past`。`remind_parse.json` 33 条全部通过，`tests/test_vectors.py` 的 `PENDING` 去掉了 `T16`。
+  - `create`：句子里认出的时间已过 → 400“这个时间已经过了（…）。改个时间再存”；显式传 `due` 的照存。
+  - `tick`：成功才写 `notified_at`；进程内的 `_retry` 表，1 分钟、5 分钟后各再试一次，第三次失败放弃；迟到 10 分钟以上加“（原定 …）”。`push` 不跟随跳转。
+  - `kb/server.py`：`/v1/reminders/parse` 返回 `in_past`。`kb/__main__.py` 没有改：`KBError` 本来就由 `main()` 打印并以 1 退出，加了一条测试确认。
+  - `kb/web/app.js` 的 P10：横幅、时间框标红、“添加”禁用、三个快捷按钮；手动把时间改到未来同样解除。
+  - 文档：04 的 2.15 并入 P1–P7、删掉【现有问题 10】、第 8 节第 10 条标为已修；05 的 2.8、命令行一节；03、08、DEPLOY 里关于推送的句子。
+  - 测试：`tests/test_remind.py` 新增 11 条（时区、下午推断、已过时间、创建、命令行退出码、推一次、重试后成功、三次放弃、重试表清理、迟到说明、302）；`tests/test_server.py` 的 `test_reminders` 补了 `in_past` 和 400；`tests/e2e/home.js` 的 `remind_past`（电脑、手机 × 亮、暗四种都走）。
+  - 现有断言没有一条需要改：原来的用例里没有依赖“3 点 = 凌晨 3 点”或“今天已过 9 点得到今天 9:00”的。
+- 和规格不同的：
+  - **`in_past` 的范围比 P4 宽。** P4 只列了四种“明说”的写法；实现是“不重复、时间已过、又没有规则能顺延的都算”。多出来的只有一类：不带年份的日期正好是今天而钟点已过（今天 6 号 10:30 写“6 号 9 点”“12-06 9 点”）。按 P4 的字面它会悄悄存成一条已过期的提醒，这正是 T16 要消灭的情况。用例文件里没有与此冲突的条目。
+  - **“本周 X / 这周 X”的含义改了。** 原实现把它当“下一个周 X”（周日写“这周三”得到下周三），P4 要它“过了就是过了”，所以改成这一周（周一到周日）的那一天。
+  - 多做了三个小处：时段词和钟点没挨着也认（“早上 开会 6 点”是 6:00，否则 P1 会把它变成 18:00）；“24 点”是第二天 0 点；“半周后”“半个月后”不再得到今天（84 小时、15 天）。
+  - 横幅里的时间写成“今天 00:00”，样稿是“今天 8:00”（不补零）。沿用了页面上现有的 `dueText` 格式。
+  - `tick` 的返回值现在是“推成功的条数”（原来失败不计数这点没变，只是文档写明了）。
+- 没验证的：
+  - 重试的 1 分钟、5 分钟间隔没有真的等过：测试里是把 `_retry` 的下次时间拨到过去再调 `tick`。
+  - 没有对真实的 Bark、ntfy、企业微信等推送服务试过；重试和不跟随跳转只对本机搭的接收端测过。
+  - 三个快捷按钮只在测试里点了“1 小时后”；另外两个只核对了文字。
+
+### T17 敏感规则补充和“放进保险箱”的提示（0.6.0）
+
+- 依赖：T15。规格：`docs/04-PIPELINE.md` 10.3；`docs/08-SECURITY.md` 12.3；界面 P9、Q3、Q4，样稿 I11。
+- 改 `kb/sensitive.py`：`conn_string`、`credential` 两条规则（判定、`LABELS`、`redact` 只换密码部分、重叠时的取舍）；`DEFAULT_RULES` 加上它们；新函数 `hint(text)`。
+- 改 `kb/web/rules.js`：`secretHint(text)`，规则和 `hint` 相同。只用正则和字符串操作，不引入库。
+- 改 `kb/server.py`：`_add_direct` 存备忘时用 `hint()`，返回 `hint`。改 `kb/doctor.py`：显式的 `scan_rules` 里缺新规则时提示一行。改 `kb/webadmin.py`：设置里规则的可选值。
+- 改 `kb/web/app.js`：P9 的横幅和“改为加密”；Q3 的确认文字；Q4 的两个选项。
+- 改 `kb/templates/kb.toml`：`scan_rules` 的注释里列出新规则名。运行 `python3 scripts/sync_templates.py`。
+- 改 `docs/04-PIPELINE.md` 2.4 和 `docs/08-SECURITY.md` 5.2：规则表加两行。
+- 测试：`PENDING` 去掉 `T17`；`tests/test_sensitive.py` 按 09 的 6.2；`tests/e2e/home.js` 的 `secret_hint`。
+- 验收：`sensitive.json` 的 `scan` 和 `hint` 两组在 Python 和 Node 两边都全部通过；09 的 6.4 第 3、4 条。
+- 注意：新规则默认开启后，现有测试样本里如果有被新规则命中的文档（例如示例里的 `mysql://root:123456@…`），先确认它该不该被拦：该拦就改测试的期望，不该拦就给用例文件补一条反例再调规则。两种情况都写进状态块。
+
+**状态：已完成（2026-12-08）。**
+
+- 做了的：
+  - `kb/sensitive.py`：`conn_string`、`credential` 两条规则，进了 `DEFAULT_RULES` 和 `LABELS`；`Finding.secret`（打码和星号只动密码那一段）；`hint(text)`。`sensitive.json` 的 `scan`、`hint` 两组在 Python 和 Node 两边全部通过，`PENDING` 去掉了 `T17`。
+  - `kb/web/rules.js`：`secretHint(text)`，不用“向后看”的正则。`tests/test_vectors.py` 加了一条两边对照（用例之外的 50 多个句子，两份实现逐条相同）。
+  - `kb/server.py`：备忘返回 `hint`，提醒的那句话只写类型。`kb/webadmin.py`：设置接口加只读的 `scan`。`kb/doctor.py`：显式的 `scan_rules` 里缺新规则时提示一行。
+  - `kb/web/app.js`：P9 的横幅和“改为加密”；Q3 的确认文字；Q4 的一行只读说明。
+  - `kb.toml` 模板的注释（已同步到 `kb/templates/`）；04 的 2.4、10.3，08 的 5.2，05、06 的对应处。
+  - 测试：`tests/test_sensitive.py` 新增 10 条（只换密码段、重叠只报一处、星号样子、旧清单不拦、`hint` 的长度界限、流水线拦下和打码、`doctor` 的提示）；`tests/test_server.py` 的 `test_memo_hint`；`tests/e2e/home.js` 的 `secret_hint`（四种配置都走）。
+  - 现有测试样本没有一篇被新规则命中，现有断言没有改。
+- 和规格不同的：
+  - **用例文件补了一条反例**（`scan` 和 `hint` 各一条）：`docker://nginx:1.25@sha256:…` 不是连接串。实现时发现规格里的判定会把它当成“用户 nginx、密码 1.25”。期望值没有改，只是加。
+  - **`credential` 比规格多三个限制**，都是为了不误伤普通句子：密码值里有汉字的不算；只隔空白时密码值要带数字或符号；英文关键词前后不能紧挨字母。写进了 04 的 10.3 末尾。
+  - **备忘的提醒不只看 `hint()`**：`hint()` 没结果但 `scan()` 有命中（长备忘、证件号、银行卡号）时仍然提醒，`hint` 字段是第一处的类型。原来这种情况就有提醒，规格的写法会把它丢掉。
+  - **后台没有做“规则多选”（Q4）**：现有后台里没有这个多选，规则清单属于隐私设置，08 规定只能在 `kb.toml` 里改。改成一行只读的说明，加上“显式清单里缺了哪条”。相应地 `PUT /v1/admin/settings` 没有新字段。
+  - **“怎么用保险箱”按钮没做**：现有界面里没有这样一份说明可以打开；提示阶段也不该为了知道保险箱状态去发请求。按钮始终是“改为加密”，点了之后加密面板里现有的说明行会写该去哪里建保险箱。
+  - “改为加密”只在输入多于一行、且第一行本身不像密码时才把第一行填进标签：标签是明文，只有一行时填进去等于把密码写进标签。
+  - Q3 的确认文字里没有“回收站和”：回收站是 T20 的。
+  - 两行的“阿里云测试机 … / root …”在现有识别规则下是“笔记”不是“备忘”（带换行的不算备忘），所以横幅是笔记的那句话；样稿 I11 画的是备忘。识别规则没动。
+- 没验证的：
+  - 新规则在真实资料上的误报率没有数据：只有用例文件和对照句子。从网页采集的技术文章里如果有示例连接串（`mysql://root:123456@localhost`），现在会被拦下等人处理——这是规格要的行为，但实际有多频繁要用过才知道。
+  - `secretHint` 只在 Chromium 和 Node 里跑过；没有在 Safari、Firefox 里试。
+  - `kb doctor` 的那行提示只测了 `check_library` 的输出，没有跑完整的 `kb doctor`。
+
+---
+
+## WP9 回来找你
+
+### T18 头部索引、`/排行`、`/网址` 逐条查找（0.6.0）
+
+- 依赖：T15（命令表在 `rules.js` 里）。规格：`docs/04-PIPELINE.md` 10.4、10.5；`docs/03-DATA-MODEL.md` 8.3；`docs/05-API.md` 7.1、7.2、7.8；界面 P1、P2、Q2，样稿 I5–I7。
+- 改 `kb/tags.py`：缓存升第 2 版；扫描范围扩大、`tagged` 标记、新增字段；标签统计只数 `tagged`；新函数 `head_index(cfg)`。**标签相关的现有测试一条都不许改期望**——它们是“统计范围没变”的证据。
+- 新建 `kb/browse.py`：`repos`、`links`。书签行的解析复用 `kb/quick.py` 里现有的正则和续行规则（必要时把它们从函数里提成模块级的小函数，不复制一份）。
+- 改 `kb/server.py`：`GET /v1/repos`、`GET /v1/links`（参数校验、私密权限）。改 `kb/__main__.py` 和 `kb/client.py`：`kb repos`、`kb links`，在线客户端转发，镜像客户端本地。
+- 改 `kb/web/rules.js`：命令表加“排行”（`findOnly`）。改 `kb/web/app.js`：`doRepos`、`doLinks`、`fmtStars`、`shortcutsHelp()` 多一行。
+- 改 `docs/05-API.md`：第 2 章总表加第 71、72 号；3.9 的命令总表加两行。改 `docs/02-ARCHITECTURE.md`：模块表加 `browse.py`、`rules.js`。
+- 测试：`PENDING` 去掉 `T18`（`commands.json` 里“排行”那几条）；新建 `tests/test_browse.py`；`tests/e2e/home.js` 的 `rank`、`links_flat`。
+- 验收：09 的 6.4 第 5 条；从 0.5.0 的库直接启动，第一次调用时缓存自动重建，标签页的数字和升级前一样。
+- **状态：已完成。**
+- 做了的：
+  - `kb/tags.py`：缓存扫描 `raw_mds/` 下全部文档，每项带 `tagged`（`_collections`、`_links` 为假）和头部字段（来源类型和网址、日期、可信度、仓库名、星标数、语言、最近提交、已归档、久未更新、刷新日期、备注、仓库简介、站点、作者）；标签统计只数 `tagged` 的；新函数 `head_index(cfg, store=None, fresh=False)`。标签的现有测试一条没改，全部通过。
+  - `kb/quick.py`：书签行的解析提成 `parse_rows(body)`。
+  - 新建 `kb/browse.py`：`repos`（多词“且”、分类、语言、三种排序、没有星标数的排最后）、`links`（书签行和已入库内容的来源网址合成一张表、同一网址只留一行并记 `also`、按网站筛、`domains` 是筛选前的计数、最多 8 个加“其他”）。私密的在计数之前就去掉。
+  - `kb/server.py`：`GET /v1/repos`、`GET /v1/links`（坏的 `sort`、不存在的分类、不是整数的 `n` → 400；没有私密权限带 `private=1` → 403）。
+  - `kb/__main__.py`：`kb repos`、`kb links`（`--json`、`--private`、`--hub`）；在线客户端转发，镜像客户端读本机副本。
+  - 网页：`rules.js` 命令表加“排行”（只能在查找时用）和 `fmtStars`；`app.js` 加 `doRepos`（序号、星标数、语言、最近提交、徽标、备注、排序下拉、“再显示 N 个”）和 `doLinks`（标题是真正的链接、命中的词加粗、网站小块、来自哪里、已入库、复制网址、空态里“在全部内容里找”）。
+  - 测试：`PENDING = {"T21"}`；新建 `tests/test_browse.py` 17 条；`tests/e2e/home.js` 加 `browse`，`tests/test_e2e.py` 加 `BrowseE2E` 两条（桌面亮色、手机暗色）。
+  - 文档：05（总表第 71、72 号、3.9 两行、7.1、7.2、7.8）、04 的 10.4 和 10.5、03 的 8.3、02 的模块表、06 的 P1、P2、Q2、09。
+- 和规格不同的：
+  - **缓存的版本号没有升**：规格写“升第 2 版”，但 0.5 的标签缓存已经是 2，而且现有测试断言它是 2（规格同时要求这些测试不许改）。改成按“文件项里有没有 `tagged`”判断旧缓存，旧的第一次用时全部重读，效果一样。
+  - `browse.repos` 也带 `store` 参数（规格只有 `links` 带）：两边都要查“状态是不是已入库”。镜像客户端没有状态库，传空，这时头部索引里有的都算。
+  - 头部索引多记了 `site`、`author`（T19 要用），以及 `note`、`repo_description`（排行的查找范围里有它们）。
+  - `kb/client.py` 没有改：现有的 `client.call` 够用。
+  - `shortcutsHelp()` 没有改（Q2）：它里面本来就没有命令表。
+  - 两个命令多了 `--private` 和 `--hub`，和 `kb find` 一致。
+  - 网页上选了 `/排行` 直接列出，不用再按回车；“来自哪里”“已入库”是就地换成那一篇并留一个“← 回到网址列表”，不是另开一层；网站小块只在命中多于一个网站或正在筛选时出现。
+  - 同一个网址在两个书签主题里都有时只留第一处（规格没说）。
+  - 浏览器用例 `rank` 和 `links_flat` 合成了一个 `browse`（截图仍分 `rank-*`、`links-*`、`links-domain-*`）。
+- 没验证的：
+  - 大库的速度：只在十来篇的临时库上跑过。几千篇时第一次重读头部要多久、`links` 每次重读全部书签文档要多久，没有量过。
+  - “从 0.5.0 的库直接启动”只用一份手写的旧格式缓存测过（没有 `tagged` 的项会被重读），没有拿真实的 0.5 库试。
+  - 在线客户端转发只测了“请求发到了 `/v1/repos`、参数对”，没有起两台机器。
+  - 界面只在 Chromium 里跑过（1280 宽亮色、390 宽暗色）。
+
+### T19 库里相关的（0.6.0）
+
+- 依赖：T18（头部索引）。规格：`docs/04-PIPELINE.md` 10.6；`docs/05-API.md` 7.3、7.8、7.9；`docs/08-SECURITY.md` 12.2；界面 P3、P4，样稿 I8、I9。
+- 新建 `kb/related.py`：`related(cfg, store, item_id, *, n=5, private=False)`。五种信号各写成一个小函数，返回 `(得分, 理由)`，主函数只做合并、门槛、排序——这样以后调分数只动一处。大站表、门槛、各信号的系数放在模块顶部的常量里。
+- 改 `kb/server.py`：`GET /v1/items/<id>/related`（read；私密和不存在的处理见 05）。注意这条路由要排在现有的 `/v1/items/<id>` 正则之前或单独匹配，和 `/versions` 一样。
+- 改 `kb/__main__.py`、`kb/client.py`：`kb related`。改 `kb/mcp.py`：工具 `kb_related`，开头说明里的“三个”改成“四个”。
+- 改 `kb/web/app.js`：`relatedBox(id)`；`taskRows()` 里已入库的行。
+- 改 `kb/templates/AGENTS.md`（如果里面列了 MCP 工具）：加 `kb_related` 一行，运行同步脚本。
+- 测试：新建 `tests/test_related.py`；`tests/e2e/home.js` 的 `related_reader`、`related_receipt`。
+- 验收：09 的 6.4 第 6 条；08 的 12.7 第 1 条里 `related` 的部分。
+- 不做：缓存、反方向的“它提到了这篇”、语义检索信号。
+- **状态：已完成。**
+- 做了的：
+  - 新建 `kb/related.py`：五种信号各一个函数（`same_page`、`mentions`、`similar_text`、`same_tags`、`same_site`），`related()` 只做合并、门槛、排序；分数、门槛、大站表都是模块顶部的常量。私密文档在算分和数标签篇数之前就去掉。
+  - `kb/server.py`：`GET /v1/items/<id>/related`（读权限；不存在或没入库 404；私密而没有权限 403；候选按令牌的私密权限过滤；不写查询日志）。
+  - `kb/__main__.py`：`kb related <id> [-n] [--json] [--private] [--hub]`，在线客户端转发，镜像客户端读本机副本。
+  - `kb/mcp.py`：第四个只读工具 `kb_related`（标准输入输出和 HTTP 两种接法都有），开头说明和使用规则各加一句。
+  - 网页：阅读区正文和底部按钮之间的“库里相关的”；提交之后每个已入库条目下面的“库里相关的 N 篇”（一批最多问 10 条，第一条默认展开，直存的不问）。没有相关的、请求失败都不显示任何东西。点一条就地打开那一篇。
+  - 测试：新建 `tests/test_related.py` 15 条；`tests/e2e/home.js` 加 `related`，`tests/test_e2e.py` 加 `RelatedE2E` 两条（桌面亮色、手机暗色）；`tests/test_tier3.py` 里“MCP 有三个工具”的断言改成四个。
+  - 文档：05（总表第 73 号、3.9、4.3、7.3、7.8、7.9）、04 的 10.6、02、06 的 P3 和 P4、08、09、01、README、DEPLOY 里“三个工具”的说法。
+- 和规格不同的：
+  - 返回的每条多一个 `private`：网页要靠它才能打开私密的那一篇。
+  - `kb/client.py` 没有改（现有的 `client.call` 够用）；`kb/templates/AGENTS.md` 没有改（里面没有列 MCP 工具）。
+  - `kb related` 的输出是每篇两行（和 MCP 的文本同一个函数），不是规格写的“每条一行”；多了 `--private`、`--hub`。
+  - `kb_related` 在有私密权限的入口上多一个 `private` 参数（和 `kb_find`、`kb_read` 一致）；HTTP 接口本身不带参数、直接按令牌权限。
+  - 阅读区里相关的和正文是同时去取的，不是“正文出来之后再请求”：正文读不出来（比如索引还没更新）时相关的照样有。
+  - T18 说头部索引多记 `site`、`author` 是给这里用的，实际没有用上：同站和同作者按规格只看来源网址。
+  - 浏览器用例 `related_reader` 和 `related_receipt` 合成了一个 `related`。
+- 没验证的：
+  - **分数在真实库里合不合适没有数据**。按规格的公式，只共有一个标签、而这个标签有 3 篇以上时不够门槛（0.26 < 0.3），必须再占一种别的信号。标签用得多的库里，“同标签”单独基本不会出现；要不要放宽（比如门槛降到 0.25，或系数从 0.6 调到 0.7）需要用过才知道，常量都在 `kb/related.py` 顶部。
+  - 大库的速度：每次调用都重新核对全部文档头部的修改时间、读一遍状态库；只在十来篇的临时库上跑过。
+  - “内容相近”只用两篇只差一句的长文测过；真实的转载、改写之间指纹差多少没有量。
+  - 在线客户端转发只验证了请求路径和参数；MCP 没有用真实的 Agent 接过。
+  - 界面只在 Chromium 里跑过。
+
+### T20 回收站（0.6.0）
+
+- 依赖：无。规格：`docs/04-PIPELINE.md` 10.7；`docs/03-DATA-MODEL.md` 8.1、8.2、8.5、8.6；`docs/05-API.md` 7.4、7.7、7.8；`docs/08-SECURITY.md` 12.1；界面 P7、P8、Q3、Q4，样稿 I10、K1–K4。
+- 新建 `kb/trash.py`：`put`、`restore`、`purge`、`expire`、`list`。路径检查按 08 的 12.1。
+- 改 `kb/manage.py`：`remove_item`（非 `purge`）、`approve_item(reject=True)`、`release_item(action="reject")` 在删文件前调 `trash.put`；原来“删文档时一并删旧版”的那段改成“旧版跟着进回收站”，`purge=True` 时仍然立刻删。`cleanup` 调 `trash.expire`。返回值加 `trashed`，`message` 按 05。
+- 改 `kb/config.py`、`kb/templates/kb.toml`：`[trash] keep_days`（默认 30，0–365）。运行同步脚本。
+- 改 `kb/server.py`、`kb/webadmin.py`：`POST /v1/items/<id>/restore`、`GET /v1/admin/trash`、`DELETE /v1/admin/trash/<id>`、`DELETE /v1/admin/trash`；`overview.trash`；设置的读写加 `trash.keep_days`；`_housekeeping` 调 `trash.expire`。
+- 改 `kb/backup.py`：清单的 `paths` 加 `trash`，打包和恢复都带上。改 `kb/doctor.py`：报回收站的篇数、占用、坏的 `info.json`。改 `kb/__main__.py`：`kb trash …`；`kb remove` 的输出；`kb status` 多一行。
+- 改 `kb/web/app.js`：后台 `Trash()` 页和侧栏角标；所有删除入口的“撤销”提示条（8 秒）；`toast` 现有的“带动作按钮”能力不够时扩一个参数，不另写组件。
+- 改 `docs/03-DATA-MODEL.md` 4.2 的流转图和表、`docs/00-PLAN.md` 第 7 节“删除条目时的正文旧版”那一行（指向 7.3）、`docs/DEPLOY.md` 第 7 节（日常维护）加“回收站”小节。
+- 测试：新建 `tests/test_trash.py`；`tests/e2e/home.js` 的 `delete_undo`；`tests/e2e/admin.js` 的 `trash`。现有测试里断言“删除后旧版本目录不存在”的，改成断言“在回收站里”，并保留一条 `purge=True` 时确实删掉的。
+- 验收：09 的 6.4 第 7 条；01 的 8.3 第 3 条（放回后文档文件的 sha256 和删除前相等）。
+- **状态：已完成。**
+- 做了的：
+  - 新建 `kb/trash.py`：`put`、`restore`、`purge`、`expire`、`entries`（规格里的 `list`）、`get`、`stats`、`broken`。`info.json` 的路径和 ID 检查按 08 的 12.1。
+  - `kb/manage.py`：`remove_item`（非 `purge`）、`approve_item(reject=True)`、`release_item("reject")` 删文件前先进回收站，旧版本跟着走；返回加 `trashed`、`title`，`message` 改成“已删除《标题》，30 天内可以在回收站找回”。`cleanup` 顺带清到期的。
+  - 配置：`[trash] keep_days`（默认 30），模板已同步；网页后台可以改（存在 `.kb/settings.json`）。
+  - 接口：`POST /v1/items/<id>/restore`、`GET /v1/admin/trash`、`DELETE /v1/admin/trash/<id>`、`DELETE /v1/admin/trash`；五个删除入口的返回带 `trashed`；`overview.trash`；设置读写 `trash.keep_days`；`/v1/me` 带 `trash_days`。
+  - 备份带上 `.kb/trash/`（清单 `paths.trash`）；`kb doctor` 报篇数、占用和读不了的目录；`kb status` 多一行；`kb trash list / restore / purge / empty`；`kb remove`、`kb approve --reject`、`kb release --reject` 的输出里有找回的命令。
+  - 网页：后台“回收站”页和侧栏角标；所有删除入口的“撤销”提示条（8 秒）；确认框的第二句按回收站开没开来写；“系统”页里的保留天数；被拦下条目“丢弃”的确认文字加上“回收站和”。
+  - 测试：新建 `tests/test_trash.py` 16 条；浏览器用例 `delete_undo`（主页）和 `trash`（后台），对应 `TrashE2E` 两条；`tests/test_versions.py` 里“删除后旧版本目录不存在”改成“在回收站里”，另加一条 `purge=True` 时确实删掉。`tests/test_frontend_static.py` 里核对后台页签清单的断言加上 `trash`。
+  - 文档：03 的 4.2 和 8.2、04 的 10.7、05（总表 74–77、2.1 的 `/v1/me`、3.9、7.4、7.8）、02、06 的 P7、P8、Q3、Q4、09、DEPLOY 的 7.1a。00-PLAN 第 7 节那一行在定方案时已经改好，这次没有再动。
+- 和规格不同的：
+  - `trash.list` 叫 `trash.entries`：`list` 会盖住模块里的内置函数。
+  - 写入锁由调用方拿，`trash.restore` 自己不拿（和 `manage` 里别的操作一致）。
+  - 批量删除的返回里 `trashed` 是 ID 数组，不是布尔值：界面的“撤销”要知道放回哪几条。
+  - `/v1/me` 多了 `trash_days`、回收站列表每条多了 `private`、`restore` 的返回多了 `title`——都是界面要用的。
+  - `restore` 接口只收完整的 10 位 ID（规格没说）。
+  - 状态是 `gone` 的条目（原链接失效但文档还在）删除时不进回收站，照旧直接删：规格的 `was` 只有三种。
+  - 主页删除后撤销：被删的那一行是先隐藏、撤销后原地显示，没有重新查一次（规格说“重新取一次列表即可”）。
+  - 保留天数在“系统”页里是单独一张卡片，不在“只能在配置文件里改的项目”那一栏里（它能在网页上改）。
+  - 上传的文件在回收站里显示的“来源”是服务器上留存的文件名（`a-2499b839.md`），不是上传时的原名：状态库里记的就是它。
+- 没验证的：
+  - 回收站很大时的表现：`entries` 每次都扫一遍目录、读每个 `info.json`，概览接口每次也调一次；只在几篇的临时库上跑过。
+  - 跨文件系统：文档目录和 `.kb/` 不在同一块盘时，“移动”会变成复制加删除，中途断电可能留下半个目录；没有模拟过。
+  - `kb trash empty` 不带 `--yes` 的询问只测了“不是终端时不删”，没有在真的终端里敲过 yes。
+  - 从 0.5 的备份恢复（清单里没有 `trash`）没有专门测，只是按代码看不受影响。
+  - 界面只在 Chromium 里跑过；手机宽度下“撤销”提示条没有单独截图。
+
+### T21 回顾（0.6.0）
+
+- 依赖：T18（头部索引）。规格：`docs/04-PIPELINE.md` 10.8；`docs/05-API.md` 7.5、7.8；界面 P5、P6、Q2，样稿 I1–I4。
+- 新建 `kb/review.py`：`review(cfg, store, *, days=7, seed="", private=False, pending=False, now=None)`（`now` 参数给测试用）。“旧收藏”的三步取法各写成小函数。
+- 改 `kb/server.py`：`GET /v1/review`；`/v1/me` 的 `counts.week_added`。改 `kb/__main__.py`、`kb/client.py`：`kb review`。
+- 改 `kb/web/rules.js`：命令表加“回顾”（`findOnly`）。改 `kb/web/app.js`：`doReview`、`.weekline`（条件和 `localStorage` 键见 P6）、`shortcutsHelp()`。
+- 测试：`PENDING` 去掉 `T21`（此时应为空）；新建 `tests/test_review.py`；`tests/e2e/home.js` 的 `review`、`weekline`。
+- 验收：09 的 6.4 第 8 条。
+- 不做：每周推送；用模型写小结；记录“看过哪些”。
+- **状态：已完成（2026-12-08）**
+- 做了的：
+  - 新建 `kb/review.py`（215 行）：`review()` 出全部数字；旧收藏的三步各一个函数（`by_shared_tags`、`by_anniversary`、`by_age`），`resurface()` 只管候选、排序和合并；`format_text()` 给命令行。
+  - `kb/server.py`：`App.review`、`GET /v1/review`（读权限；按令牌的私密权限过滤；`pending` 只给能提交的令牌；不写查询日志）；`/v1/me` 的 `counts.week_added`。
+  - `kb/__main__.py`：`kb review [--days N] [--json] [--private]`。中心机上本地算，在线客户端转发给中心机，只有镜像的客户端不能用。`kb/client.py` 没有改：现成的 `client.call` 够用。
+  - `kb/web/rules.js`：命令表加“回顾”。`kb/web/app.js`：`doReview`、`drawWeekline`（主页那一行）、结果行支持一行理由（`.why-here`）和自定的时间文字（“放了 19 天”“2026 年 5 月 14 日存入”）。
+  - 测试：`tests/test_review.py` 21 条；`tests/e2e/home.js` 加 `review`、`weekline`，`tests/test_e2e.py` 加 `ReviewE2E` 六条；`tests/test_vectors.py` 的 `PENDING` 清空，`tests/vectors/README.md` 跟着改。
+  - 文档：02 的模块表、04 的 10.8（实现细节）、05 的 7.5 和 7.8、06 的 P5、09。
+- 和规格不同的：
+  - 理由里的“这周”只在看 7 天时用；看 30 天时写“和这 30 天存的…”。规格里只有“这周”一种写法，但 30 天说“这周”是错的。卡片上的“这周看完 N 篇”同理。
+  - `later.oldest` 每条多一个 `status` 字段。能提交的令牌的待看里有还没入库的条目，界面要靠它决定标题能不能点开。
+  - `by_day` 把时间段开头那不满一天的部分并进第一个数（规格没说这部分怎么算），这样各天相加等于总数。
+  - 第三张卡片的小字多一种“N 拦下”（含敏感信息或私密而被拦下的）；规格的例子里只有“待确认”“失败”。
+  - 小柱只在 7 天以内画。规格写的是“30 天时不画”，接口在 31 天以内都给 `by_day`；14 天画 14 根放不下。
+  - 回顾页不显示筛选行；输入框占位文字换成“后面可以跟天数，例如 30”（样稿里有，P5 没写）。
+  - `kb review` 多了 `--private`（中心机本地用）。转发到中心机时看不看得到私密文档由令牌决定。
+  - Q2 说 `shortcutsHelp()` 的命令表加一行：现有的帮助里没有命令表（T18 时已核对），没有东西可改。
+  - 库里一篇都没有时主页显示的是空库引导，那一行回顾不出现（规格没说，两样叠在一起没有意义）。
+- 没验证的：
+  - **旧收藏挑得好不好没有真实数据**。测试只证明了规则（同一周同一批、换一批会换、同标签优先、理由的文字），没有在真的、标签杂乱的库上看过挑出来的三篇有没有用。
+  - 跨周、跨年：ISO 周的算法服务器（Python）和网页（JS）各写了一份，只在今天这一周（2026-W50）对过；年初年末那几天（一年的第 1 周、第 53 周）没有专门测。主页那一行按浏览器的时区算周，服务器按自己的时区，两边时区不同时周一凌晨可能差一天。
+  - 2 月 29 日存的文档在“往年的这一周”里的处理只按代码走了一遍，没有用例。
+  - 大库上的速度：每次回顾都把状态库全表读一遍、把文档目录的修改时间比对一遍；只在几十篇的临时库上跑过。
+  - 在线客户端的 `kb review` 转发只按代码看过（和 `kb recent` 同一条路），没有起两台机器实测。
+  - 界面只在 Chromium 里跑过。
+
+---
+
+## WP10 更稳
+
+### T22 重复提交的键（0.6.0）
+
+- 依赖：无。规格：`docs/04-PIPELINE.md` 10.9；`docs/05-API.md` 7.6；`docs/03-DATA-MODEL.md` 8.4；`docs/08-SECURITY.md` 12.4；界面 Q1；`docs/07-EXTENSION.md` 第 9 节。
+- 改 `kb/server.py`：在三个接口的入口处统一处理（一个小的包装函数：校验键 → 查 `meta.idem` → 命中就重放 → 否则执行并记下）；进程内按键加锁；写 `meta.idem` 在写入锁里。
+- 改 `kb/web/app.js`（`api()` 的 `idem` 参数、`doAdd()` 生成和沿用键）、`extension/lib.js`、`extension/background.js`（一次自动重试）、`kb/client.py`（转发时带键，超时重试一次）。
+- 扩展清单版本到 `0.3.1`（`extension/manifest.base.json`），运行 `python3 scripts/build_extension.py`。
+- 测试：新建 `tests/test_idem.py`；`tests/e2e/extension.js` 里现有的保存流程加一条断言“请求带了 `Idempotency-Key`”。
+- 验收：09 的 6.4 第 9 条。
+- **状态：已完成（2026-12-08）**
+- 做了的：
+  - `kb/server.py`：`App.idempotent()` 和三个接口入口处的统一处理（校验键 → 查 `meta.idem` → 命中就重放并加 `Idempotent-Replay: true` → 否则执行并记下）；按“令牌名:键”的进程内锁；写 `meta.idem` 在写入锁里；24 小时、200 项、8 KB 三个上限。
+  - `kb/web/app.js`：`api()` 的 `idem` 参数；`doAdd()` 点“添加”时生成键，没成功且内容没变时沿用。
+  - `extension/lib.js`（`KB.api` 的 `idem` 参数、`KB.newKey`）、`extension/popup.js`（一次“保存”一个键，失败重试沿用）、`extension/background.js`（`addOnce`：连不上时用同一个键再发一次）。清单版本 0.3.1，两个浏览器的包已重打。
+  - `kb/client.py`：转发这三个路径的 `POST` 时带键，连不上或超时重发一次。
+  - 测试：`tests/test_idem.py` 12 条；`tests/e2e/home.js` 加 `idem_retry`（响应丢了再点一次只有一条提醒）；扩展的右键菜单和弹窗两条用例加断言。
+  - 文档：04 的 10.9、05 的 7.6、06 的 Q1、07 第 9 节、09、README 里的扩展版本号。
+  - **顺手修了一个旧问题**：主页上存提醒、存保险箱成功后的那句“已设好提醒…”“已加密存入保险箱…”一直没显示出来，弹的是一条报错提示（代码里 `note` 这个名字在主页函数里被备注输入框占了）。东西其实存进去了，只是提示错了；提醒列表、保险箱列表读取失败时的报错也是同一个原因显示不出来。五处都改了。
+- 和规格不同的：
+  - 服务器只比键和路径，不比请求内容（规格没说）。所以网页一次提交里的几个请求用“键 + 后缀”，不是同一个键。
+  - 扩展的保险箱页面没有做“失败后再点沿用同一个键”：那里同一条的 ID 不变，重发本来就被 409 挡住。
+  - 任务说在 `tests/e2e/extension.js` 里断言“请求带了键”：改成在 Python 那边查服务器的 `meta.idem` 里记下了它，比在浏览器里看请求头更实在。
+  - `kb/client.py` 的重发不只在超时时，连不上（连接被拒、被重置）也重发一次。
+  - 坏格式的键只在这三个接口上报 400；别的接口整个忽略这个头。
+- 没验证的：
+  - **多进程**：进程内的锁只管同一个 `kb serve`。两个进程同时用同一个键（比如命令行和服务同时）没有防，也没有测；正常部署只有一个服务进程。
+  - 扩展后台脚本的自动重试（`addOnce` 的第二次发送）没有用例：测试里中心机一直连得上，只按代码看过。Firefox 的包只打了、没有在 Firefox 里跑。
+  - 弹窗“失败后点重试沿用同一个键”没有用例，只测了正常保存带键。
+  - 响应超过 8 KB 的真实情况（一次提交很多链接的 `/v1/add`）只用调小上限的办法测过。
+  - 服务重启后重放：记录在状态库里，按理重启后仍然有效，没有专门测。
+  - 网页的用例只在 Chromium 里跑过；`crypto.randomUUID` 不可用时的后备写法（非 HTTPS 的老浏览器）没有跑到。
+
+### T23 备份验证加强（0.6.0）
+
+- 依赖：无（T20 之后做，这样回收站已经在包里）。规格：`docs/04-PIPELINE.md` 10.10；`docs/08-SECURITY.md` 12.6。
+- 改 `kb/backup.py`：`verify` 的第 6、7 项和返回里的 `checked`；`verify_vault(archive, password)`（只在命令行路径上调用）。保险箱的解密复用 `kb/vault.py` 里命令行已有的函数，不重写。
+- 改 `kb/__main__.py`：`kb backup --verify <文件> --vault`，用 `getpass` 读主密码；没装 `pynacl` 时提示安装 `.[vault]`。
+- 改 `docs/DEPLOY.md` 第 7 节：恢复演练的清单（04 的 10.10 末尾）。
+- 测试：`tests/test_backup_verify.py` 按 09 的 6.2。
+- 验收：09 的 6.4 第 10 条。
+- **状态：已完成（2026-12-08）**
+- 做了的：
+  - `kb/backup.py`：`verify` 加第 6 项（抽查 20 篇文档：头部、代码块指纹、本地图片）和第 7 项（保险箱的结构，不解密）；返回里加 `checked`；新函数 `sample_docs`、`verify_vault`。
+  - `kb/vault.py`：`check_stored_record`、`check_stored_item`（只看形状）。解密用的是原有的 `unlock`、`decrypt`，没有重写。
+  - `kb/__main__.py`：`kb backup --verify <文件> --vault`，`getpass` 读主密码；没装 PyNaCl 时先提示怎么装，不先问密码。
+  - `docs/DEPLOY.md` 7.1：`--vault` 的说明和六步恢复演练清单。
+  - 测试：`tests/test_backup_verify.py` 新增 19 条（共 30 条）。
+  - 文档：04 的 10.10、05 的 7.8、09、DEPLOY。
+- 和规格不同的：
+  - 保险箱是空的时，`--vault` 不问主密码，只说“保险箱是空的”。
+  - 有形状问题的保险箱条目最多列 20 条，再多的合成一句（规格没说上限）。
+  - 第 6 项里“能解析出 frontmatter”按“头部读得出来、而且里面有 `id`”算；另外多报一种“不是 UTF-8 文本”。
+  - 图片对照表本身读不出来（不是合法 JSON）也算一个问题（规格只说了“列的每个文件都在包里”）。
+- 没验证的：
+  - **没有在真的终端里敲过主密码**：测试里 `getpass` 是替换掉的。“不回显”靠的是 `getpass` 本身。
+  - 大备份上的耗时：第 6 项要把压缩包再解一遍（只读抽中的文件，但 gzip 得从头解），几个 GB 的包会让验证时间接近翻倍；只在几篇文档的小包上跑过。
+  - 解锁那一步（从主密码算密钥）要 64 MB 内存，小内存机器上没试过；条目很多（上千条）时的耗时也没测。
+  - 恢复演练清单里的六步是按命令的现有行为写的，没有从头到尾真的照着做一遍（第 4 步临时起服务看图片那一句尤其没试）。
+  - 用恢复码（而不是主密码）验证：没有做，规格也没要求。
+  - 从 0.5 之前的备份（状态库里没有保险箱表）验证：按代码会当成“保险箱 0 条”，没有专门的用例。
+
+---
+
+## 收尾
+
+### T24 文档和发版 0.6.0
+
+- 依赖：T15–T23 全部完成。步骤同 T14（`docs/11-AI-DEV-GUIDE.md` 第 7 节）。
+- `tests/test_vectors.py` 的 `PENDING` 是空的；`tests/vectors/` 里所有用例的 `task` 字段可以保留（它记录了这条规则是哪个任务加的）。
+- 文档收口：
+  - `docs/04-PIPELINE.md` 第 10 节标题的“待实现”改“已实现”，并把已并进前面章节的内容（2.4、2.15）核对一遍；
+  - `docs/05-API.md` 第 7 章标题同样改，第 2 章总表补到第 78 号并改掉开头的接口总数，3.9 的命令总表补齐；
+  - `docs/06-FRONTEND.md` 第 2 节的逐函数说明补上新函数，第 10 节标“已实现”；
+  - `docs/09-TESTING.md` 6.5 并入 `docs/DEPLOY.md` 第 10 节；1.4 的用例覆盖表补新测试文件；
+  - `docs/01-PRD.md` 版本表里 0.6.0 去掉“计划中”；
+  - `README.md` 加“## 0.6”一节：新功能、升级注意（删除现在进回收站；显式写了 `scan_rules` 的配置要手动加两条新规则；`.kb/tags.json` 第一次启动时重建）。
+- `design/`：对照实现逐屏看一遍 I 区和 K 区，样子不一致的二选一——改实现，或者改样稿并在 `design/README.md` 第 6 节记一笔。
+- 版本号：`pyproject.toml`、`kb/__init__.py` → `0.6.0`；扩展 `0.3.1`。
+- `python3 scripts/sync_templates.py`；`KB_E2E=1 python3 -m unittest discover -s tests`；`python3 scripts/build_release.py --smoke`；`python3 scripts/build_extension.py`。
+- 发版说明里如实列出“没验证的”（至少包括 09 的 6.5 那五项）。
+
+**T24 状态：已完成（2026-12-08，0.6.0 发版）**
+
+做了的：
+
+- 文档收口：04 第 10 节和 10.1–10.3、10.8–10.10 的标题标“已实现”，2.4、2.15 核对过（两条新规则和 `in_past` 都已在正文里，没有要改的）；05 的接口总数改成 78、总表补第 78 号、第 7 章标题和 7.5、7.6 标“已实现”、3.9 的命令总表补 `review` 并在 `remove`、`backup` 两行写上 0.6 的变化；06 加 2.10“0.6.0 加的函数”；09 的 1.4 加 0.6 的测试文件表，6.5 并入 DEPLOY 第 10 节；01 的版本表去掉“计划中”；00 第 8 节开头、02 的标记约定、03 第 8 节标题同步。
+- `README.md`：加“0.6.0 发版说明”（做了什么 / 升级注意 / 和规格不一致的地方 / 没有验证的部分）；测试项数。`docs/DEPLOY.md`：版本号、扩展包名、7.4 加“从 0.5.0 升到 0.6.0 会变的地方”、第 8 节的测试项数、第 10 节加“0.6.0 新增的部分”九项。
+- 设计核对：把 `home.html` 的 I 区、`admin.html` 的 K 区渲染出来和 `tests/e2e/_out/` 的截图逐屏对过。改了实现的：`cnDate()` 统一日期写法；排行、回顾、加密、提醒和 `/网址` 列表不显示筛选行；回收站的时间和删除人并成一行、表格底部说明靠右；回顾的旧收藏带来源网站、星标数、信任标记（`kb/review.py` 的条目多了 `trust`、`stars`）。没改的四处记在 `design/README.md` 8.1。
+- `AGENTS.md`：禁止事项加 `kb trash restore`、`kb trash purge`、`kb trash empty`，查找的例子加 `kb repos`、`kb related`（模板已同步）。
+- 版本号：`pyproject.toml`、`kb/__init__.py` → `0.6.0`；扩展是 0.3.1（T22 时已改）。
+- 跑了 `scripts/sync_templates.py`、`KB_E2E=1 python3 -m unittest discover -s tests`（688 项全过，跳过 2 项：没装 web-ext 的 `web-ext lint`，和规则向量里 `PENDING` 为空时自动跳过的那一项）、`scripts/build_release.py --smoke`、`scripts/build_extension.py`。
+
+和规格不同的：
+
+- 设计差别记在 `design/README.md` 的 8.1，不是任务里写的第 6 节（第 6 节是变量表，只加了一句指过去的话）。
+- 09 的 6.5 没有删，留了一段说明它已并入 DEPLOY。
+- `AGENTS.md` 的改动和 `kb/review.py` 多出的两个字段不在任务清单里，是核对时顺手补的。
+- 05 第 7 章表里的第 79 行（请求头）保留，接口总数按 78 算。
+- 04、09 里 0.4 时期小节标题上的“【0.4 待实现】”仍然没有逐个删（同 T14 的处理）。
+
+没验证的：
+
+- 09 原 6.5 的五项（相关和旧收藏的质量、几千篇时的耗时、真实推送通道、新敏感规则的误报率、真实断网的重发），加上回收站连续运行、真实备份上的恢复演练、真实手机、真实 Firefox、从真实的 0.5.0 升级——都写进了 `README.md` 的发版说明和 DEPLOY 第 10 节。
+- 设计核对是开发者自己对着样稿看的，没有第二个人比对；只看了 I 区和 K 区，0.5 的画面没有重看。
+- 06 第 2 节各小节标题里的行号没有更新（只在开头注明是 0.3.0 时的）。
+
+---
+
+## 每个任务的完成定义
+
+1. 规格里的行为都实现了，或者明确写出了没实现的部分和原因。
+2. 有测试，且测试在改坏实现时会失败。
+3. `python3 -m unittest discover -s tests` 全过。
+4. 没有改动任务范围以外的行为；改了的话在提交说明里列出。
+5. 用户可见的文案是中文、短句、说清楚发生了什么和下一步做什么。

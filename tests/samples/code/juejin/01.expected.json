@@ -1,0 +1,10 @@
+[
+  {
+    "lang": "javascript",
+    "code": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n\nasync function main() {\n  const tpl = `共 ${items.length} 条`;\n  if (a < b && c > d) {\n    console.log(tpl);\n  }\n}"
+  },
+  {
+    "lang": "bash",
+    "code": "$ python3 -m venv .venv\n$ source .venv/bin/activate\n$ pip install -r requirements.txt --index-url https://pypi.org/simple"
+  }
+]

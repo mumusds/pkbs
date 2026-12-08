@@ -1,0 +1,10 @@
+[
+  {
+    "lang": "python",
+    "code": "import asyncio\n\nasync def fetch(url: str, retries: int = 3) -> bytes:\n    \"\"\"抓一个地址，失败了重试。\"\"\"\n    for i in range(retries):\n        try:\n            return await _get(url)\n        except TimeoutError:\n            await asyncio.sleep(2 ** i)   # 退避：1、2、4 秒\n\n    raise RuntimeError(f\"<{url}> 一直超时 && 放弃\")"
+  },
+  {
+    "lang": "bash",
+    "code": "$ python3 -m venv .venv\n$ source .venv/bin/activate\n$ pip install -r requirements.txt --index-url https://pypi.org/simple"
+  }
+]

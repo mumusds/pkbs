@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><title>pkbs 收藏 · 设置</title></head>
+<body class="ext"><main class="options">
+  <h1><i data-mark></i>pkbs 收藏 · 设置</h1>
+  <p>填写你自己的中心机地址和这台设备的令牌。令牌只保存在这个浏览器里，只会发给下面这个地址。</p>
+  <form id="form" class="card">
+    <label class="field"><span>中心机地址</span><input id="url" class="input lg" type="url" required placeholder="http://hub:8765 或 https://kb.example.net"></label>
+    <label class="field"><span>访问令牌（需要 write 权限）</span><input id="token" class="input lg mono" type="password" required placeholder="kb_…" autocomplete="off"></label>
+    <div class="row"><button class="btn primary" type="submit">保存并测试</button><span id="state" class="help"></span></div>
+    <div id="msg" class="msg" hidden></div>
+  </form>
+  <div class="card"><b>存为网址</b>
+    <label class="check"><input type="checkbox" id="describe"><span>生成简介和标签<small>存为网址时带上页面的标题、描述和开头 1500 字，让模型写一句简介、打 3 到 6 个标签。关掉后只存标题和链接。</small></span></label></div>
+  <div class="card" id="keys"><b>快捷键</b>
+    <table class="keys"><tbody id="keyRows"></tbody></table>
+    <p class="help">快捷键在浏览器的扩展快捷键设置里改。<button type="button" class="linkbtn" id="keysOpen">打开快捷键设置</button><span id="keysHow" hidden>　Firefox：附加组件 → 齿轮 → 管理扩展快捷键。</span></p></div>
+  <div class="card"><b>怎么得到令牌</b>
+    <ol><li>在中心机上运行 <code>kb token add browser --scope write</code>，或在网页后台的“访问令牌”里生成。</li>
+        <li>把输出的令牌粘贴到上面。保存时浏览器会询问是否允许访问这个地址，选择允许。</li></ol></div>
+  <div class="card"><b>怎么用</b>
+    <p>点工具栏上的图标（或按 <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>K</kbd>）保存当前页面，弹窗顶部可以切到“网址”只收藏链接。</p>
+    <p>在页面、选中的文字、链接或图片上点右键也可以保存，结果显示在工具栏图标的角标上。</p></div>
+</main><script src="lib.js"></script><script src="options.js"></script></body></html>

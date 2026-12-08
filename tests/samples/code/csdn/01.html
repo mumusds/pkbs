@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>csdn 样本 01（按结构手写）</title><link rel="canonical" href="https://blog.csdn.net/handwritten/article/details/100000001"></head>
+<body>
+<div id="content_views" class="markdown_views prism-atom-one-light"><h1>样本页</h1>
+<p>（第 1 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<p>（第 2 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<pre data-index="0" class="prettyprint set-code-show"><code class="prism language-python has-numbering" onclick="mdcp.copyCode(event)" style="position: unset;">import asyncio
+
+async def fetch(url: str, retries: int = 3) -&gt; bytes:
+    """抓一个地址，失败了重试。"""
+    for i in range(retries):
+        try:
+            return await _get(url)
+        except TimeoutError:
+            await asyncio.sleep(2 ** i)   # 退避：1、2、4 秒
+
+    raise RuntimeError(f"&lt;{url}&gt; 一直超时 &amp;&amp; 放弃")
+<div class="hljs-button {2}" data-title="复制" data-report-click='{"spm":"1001.2101.3001.4334"}'></div></code><ul class="pre-numbering" style=""><li style="color: rgb(153, 153, 153);">1</li><li style="color: rgb(153, 153, 153);">2</li><li style="color: rgb(153, 153, 153);">3</li><li style="color: rgb(153, 153, 153);">4</li><li style="color: rgb(153, 153, 153);">5</li><li style="color: rgb(153, 153, 153);">6</li><li style="color: rgb(153, 153, 153);">7</li><li style="color: rgb(153, 153, 153);">8</li><li style="color: rgb(153, 153, 153);">9</li><li style="color: rgb(153, 153, 153);">10</li><li style="color: rgb(153, 153, 153);">11</li></ul></pre>
+<p>（第 3 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p>
+<pre data-index="0" class="prettyprint set-code-show"><code class="prism language-sql has-numbering" onclick="mdcp.copyCode(event)" style="position: unset;">SELECT u.id,
+       u.name,
+       COUNT(o.id) AS orders
+FROM users u
+LEFT JOIN orders o ON o.user_id = u.id
+WHERE u.created_at &gt;= '2026-01-01'
+GROUP BY u.id, u.name;
+<div class="hljs-button {2}" data-title="复制" data-report-click='{"spm":"1001.2101.3001.4334"}'></div></code><ul class="pre-numbering" style=""><li style="color: rgb(153, 153, 153);">1</li><li style="color: rgb(153, 153, 153);">2</li><li style="color: rgb(153, 153, 153);">3</li><li style="color: rgb(153, 153, 153);">4</li><li style="color: rgb(153, 153, 153);">5</li><li style="color: rgb(153, 153, 153);">6</li><li style="color: rgb(153, 153, 153);">7</li></ul></pre>
+<p>（第 4 段）这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。这一段是正文里的说明文字，写得足够长，正文提取器会把它当作正文留下来，而不是当成导航、广告或者页脚丢掉。</p></div><div class="comment-list"><div class="comment"><p>评论里的代码不属于正文：</p><pre>rm -rf /tmp/should-not-appear</pre></div></div><div class="tool-box"><div class="snippet"><pre>out_of_scope_should_not_appear()</pre></div></div>
+</body></html>

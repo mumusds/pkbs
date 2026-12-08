@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://zhuanlan.zhihu.com/p/100000001",
+    "kind": "raw",
+    "structure": "专栏文章：div.highlight > pre > code.language-xxx",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://www.zhihu.com/question/100000002/answer/200000002",
+    "kind": "raw",
+    "structure": "回答：language-text（没有声明语言），语言靠规则判断或留空",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

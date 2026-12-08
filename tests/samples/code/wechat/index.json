@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://mp.weixin.qq.com/s/handwritten-official",
+    "kind": "raw",
+    "structure": "公众号自带的代码编辑器：section.code-snippet__fix，一行一个 code，行号在 ul 里",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://mp.weixin.qq.com/s/handwritten-mdnice",
+    "kind": "raw",
+    "structure": "第三方排版工具（mdnice）：pre > code.hljs，<br> 换行、&nbsp; 缩进",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

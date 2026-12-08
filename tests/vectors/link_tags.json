@@ -1,0 +1,61 @@
+{
+ "note": "网址旁边的文字怎么分成标签和说明。两份实现共用：kb.quick.split_tags(text)（loose=True）和网页 kb/web/rules.js 的 splitTags(text)。（扩展 lib.js 里同名的函数只是把用户填的标签栏按逗号拆开，不认句子，不用这组用例。）规则见 docs/04-PIPELINE.md 7.3。",
+ "cases": [
+  {
+   "input": "RAG 评测",
+   "tags": [
+    "RAG",
+    "评测"
+   ],
+   "rest": ""
+  },
+  {
+   "input": "python, 包管理、工具",
+   "tags": [
+    "python",
+    "包管理",
+    "工具"
+   ],
+   "rest": ""
+  },
+  {
+   "input": "LangChain 替代 轻量",
+   "tags": [
+    "LangChain",
+    "替代",
+    "轻量"
+   ],
+   "rest": ""
+  },
+  {
+   "input": "#rag 讲得很清楚，周末看。",
+   "tags": [
+    "rag"
+   ],
+   "rest": "讲得很清楚，周末看。"
+  },
+  {
+   "input": "讲 RAG 评测的，周末看",
+   "tags": [],
+   "rest": "讲 RAG 评测的，周末看",
+   "why": "有句子标点，是一句话，留作说明"
+  },
+  {
+   "input": "这是一个很长的没有标点的句子但是词很多 a b c d e f g",
+   "tags": [],
+   "rest": "这是一个很长的没有标点的句子但是词很多 a b c d e f g"
+  },
+  {
+   "input": "",
+   "tags": [],
+   "rest": ""
+  },
+  {
+   "input": "#2026 年度总结",
+   "tags": [],
+   "rest": "#2026 年度总结",
+   "task": "T15",
+   "why": "纯数字的 #词 不是标签；带 # 的词也不能再被当成“几个短词”里的一个。0.5.0 会得到标签“#2026”，T15 顺带修"
+  }
+ ]
+}

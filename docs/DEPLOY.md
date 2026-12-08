@@ -1,0 +1,1083 @@
+# agent-kb 部署指南（从零开始）
+
+这份文档带你从一台空机器开始，部署出一套可以长期使用的个人知识库：
+一台中心机负责入库和检索，其他电脑、浏览器、手机和各种编程 Agent 都接到它上面。
+
+按顺序做第 1 到第 3 部分，就有了一套能用的单机知识库。第 4 部分以后按需要选做。
+
+文中没有在真实环境验证过的步骤都在最后一节列出，遇到出入以 `kb doctor` 的输出为准。
+
+本文对应 kb 0.6.0（`kb --version` 可以查看）。从旧版本升级的，直接看 7.4 节。
+
+---
+
+## 0. 先决定怎么部署
+
+### 各个部件
+
+| 部件 | 作用 | 装在哪里 |
+|---|---|---|
+| `kb` | 入库、检索、服务、网页，全部命令 | 每台机器 |
+| QMD | 建索引、查找 | 中心机；用 Git 镜像的机器也要装 |
+| 外部模型接口 | 清洗、分类、写流程卡 | 不用装，填地址和密钥 |
+| Ollama + 本地模型 | 只处理私密内容 | 中心机，或家里另一台自己的机器（可选） |
+| `kb serve` | 对外的唯一入口：接口、网页和 MCP | 中心机 |
+| 浏览器扩展 | 一键保存当前网页或选中的段落 | 浏览器（可选） |
+
+### 选一种部署形态
+
+| 你的情况 | 中心机放哪里 | 其他设备怎么连 | 看哪几节 |
+|---|---|---|---|
+| 只有一台电脑 | 就是这台电脑 | 不需要 | 1、2、3 |
+| 家里有一台常开的机器 | 家里那台 | Tailscale | 1–5，网络选 4.1 |
+| 用云服务器 | 云服务器 | 域名 + HTTPS，或 Tailscale | 1–5，网络选 4.2 或 4.1 |
+
+有私密内容（证件、合同、财务等）并且中心机在云服务器上时，本地模型建议装在家里的机器上，见 2.6。
+
+### 机器要求
+
+| 角色 | 最低要求 |
+|---|---|
+| 中心机（不跑本地模型） | 2 核、4 GB 内存、10 GB 磁盘。语义检索的向量模型约 640 MB，常驻时占几百 MB 内存 |
+| 备份 | 最好有另一块盘、网络盘或另一台机器放备份，见 7.1 |
+| 跑本地模型的机器 | `qwen3.5:9b` 需要 8 GB 以上显存，或 16 GB 以上内存的 Mac；更弱的机器用 `qwen3.5:4b` |
+| 其他电脑（在线查询） | 能运行 Python 3.11 即可 |
+| 其他电脑（Git 镜像） | 另需 Node 22、Git，生成向量时多占约 1 GB 磁盘 |
+
+系统：Linux 和 macOS。Windows 没有测试过，建议在 WSL 里部署。
+
+---
+
+## 1. 在中心机上安装
+
+### 1.1 基础软件
+
+需要 Python 3.11 以上、Node 22 以上、Git。
+
+```bash
+python3 --version      # 3.11 以上
+node --version         # v22 以上
+git --version
+```
+
+缺哪个装哪个。Ubuntu / Debian：
+
+```bash
+sudo apt update && sudo apt install -y python3 python3-venv python3-pip git curl
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs
+```
+
+macOS（已装 Homebrew）：
+
+```bash
+brew install python@3.12 node git
+```
+
+### 1.2 安装 QMD
+
+```bash
+npm install -g @tobilu/qmd
+qmd --version
+```
+
+### 1.3 安装 kb
+
+把发版包 `agent-kb-<版本>.zip`（`scripts/build_release.py` 生成在 `dist/` 下）解压到一个固定位置（下面用 `~/agent-kb`）。这是程序目录，之后升级就是替换它。
+知识库的数据放在另一个目录（下面用 `~/kb`），两者分开。
+
+```bash
+unzip agent-kb-*.zip -d ~ && cd ~/agent-kb
+python3 -m venv .venv && . .venv/bin/activate
+pip install ".[all]"               # [all] 带上网页、PDF、Word 的转换库
+kb --version
+```
+
+用了虚拟环境后，`kb` 命令在 `~/agent-kb/.venv/bin/kb`。为了在任何终端里都能直接用，建一个链接：
+
+```bash
+mkdir -p ~/.local/bin && ln -sf ~/agent-kb/.venv/bin/kb ~/.local/bin/kb
+```
+
+确认 `~/.local/bin` 在 `PATH` 里（`echo $PATH`）。
+
+**其他装法。** 安装之后 `kb` 不再读 `~/agent-kb` 里的源码（配置模板、Agent 规则、流程卡生成工具都在安装包里），所以还可以：
+
+```bash
+pipx install "./agent-kb[all]"                 # 让 pipx 管理虚拟环境，kb 直接进 PATH
+```
+
+```bash
+cd ~/agent-kb && pip wheel . -w dist --no-deps  # 打成一个安装包，拿到别的机器上 pip install "文件名[all]"
+```
+
+这样装的话，后文服务文件里的 `~/agent-kb/.venv/bin/kb` 要换成 `which kb` 查到的实际路径。
+源码目录仍然有两个用处：浏览器扩展从 `~/agent-kb/extension` 加载（5.3），以及运行自带的测试（第 8 节）。
+
+---
+
+## 2. 建立并配置知识库
+
+### 2.1 初始化
+
+```bash
+kb init ~/kb --admin-token web
+```
+
+它会建好目录、`kb.toml`、给 Agent 的规则文件（`AGENTS.md`、`CLAUDE.md`、`.claude/skills/`）、
+QMD 索引和两个集合（普通文档、私密文档），并打印一个管理令牌。
+**令牌只显示这一次**，先存进密码管理器，第 3.3 节登录网页要用。
+
+让 `kb` 在任何目录下都能找到这个知识库（写进 `~/.bashrc` 或 `~/.zshrc`）：
+
+```bash
+export KB_CONFIG=~/kb/kb.toml
+```
+
+### 2.2 外部模型接口
+
+编辑 `~/kb/kb.toml` 的 `[llm.external]`。任何 OpenAI 兼容的接口都可以：
+
+```toml
+[llm.external]
+base_url     = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key_env  = "OPENAI_API_KEY"      # 密钥所在的环境变量名，不是密钥本身
+model        = "qwen-plus"
+vision_model = "qwen-vl-plus"        # 识别图片和扫描件；留空则不支持这两类
+```
+
+### 2.3 密钥
+
+密钥只放在环境变量里，不写进 `kb.toml`。建一个只有自己能读的文件：
+
+```bash
+mkdir -p ~/.config/agent-kb && touch ~/.config/agent-kb/env && chmod 600 ~/.config/agent-kb/env
+```
+
+用编辑器打开 `~/.config/agent-kb/env`，写入（每行一个，等号两边不留空格，不加 `export`）：
+
+```
+OPENAI_API_KEY=你的密钥
+GITHUB_TOKEN=可选，只读令牌，用于收藏 GitHub 项目时不被限速
+```
+
+让终端也加载它（写进 `~/.bashrc` 或 `~/.zshrc`）：
+
+```bash
+set -a; . ~/.config/agent-kb/env; set +a
+```
+
+### 2.4 分类表
+
+`kb.toml` 末尾的 `[categories.*]` 是模型分类时唯一能选的范围。按自己的资料改：
+
+```toml
+[categories.deploy]
+description = "部署与运维：模型服务、容器、显卡、环境配置"
+
+[categories.personal]
+description = "个人事务：财务、证件、合同、健康等"
+local_only = true       # 这个分类只交给本地模型，不发往外部接口
+```
+
+- 说明会原样发给模型，写得越具体分类越准。
+- 分类名用英文小写，定下后不要改名（文档按分类名分目录存放）。
+- 以后也可以在网页后台的“设置”里增改分类。
+
+### 2.5 隐私规则（有私密内容时）
+
+三种方式都会让内容只交给本地模型，任选或并用：
+
+1. 分类带 `local_only = true`（上一节）。
+2. 入库时加 `--private`，或在网页、扩展里勾选“私密”。
+3. 按路径或域名自动判定：
+
+```toml
+[privacy]
+rules = [
+  { glob = "*/private/*" },                  # 路径里带 private 目录的文件
+  { domain = "intranet.example.com" },       # 这个站点的网页
+]
+```
+
+没有配置本地模型时，私密内容不会被处理，停在“私密未处理”，不会退而求其次发给外部接口。
+
+没指明分类、也没命中规则的内容会发给外部模型。发出之前 kb 会在本机检查一遍：发现身份证号、银行卡号、密钥或密码就拦下，
+不发给任何模型，等你选择“不外发”“打码后继续”“是误报”或“丢弃”（`kb release <id>`，或在网页上点按钮）。
+这道检查只认格式明确的内容，不能代替上面三种方式：真正敏感的资料仍请明确标为私密。
+
+### 2.6 本地模型（有私密内容时）
+
+在要跑模型的机器上安装 Ollama 并下载模型：
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh      # macOS、Windows 从 ollama.com 下载安装包
+ollama pull qwen3.5:9b
+```
+
+| 机器 | 模型 |
+|---|---|
+| 没有独立显卡，或显存、内存不足 8 GB | `qwen3.5:4b` |
+| 8 GB 以上显存，或 16 GB 以上内存的 Mac | `qwen3.5:9b`（推荐） |
+| 24 GB 显存，或 32 GB 以上内存的 Mac | `qwen3.5:27b` |
+
+**模型和中心机在同一台机器上：**
+
+```bash
+kb init ~/kb --local-model qwen3.5:9b
+```
+
+**模型在家里另一台机器上（中心机是云服务器时）：**
+
+1. 两台机器都装上 Tailscale（见 4.1），记下家里那台的 Tailscale 地址，例如 `100.64.0.7`。
+2. 让家里那台的 Ollama 监听这个地址。Linux 上：
+
+   ```bash
+   sudo systemctl edit ollama
+   ```
+
+   写入下面两行，保存后 `sudo systemctl restart ollama`：
+
+   ```
+   [Service]
+   Environment="OLLAMA_HOST=100.64.0.7:11434"
+   ```
+
+3. 在中心机上：
+
+   ```bash
+   kb init ~/kb --local-model qwen3.5:9b --local-url http://100.64.0.7:11434
+   ```
+
+家里那台没开机时，私密内容停在“私密未处理”；开机后在中心机上运行 `kb retry` 补做。
+
+本地模型的地址必须是本机、内网或 Tailscale 地址，否则 `kb` 拒绝使用——这是为了防止配置写错把私密内容发到公网。
+
+### 2.7 其余可以调的设置
+
+下面这些都有能直接用的默认值，第一次部署可以先不管。`kb.toml` 里每一项都带说明。
+
+| 小节 | 管什么 | 默认 | 详见 |
+|---|---|---|---|
+| `[pipeline] near_dup_distance` | 内容和已有文档几乎一样时进待确认 | `4`；`0` 关闭 | 3.1 |
+| `[tags]`、`[tags.aliases]`（0.5.0） | 交给模型参考的已有标签个数、追加的停用词、手工的别名表（`"别名" = "规范写法"`）。别名成环时启动报错 | `max_candidates = 40`，其余为空；常见英文缩写已内置 | `docs/04-PIPELINE.md` 6.4 |
+| `[qmd] rerank` | 语义检索后要不要用模型重排序 | `"auto"`：实测够快才用 | 3.3 |
+| `[search]` | 不调用模型的排序微调（自己写的靠前，废弃、失效的靠后） | 开启 | 3.3 |
+| `[refresh]` | 检查已入库网页是否更新：多久查一次、一次查多少 | 30 天、50 个 | 7.2 |
+| `[backup]` | 备份放哪里、留几份、要不要自动做 | 知识库目录下、7 份、不自动 | 7.1 |
+| `[fetch]` | 抓取间隔、代理、备用抓取接口 | 直连 | 第 9 节 |
+
+`[backup] dir` 建议现在就指到另一块盘，原因见 7.1。
+
+### 2.8 检查
+
+```bash
+cd ~/kb && kb doctor
+```
+
+它逐项检查：依赖是否装全、目录和索引、外部模型能否连上、本地模型的六项测试（地址、连通、真实分类、
+私密样例、长文档是否被截断、识图）。每一项失败都附带处理办法，全部通过再往下做。
+想对外部模型也做一次真实调用，加 `--external`（会产生很少的费用）。
+刚建好的库会有一条“还没有备份”的提醒，做完 7.1 节就没有了。
+
+---
+
+## 3. 第一次入库和查找
+
+### 3.1 入库
+
+```bash
+kb add https://docs.python.org/3/library/venv.html     # 网页
+kb add ~/notes/某篇笔记.md ~/Downloads/手册.pdf          # 文件
+kb add ~/notes                                          # 整个目录
+kb add ~/证件/合同.pdf --private                         # 私密
+kb status                                               # 看结果和待确认队列
+```
+
+质量评分低、分类把握不足、含可疑指令，或内容和库里已有的某篇几乎一样的文档会进“待确认”，不进索引：
+
+```bash
+kb approve <id>                    # 确认入库
+kb approve <id> --category dev     # 换个分类再入库
+kb approve <id> --reject           # 丢弃
+```
+
+待确认的多了，在网页后台的列表里勾选后可以一次确认、丢弃或换分类。
+
+几种会重复遇到的情况：
+
+- **同一个网址再存一次**：内容没变就跳过；变了就覆盖，文档头部记下最近 5 个旧版本的日期和原件文件名（原件都留在 `sources/` 里）。
+- **只存网页里选中的一段**（浏览器扩展）：单独成一篇，标题带“（节选）”，和整页那篇互不覆盖。
+- **内容高度相似**（同一篇文章的转载、换了网址的同一页）：进待确认，原因里写着和哪一篇相似，由你决定留哪个。
+  判定偏保守，只拦几乎一样的；不想要这道检查就把 `near_dup_distance` 设为 `0`。
+
+### 3.2 建索引并查找
+
+```bash
+kb sync                    # 生成流程卡，更新 QMD 索引和向量
+kb find "虚拟环境"
+kb read <结果里的引用>
+```
+
+第一次 `kb sync` 会下载向量模型（约 640 MB）。下载不动时换镜像源再试：
+
+```bash
+HF_ENDPOINT=https://hf-mirror.com kb sync
+```
+
+同步时间长（要调用模型写流程卡、生成向量）也不耽误别的：同步期间照样可以 `kb add`、查找和在网页上操作，
+新入库的文档由下一次同步带上。
+
+### 3.3 启动服务和网页
+
+```bash
+kb serve
+```
+
+浏览器打开 `http://127.0.0.1:8765`，用 2.1 节的管理令牌登录。首页一个输入框：默认是查找；
+点左边的加号（或 `Ctrl+I`）切到添加，粘贴链接、写笔记或拖入文件，在下方确认后点“添加”。输入 `/` 可以调出命令。通过 `kb serve` 提交的内容会在空闲 60 秒后自动 `kb sync`，不用手动。
+
+**语义检索和重排序。** `kb serve` 启动时会让 QMD 留在后台，语义检索（`kb find --deep`，或关键词没命中时自动改用）
+不用每次加载模型。常驻 QMD 第一次启动后会实测一次“重排序”要多久：不超过 2 秒就启用，否则关闭
+（没有显卡的机器上一次要十几秒，会被关掉）。结果记在 `.kb/rerank.json`，`kb doctor` 会显示当前用没用。
+想固定下来，把 `[qmd] rerank` 写成 `true` 或 `false`。
+
+除此之外，结果还会按文档自身的属性微调先后：自己写的和标题命中的靠前，标了废弃、项目已归档、
+原链接失效的靠后。系数在 `[search]` 里；`rescore = false` 可以整个关掉。
+
+**斜杠命令、提醒、保险箱（0.3 新增）。** 输入框里打 `/` 调出命令：`/开源` `/网页` `/网址` `/笔记` `/备忘` `/提醒` `/待看` `/加密` `/导入` `/最近`，
+点了加号是存，没点是搜；各命令的用法见 README“0.3：新主页和斜杠命令”。其中两项和部署有关：
+
+- **提醒的手机通知**：在 `kb.toml` 的 `[remind]` 里填一个推送地址（Bark、ntfy、企业微信机器人等），`kb serve` 到点请求它一次。
+  中心机要能访问这个地址。不填就只在网页主页上提示。推送失败会过 1 分钟、5 分钟各再试一次；地址要填最终的那个，跳转不会跟。推送经过第三方，不想让它看到内容时设 `content = "hint"`。
+- **保险箱**：端到端加密，中心机只存密文。网页要通过 HTTPS 或 localhost 打开才能用（见第 4 节）；
+  查看内容要在浏览器扩展（5.3 节）或命令行里，命令行需要 `pip install ".[vault]"`。
+  默认不允许在网页里输入主密码，原因和开关（`[vault] web_unlock`）见 README“保险箱”一节。
+
+到这里单机部署已经完成。只在这台电脑上用的话，跳到第 6 节接入 Agent；用上一阵之后记得做 7.1 的备份和 7.3 的评测集。
+
+### 3.4 让服务开机自启
+
+**Linux（systemd）。** 把下面内容存为 `/etc/systemd/system/kb.service`，
+其中 `你的用户名` 换成实际用户名，`PATH` 里要包含 `qmd` 所在的目录（`dirname $(which qmd)` 可以查到）：
+
+```ini
+[Unit]
+Description=kb serve
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=你的用户名
+WorkingDirectory=/home/你的用户名/kb
+EnvironmentFile=/home/你的用户名/.config/agent-kb/env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/你的用户名/agent-kb/.venv/bin/kb serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now kb
+systemctl status kb            # 看状态
+journalctl -u kb -f            # 看日志
+```
+
+**macOS。** 最省事的办法是在“登录项”里加一个脚本，或用 `tmux` 常开一个窗口运行 `kb serve`。
+要做成 launchd 服务，注意同样要把密钥和 `PATH` 写进服务的环境里。
+
+**监视文件夹（可选）。** 想把文件拖进某个文件夹就自动入库，再加一个同样写法的服务，把启动命令换成：
+
+```
+ExecStart=/home/你的用户名/agent-kb/.venv/bin/kb watch /home/你的用户名/kb/inbox --sync
+```
+
+文件夹里的子目录名就是分类（例如放进 `inbox/dev/` 的文件直接归到 `dev`）。
+监视进程和 `kb serve` 可以同时运行，写入时会自动排队。
+
+---
+
+## 4. 让其他设备能访问中心机
+
+原则：`kb serve` 默认只监听 `127.0.0.1`；QMD 和 Ollama 从不对外；
+对外只有 `kb serve` 一个入口，并且要么走私有网络，要么走 HTTPS。**不要把 8765 端口用明文 HTTP 暴露到公网。**
+
+### 4.1 Tailscale（家里的机器首选，云服务器也适用）
+
+Tailscale 把你自己的设备连成一个私有网络，不用开放任何公网端口。
+
+1. 中心机和每台要访问的设备都安装 Tailscale 并登录同一个账号（手机也有应用）：
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+2. 在中心机上让 Tailscale 提供 HTTPS，转发到本机的 kb：
+
+   ```bash
+   sudo tailscale serve --bg 8765
+   ```
+
+   它会给出一个 `https://<机器名>.<你的网络名>.ts.net` 的地址，只有你自己的设备能打开。
+   第一次使用会提示在 Tailscale 管理后台开启 HTTPS 证书，按提示点一下即可。
+
+3. 在 `kb.toml` 里告诉 kb 前面有代理，然后重启服务：
+
+   ```toml
+   [serve]
+   host = "127.0.0.1"
+   trust_proxy = true        # 登录限速按真实来源地址计算
+   ```
+
+之后所有设备都用那个 `https://…ts.net` 地址。手机的“安装到主屏幕”和分享菜单需要 HTTPS，这种方式正好满足。
+
+不想开 HTTPS、只让电脑上的命令行连接时，也可以把 `host` 改成中心机的 Tailscale 地址（`tailscale ip -4`），
+其他机器用 `http://100.x.x.x:8765`。
+
+### 4.2 云服务器 + 域名 + HTTPS
+
+需要一个解析到服务器的域名。用 Caddy 做反向代理，它会自动申请和续期证书。
+
+1. 安装 Caddy（见 caddyserver.com 的安装说明），把 `/etc/caddy/Caddyfile` 写成：
+
+   ```
+   kb.example.com {
+       reverse_proxy 127.0.0.1:8765
+   }
+   ```
+
+   ```bash
+   sudo systemctl reload caddy
+   ```
+
+2. `kb.toml`：
+
+   ```toml
+   [serve]
+   host = "127.0.0.1"        # 只让 Caddy 访问
+   trust_proxy = true
+   ```
+
+3. 防火墙只放行 80、443 和 SSH；8765、8182（常驻 QMD）、11434（Ollama）都不要放行。
+
+公网可达意味着任何人都能尝试登录。kb 的保护措施是：令牌是 43 位随机串、同一来源 5 分钟内最多失败 10 次、
+每个令牌每分钟限 240 次请求、可随时吊销。如果只有自己用，更稳妥的做法是云服务器也只走 Tailscale（4.1），不开公网入口。
+
+### 4.3 只在家里局域网用
+
+把 `host` 改成中心机的内网地址（如 `192.168.1.20`），其他设备用 `http://192.168.1.20:8765`。
+没有 HTTPS，所以手机不能安装到主屏幕、不能进分享菜单，但网页、书签、命令行和浏览器扩展都能用。
+
+---
+
+## 5. 接入其他设备
+
+每台设备用单独的令牌，丢了哪台就吊销哪个。在中心机上：
+
+```bash
+kb token add laptop --scope write                  # 能查、能提交
+kb token add phone --scope write
+kb token add reader                                # 默认只读
+kb token add laptop-private --scope write --allow-private    # 还能查私密文档
+kb token list
+kb token revoke phone
+```
+
+也可以在网页后台的“访问令牌”里生成和吊销。
+
+| 权限 | 能做什么 | 给谁 |
+|---|---|---|
+| read（默认） | 查找、阅读、列分类；经 MCP 接入 | Agent、只查不存的设备 |
+| write | 另外能提交内容 | 自己的电脑、手机、浏览器扩展 |
+| admin | 另外能进网页后台：确认、删改、备份、设置、令牌 | 只有自己登录网页用 |
+| 加 `--allow-private` | 另外能查到私密文档 | 只给自己信得过的设备 |
+
+### 5.1 另一台电脑：在线查询（默认方式）
+
+```bash
+# 先按 1.1 和 1.3 装好 Python 和 kb（不需要 QMD）
+kb init ~/kb --client https://<中心机地址>
+echo 'export KB_TOKEN=<这台设备的令牌>' >> ~/.bashrc
+echo 'export KB_CONFIG=~/kb/kb.toml' >> ~/.bashrc
+. ~/.bashrc && kb doctor
+```
+
+之后 `kb find`、`kb read`、`kb topics`、`kb tags`（只有列出）、`kb add`、`kb status` 用法和中心机上一样，实际由中心机执行。
+
+### 5.2 另一台电脑：Git 镜像（断网也要能查时）
+
+中心机把普通文档导出到一个 Git 仓库，这台电脑拉下来在本机建索引。私密文档不进镜像。
+
+**中心机上**，在 `kb.toml` 里加：
+
+```toml
+[git]
+remote = "~/kb-mirror.git"     # 放在中心机上，不经过任何第三方
+```
+
+```bash
+kb publish                     # 第一次手动发布；以后每次 kb sync 结束会自动发布
+```
+
+**这台电脑上**（需要 QMD、Git，并且能用 SSH 密钥免密码登录中心机）：
+
+```bash
+git ls-remote ssh://<用户名>@<中心机地址>/~/kb-mirror.git      # 先确认不用输密码就能访问
+kb init ~/kb --mirror ssh://<用户名>@<中心机地址>/~/kb-mirror.git --client https://<中心机地址>
+echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.toml' >> ~/.bashrc
+. ~/.bashrc && cd ~/kb && kb pull       # 生成向量；只用关键词查找的话加 --no-embed
+```
+
+- `kb find`、`kb read`、`kb topics` 查本机副本；超过 6 小时没更新会在查找时自动拉一次，断网时继续用现有副本。
+- `kb add`、`--private`、`--hub`（查刚入库还没拉取的内容）仍然经过中心机，所以同时带上了 `--client`。
+- 镜像有没有发布成功、上次是什么时候，在中心机网页后台的概览里能看到，那里也有“发布镜像”按钮。
+- 查询统计和检索评测（7.3）只在中心机上有：镜像机器上的查找不记进中心机的日志。
+- 经常用语义检索的话运行 `kb daemon start`，让 QMD 留在后台。
+- 想把仓库放在 GitHub 之类的平台上也可以，`remote` 填仓库地址即可，但必须是私有仓库——这等于把普通文档交给了那个平台。
+
+### 5.3 浏览器扩展（Chrome、Edge、Firefox）
+
+发布包里有 `kb-extension-chromium-0.3.1.zip` 和 `kb-extension-firefox-0.3.1.zip`；有源码的话 `~/agent-kb/extension` 目录本身就是 Chromium 版。
+
+1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/agent-kb/extension`）。
+   Firefox（128 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
+2. 在弹出的设置页里填中心机地址和一个 write 权限的令牌，点“保存并测试”，允许扩展访问该地址。
+3. 之后点工具栏图标或按 `Alt+Shift+K` 保存当前页面；先选中文字再点，只保存选中的部分。弹窗顶部切到“网址”只收藏链接。
+4. `Ctrl+Shift+9`（Firefox 是 `Alt+Shift+L`）调出一个输入框小窗口：里面是知识库的主页，用的是浏览器里网页的登录，第一次要在里面登录一次。`Alt+Shift+S` 不开弹窗直接保存选中的内容。
+
+扩展发送的是浏览器里已经渲染好的页面，所以需要登录才能看的页面也能存。
+
+弹窗右上角的“保险箱”打开保险箱页面：建立、解锁、查看、存入、换主密码都在这里做。
+保险箱的主密码只应该在这里和命令行里输入（网页默认不接受主密码）。升级 kb 后记得在 `chrome://extensions` 里刷新扩展。
+
+选中一段保存时，存下的是一篇独立的“节选”文档（标题带“（节选）”），不会覆盖同一网页的整页版本，
+两者可以并存。节选没有可以重新抓取的来源：处理失败后不能重试，回到页面重新选中再存一次。
+
+### 5.4 手机
+
+前提：中心机通过 HTTPS 访问（4.1 或 4.2）。
+
+- **安卓**：用 Chrome 打开中心机地址并登录，菜单里选“安装应用”。之后在任何应用里点“分享”→ kb，
+  链接、文字、图片、PDF 会带进来，补一句备注点“添加”。
+- **iPhone、iPad**：用 Safari 打开并登录，分享按钮里选“添加到主屏幕”。苹果不让网页应用进分享菜单，
+  要一步存链接，按网页右上角“手机使用”里的说明建一个快捷指令或书签。
+
+这些入口用的是浏览器里已有的登录，令牌不会写进书签或快捷指令。
+
+手机上可以用 `/加密` 往保险箱里存、按标签找，但看不了内容（手机上没有扩展）；要看请回到电脑，
+或者接受风险后打开 `[vault] web_unlock`。管理后台只做了电脑端，手机上打开会提示换电脑。
+
+---
+
+## 6. 接入编程 Agent
+
+Agent 靠两样东西使用知识库：能执行 `kb` 命令，以及读到一份使用规则。
+
+1. **命令**：在 Agent 运行的那台机器上，`kb` 在 `PATH` 里，并且设置了 `KB_CONFIG`（和客户端的 `KB_TOKEN`）。
+   在终端里 `cd /tmp && kb topics` 能列出分类，就说明没问题。
+2. **规则**：`~/kb/AGENTS.md` 就是规则全文（什么时候查库、怎么查、外部资料怎么对待、禁止做什么）。
+   把它的内容放进各个工具的全局说明文件，Agent 在任何项目里都会遵守：
+
+| 工具 | 全局说明文件 |
+|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Codex CLI | `~/.codex/AGENTS.md` |
+| 其他读 `AGENTS.md` 的工具（Pi Agent、DeepSeek Harness 等） | 该工具文档里指定的全局位置；或把 `AGENTS.md` 复制到具体项目的根目录 |
+
+```bash
+cat ~/kb/AGENTS.md >> ~/.claude/CLAUDE.md
+mkdir -p ~/.codex && cat ~/kb/AGENTS.md >> ~/.codex/AGENTS.md
+```
+
+验证：在任意项目里问 Agent 一个只有知识库里才有答案的问题（例如“我之前存的 Redis 持久化怎么配的”），
+看它是否先运行 `kb find`，并在回答里给出文档和行号。
+
+给 Agent 用的令牌建议只读、不带私密权限：Agent 读到的内容会发送给为它提供模型的服务商。
+
+上面是第一种接法（6.1：命令行 + 规则文件）。它适用于任何能执行 shell 的 Agent，也是功能最全的一种。
+
+### 6.2 另一种接法：MCP
+
+支持 MCP 的 Agent 可以把知识库直接当成工具，使用规则随连接发给它，不用再往全局说明文件里贴 `AGENTS.md`。
+提供四个工具，都是只读的：`kb_topics`（列分类）、`kb_find`（查找）、`kb_read`（读流程卡或原文片段）、`kb_related`（库里和这篇相关的，0.6 起）。
+入库和维护不经过 MCP。
+
+| | 本机命令方式 | 直连中心机方式 |
+|---|---|---|
+| Agent 所在的机器 | 装了 kb（中心机本机，或按第 5 节接好的客户端、镜像机器） | 什么都不用装 |
+| 怎么连 | Agent 启动 `kb mcp`，通过标准输入输出对话 | 访问 `https://<中心机地址>/mcp` |
+| 身份 | 这台机器上 kb 的配置（客户端用它的 `KB_TOKEN`） | 请求头里的令牌，read 权限就够 |
+| 私密文档 | 默认查不到；启动命令加 `--allow-private` 才行 | 默认查不到；令牌带私密权限才行 |
+
+以 Claude Code 为例：
+
+```bash
+claude mcp add kb -- kb --config ~/kb/kb.toml mcp
+```
+
+```bash
+claude mcp add --transport http kb https://<中心机地址>/mcp --header "Authorization: Bearer <只读令牌>"
+```
+
+Codex CLI 等其他工具在各自的 MCP 配置里填同样的启动命令（`kb --config ~/kb/kb.toml mcp`），或同样的地址和请求头。
+
+注意：
+
+- 本机命令方式下，Agent 启动的进程不一定带着你终端里的环境变量。所以命令里用 `--config` 写明配置文件；
+  客户端机器还要让它拿到 `KB_TOKEN`（在工具的 MCP 配置里给这个服务加环境变量）。
+- 直连方式必须走 HTTPS 或 Tailscale（第 4 节），令牌专门给 Agent 建一个：`kb token add agent`。
+- 不建议给 Agent 开私密权限，理由同上：它读到的内容会发给模型服务商。
+- 两种接法（6.1、6.2）可以同时存在，但同一个 Agent 用一种就够了，否则它会拿到两份重复的规则。
+
+验证：在 Agent 里查看 MCP 服务列表，`kb` 应显示已连接并列出四个工具；再问一个只有库里才有答案的问题。
+
+---
+
+## 7. 日常维护
+
+大部分维护动作在网页后台都有按钮（概览页：立即备份、检查网页更新、发布镜像、重启常驻 QMD），下面给出对应的命令。
+
+### 7.1 备份
+
+| 内容 | 位置 | 要不要备份 |
+|---|---|---|
+| 配置 | `kb.toml`、`.kb/settings.json` | 要 |
+| 入库的文档 | `raw_mds/`、`review/` | 要 |
+| 原件 | `sources/` | 要（重新处理时用） |
+| 状态库和令牌 | `.kb/state.db` | 要 |
+| 评测集 | `eval/queries.json` | 要 |
+| 密钥 | `~/.config/agent-kb/env` | **不在备份里**，单独妥善保存 |
+| 流程卡 | `rag_ready_mds/`、`rag_ready_private/` | 备份里带着，恢复后不用重新调用模型 |
+| 索引和向量 | `.qmd/` | 不用，恢复时重建 |
+
+```bash
+kb backup                          # 打包到 ~/kb/backups/，只留最近 7 份；服务运行中可以直接做
+```
+
+```bash
+kb backup --out /mnt/nas/kb        # 放到另一块盘（推荐）
+```
+
+`--no-sources` 不带原件（包小很多，但以后不能重新处理），`--keep N` 改保留份数。
+
+写完后会验证这个包能不能用来恢复（读得完、状态库完好、每篇文档和抽查的原件都在），最后一行是“已验证：N 个文件，M 篇文档”。
+有问题时逐条列出、以非零状态退出，压缩包留着不删，旧备份这次也不清理。验证一个已有的包：
+
+```bash
+kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz
+```
+
+验证还会抽查 20 篇文档（头部读得出来、代码块和入库时一样、存在本地的图片都在包里），并检查保险箱里每一条密文的形状是否完整——这一步不需要主密码，也不解密。
+
+想确认保险箱真的解得开，加 `--vault`：
+
+```bash
+kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz --vault
+```
+
+它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能解开”或哪一条解不开，不显示内容。需要先装 `pip install "agent-kb[vault]"`。
+
+`--no-verify` 跳过验证。验证不等于恢复演练：下面的“恢复”至少照做一次。
+
+让它自动做，在 `kb.toml` 里：
+
+```toml
+[backup]
+dir        = "/mnt/nas/kb"   # 另一块盘或挂载的网络盘；留空是 ~/kb/backups
+keep       = 7
+every_days = 7               # kb serve 每 7 天自动备份一次；0 不自动
+warn_days  = 30              # 超过这么久没备份，kb doctor 和网页概览会提醒
+```
+
+三点要知道：
+
+- 备份放在 `~/kb/backups` 时和原数据在同一块盘上，硬盘坏了会一起丢。至少定期把最新一份复制到别处。
+- 备份里有私密文档和令牌的哈希，存放位置的安全级别要和中心机一样。
+- Git 镜像不能当备份用：它不含私密文档和原件。
+
+**恢复演练。** 备份只有恢复过才算数。第一次做完备份后，找个空目录试一次：
+
+```bash
+kb restore ~/kb/backups/kb-backup-xxx.tar.gz /tmp/kb-restore-test --no-index
+```
+
+```bash
+kb --config /tmp/kb-restore-test/kb.toml status     # 篇数对得上
+```
+
+完整的演练清单（建议每次大版本升级前、或至少每半年做一次）：
+
+1. 在另一个目录恢复：上面的 `kb restore … /tmp/kb-restore-test`（要顺便验证能搜到，就去掉 `--no-index`，它会在那个目录里重建索引）。
+2. `kb --config /tmp/kb-restore-test/kb.toml doctor --layers`：原件、抽取、文档、检索版四层逐篇核对，没有红色的行。
+3. 搜一个你确定库里有的词：`kb --config /tmp/kb-restore-test/kb.toml find "<词>"`，能找到那篇。
+4. 打开一篇带图片和代码的文档：`kb --config /tmp/kb-restore-test/kb.toml read <ID>`，代码块完整；想看图片就在那个目录临时起一个 `kb serve --port 8799` 用浏览器看。
+5. 有保险箱的话：`kb backup --verify <备份包> --vault`，输入主密码，看到“N 条都能用这个主密码解开”。
+6. 删掉演练目录：`rm -rf /tmp/kb-restore-test`（里面有私密文档的明文，不要留着）。
+
+`--no-index` 跳过重建索引（演练时省几分钟）。目标目录里已经有知识库时 `kb restore` 会拒绝，除非加 `--force`。
+
+### 7.1a 回收站
+
+删除（`kb remove`、网页上的“删除”）和丢弃（待处理里的“丢弃”）不是立刻没了：文档和它的正文旧版先移到 `.kb/trash/<ID>/`，默认留 30 天，到期由 `kb serve` 每小时的例行清理或 `kb cleanup` 清掉。
+
+```bash
+kb trash                          # 列出回收站里的东西
+kb trash restore <ID>             # 放回去：回到原来的分类；原分类没了就进待处理
+kb trash purge <ID>               # 彻底删掉这一条
+kb trash empty --older-than 7     # 清掉删除超过 7 天的（会先列出来并询问；加 --yes 不问）
+```
+
+网页后台的“回收站”页做同样的事；删除后提示条上的“撤销”就是放回去。
+
+- 保留天数在 `kb.toml` 的 `[trash] keep_days`（也可以在后台“系统”页里改）；设成 0 就关掉回收站，删除直接删。
+- **回收站里是明文文档，而且会进备份。** 要立刻抹掉的内容（比如误存了密钥）用 `kb remove --purge <ID>`，或在回收站里“彻底删除”；真的密钥还要去换掉——之前做的备份里可能还有它。
+- 回收站不进 Git 镜像、不进检索索引，查找和阅读都看不到它。
+- 留存的原件（`sources/`）不随普通删除而删，放回去之后照常能重新处理；只有 `--purge` 会删原件。
+
+### 7.2 定期任务
+
+| 多久一次 | 命令 | 做什么 |
+|---|---|---|
+| 每周 | `kb refresh` | 更新收藏的 GitHub 项目的星标数、最近提交和归档状态 |
+| 每周或每月 | `kb refresh --type web` | 检查已入库的网页有没有更新、原链接是否失效 |
+| 每周 | `kb status` | 看有没有待确认、已拦下或失败的来源 |
+| 每月 | `kb stats` | 哪些词搜不到（该补内容）、哪些文档没人碰（该清理） |
+| 改配置、换模型、升级之后 | `kb eval`、`kb doctor` | 检索质量有没有变差；各项是否正常 |
+
+**网页更新检查**一次最多查 50 个最久没查过的网页（`[refresh]` 里可调），结果有五种：
+
+| 结果 | kb 做了什么 | 你要做什么 |
+|---|---|---|
+| 没有变化 | 记下检查日期 | 无 |
+| 有更新 | 重新处理并覆盖，旧版本记在文档头部 | 新版本质量不够时会进待确认 |
+| 链接失效 | 文档保留，标上“原链接已失效”，查找时略微靠后 | 库里这份已是唯一副本，无需处理 |
+| 疑似变成提示页 | 新抓到的正文不到原来一半，不覆盖 | 打开原链接看一眼 |
+| 没查成 | 网络或站点限制，下次再查 | 总是失败的站点见第 9 节 |
+
+只有数字不同（阅读数、日期）或相差不到 80 个字的不算更新。这项检查没有内置的定时，要自己安排。
+
+**用 cron 自动做**（`crontab -e`；路径换成自己的）：
+
+```
+KB_CONFIG=/home/你的用户名/kb/kb.toml
+PATH=/home/你的用户名/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+30 3 * * 1  . $HOME/.config/agent-kb/env; kb refresh              >> $HOME/kb/.kb/cron.log 2>&1
+40 3 1 * *  . $HOME/.config/agent-kb/env; kb refresh --type web   >> $HOME/kb/.kb/cron.log 2>&1
+50 3 * * 0  kb backup                                             >> $HOME/kb/.kb/cron.log 2>&1
+```
+
+`kb refresh` 要调用模型和 GitHub 接口，所以先加载密钥文件；密钥文件如果是按 2.3 节的格式写的（没有 `export`），
+把那一段换成 `set -a; . $HOME/.config/agent-kb/env; set +a;`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
+这些命令和 `kb serve` 同时运行没有问题，会自动排队。
+
+### 7.3 查询统计和检索评测
+
+**查询统计**（网页后台“查询统计”，或命令行）：
+
+```bash
+kb stats                # 最近 30 天
+```
+
+```bash
+kb stats --days 90 --top 20
+```
+
+它告诉你：查了多少次、多少次没有结果、多少次是靠语义检索兜底才找到的、平均耗时，
+以及没搜到的词、搜到了但没人打开的词、最常被读的文档、长期没人碰的文档。
+私密查找只计次数，不记内容。日志在 `.kb/queries.jsonl`，超过大小会自动截短。
+
+**检索评测**用来回答“改了配置之后，查找是变好了还是变差了”。先攒一份样例（问题 → 应该找到的文档）：
+
+```bash
+kb eval suggest                    # 从查询日志里挑：查过并且随后读了的，就是一条样例
+```
+
+```bash
+kb eval suggest --write            # 看着没问题，写进 ~/kb/eval/queries.json
+```
+
+```bash
+kb eval add "redis 持久化" <文档ID>  # 手工加一条
+```
+
+有二三十条之后：
+
+```bash
+kb eval                            # 分别测关键词、自动、语义三种方式，并和上次的结果对比
+```
+
+```bash
+kb eval --verbose                  # 列出没排在第 1 条的问题
+```
+
+输出里“命中率”是应该找到的文档出现在前 5 条里的比例，MRR 越接近 1 说明它排得越靠前。
+改 `[search]`、`rerank`、分类表，换向量模型，或升级 QMD 之后跑一次；想放进定时任务，用 `kb eval --min-mrr 0.6`，
+低于这个数时命令以失败退出。评测只在中心机上做。
+
+### 7.4 升级
+
+```bash
+kb backup                          # 先备份
+```
+
+```bash
+sudo systemctl stop kb
+# 用新版本替换 ~/agent-kb（保留 .venv），然后：
+cd ~/agent-kb && . .venv/bin/activate && pip install ".[all]"
+npm update -g @tobilu/qmd
+cd ~/kb && kb doctor && sudo systemctl start kb
+```
+
+数据目录 `~/kb` 不用动：状态库的表结构由新版本在第一次运行时自动升级，升级前的旧库另存为
+`~/kb/.kb/state.db.bak-v<版本号>`（确认没问题后可以删，`kb doctor` 会提示）。
+浏览器扩展在 `chrome://extensions` 里点一下刷新。其他机器上的 kb 也一起升级：旧版本读不了新版本生成的镜像和备份。
+
+要退回旧版本：装回旧的 kb，再把 `state.db.bak-v<版本号>` 改名回 `state.db`（旧版本不认识新的状态库，会拒绝启动）。
+升级之后入库的内容不在那份旧库里，需要重新 `kb add`。
+
+**从 0.5.0 升到 0.6.0 会变的地方：**（状态库不改版，不需要迁移）
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 删除改成先进回收站（`.kb/trash/`），30 天后自动清掉 | `kb remove`、网页和后台的删除、待处理的“丢弃”都能在 30 天内找回；磁盘不会立刻腾出来 | 要立刻腾空间或确实要抹掉的，用 `kb remove --purge`，或后台“回收站”里彻底删除（7.1a） |
+| 敏感信息检查多了两类：带密码的连接串（`conn_string`）、成对的账号密码（`credential`） | 以后入库的笔记里有这两种写法会被拦下等你处理；已入库的不重查 | `kb.toml` 里没写 `scan_rules` 的不用动。**显式写了 `scan_rules` 的要手动把这两个名字加进去**，否则不查；`kb doctor` 和后台“系统”页会提醒缺了哪两条 |
+| `.kb/tags.json` 换成第 2 版（多存了标题、网址、星标等头部信息） | 升级后第一次启动或第一次查询时重建一次，几千篇约几秒 | 不用 |
+| 提醒：“3点”这类没写上下午的钟点按下午算（1–6 点）；写了“今天”而时间已过的不再悄悄排到明天，而是让你改 | 以前存下的提醒不变；新写的按新规则 | 不用 |
+| 提醒推送失败会重试（1 分钟、5 分钟后各一次）；中心机停过的，恢复后补发并写明原定时间 | 推送通道偶尔不通时不再丢提醒 | 不用 |
+| 新命令 `kb repos`、`kb links`、`kb related`、`kb review`、`kb trash`；`kb backup --verify` 多查两项，可加 `--vault` | 前四个只读，Agent 可以用；`AGENTS.md` 的禁止事项多了 `kb trash restore`、`kb trash purge`、`kb trash empty` | 已有知识库目录里的 `AGENTS.md` 不会自动更新。想要新的，从安装包的 `kb/templates/AGENTS.md` 复制过来 |
+| 网页、扩展、命令行的添加请求带 `Idempotency-Key` | 网络断了重发不会存成两条（24 小时内） | 不用 |
+| 浏览器扩展 0.3.1 | 只多了重发保护和共用的规则文件，界面没变 | 在 `chrome://extensions` 里点刷新 |
+| MCP 多了一个只读工具 `kb_related` | Agent 可以问“库里和这篇相关的” | 不用 |
+
+**从 0.4.0 升到 0.5.0 会变的地方：**（状态库不改版，不需要迁移）
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 入库时标签会归一（别名表、库里已有的写法优先） | 新入库的文档标签写法统一；老文档不动 | 想整理老标签的，`kb tags check` 看一下，再用 `kb tags merge` 或后台“标签”页合并 |
+| 模型不能自己新增分类，只能提建议 | 拿不准分类的文档进“待确认”，建议出现在后台“分类”页 | 偶尔去后台看一眼 |
+| `kb.toml` 多了 `[tags]`、`[tags.aliases]` | 不写就用默认值 | 不用 |
+| 网页样式和名字换了（pkbs） | 浏览器可能还缓存着旧样式 | 升级后强制刷新一次；装成手机应用的，图标要删掉重新添加才会换 |
+| 浏览器扩展 0.3.0，分 Chromium 和 Firefox 两个包 | 多了快捷键 `Alt+Shift+S`、`Ctrl+Shift+9`；`extension/manifest.json` 变成生成的文件 | 在 `chrome://extensions` 里点刷新；快捷键和别的扩展冲突时浏览器不会分配，到扩展的设置页看实际生效的键 |
+| `AGENTS.md` 的禁止清单加了 `kb tags merge`、`kb tags alias` | Agent 不会自己去合并标签 | 用了自己改过的 `AGENTS.md` 的，对照模板补上 |
+
+**从 0.3.0 升到 0.4.0 会变的地方：**
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 状态库升到第 6 版（记下每条内容是哪个令牌提交的） | 自动完成，旧库留作 `state.db.bak-v5`。升级前入库的内容没有提交者记录：被拦下的旧条目只有管理令牌能处理 | 不用 |
+| 备忘不再进 Git 镜像 | 下一次发布镜像时，镜像里已有的备忘会被删掉（Git 历史里还在） | 介意历史的话重建镜像仓库 |
+| 管理令牌不再自动拥有私密权限 | 没有 `--allow-private` 的管理令牌在后台看不到私密文档，也不能签发带私密权限的令牌 | 需要在后台管私密文档的，在中心机上 `kb token add <名字> --scope admin --allow-private` 重新生成 |
+| 吊销令牌会同时让它的网页登录失效 | 以前同名重建令牌后旧登录会复活 | 不用 |
+| 抓取时拒绝 `100.64.0.0/10`（含 Tailscale 地址） | `kb serve` 不再能抓取这些地址上的网页 | 确实要抓内网页面的，启动时加 `--allow-internal-fetch` |
+| `kb.toml` 的 `[privacy]` 多了 `vision` | 不设时行为基本不变；“先在本机分类”时图片不再退给外部识图模型 | 不想让图片发给外部模型的设 `vision = "local"` |
+| 入库网页时把正文图片存到 `sources/<原件>.assets/` | 磁盘占用会变大（每篇最多 40 张、30 MB）；中心机会去访问图片所在的站点 | 不想要的在 `[fetch]` 里设 `images = false` |
+| 新命令 `kb reprocess` | 升级前入库的网页，代码块可以用留存的原件重新整理，默认不调用模型 | 升级后跑一次 `kb reprocess --all --dry-run` 看看，再去掉 `--dry-run` |
+| 记录模型调用次数；`[llm] daily_external_calls` | 默认不限，行为不变 | 想防止意外花费的设一个上限 |
+| `kb backup` 写完后自动验证 | 备份会慢一点；包有问题时命令以非零状态退出 | 定时任务里如果只看退出码，留意这一点 |
+| 网页里的代码块单独提取、原样保留（需要 `lxml`） | 新入库的网页代码块不再丢换行、混进行号；通用网页的正文里现在保留图片行 | `pip install "agent-kb[web]"` 确认装了 `lxml`；`kb doctor` 会提示 |
+| 每篇文档多一份抽取层 `sources/<哈希>.extract.md`；新目录 `versions/` | `sources/` 会变大一些；人改正文前的旧版留在 `versions/`（每篇最近 10 版），进备份，不进镜像 | 不用。`kb doctor --layers` 可以全查一遍 |
+| 浏览器扩展升到 0.2.1（代码块在浏览器里取成纯文本） | 旧扩展照常能用，由中心机解析 | 在 `chrome://extensions` 里点一下扩展的刷新 |
+| `AGENTS.md` 的禁止事项多了 `kb reprocess`，不要修改的目录多了 `versions/` | 已有知识库目录里的 `AGENTS.md` 不会自动更新 | 想要新的，从安装包的 `kb/templates/AGENTS.md` 复制过来 |
+| `/share` 的上限降到 12 MB | 手机分享大文件到知识库时，改为打开网页后再添加 | 不用 |
+
+**从 0.2.0 升到 0.3.0 会变的地方：**
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 状态库升到第 5 版（待看、提醒、保险箱） | 自动完成，旧库留作 `state.db.bak-v2` | 不用 |
+| 网页主页和管理后台重做 | 首页只有一个输入框；后台只支持电脑（窗口宽 1000 像素以上） | 不用 |
+| 新增内置分类 `_memo`、`_links` | 备忘和收藏的网址放在这里；备忘默认不出现在 Agent 的查找结果里 | 不用 |
+| `AGENTS.md` 有更新 | 说明了 `link`、`memo` 两种类型，禁止事项里加了新命令 | 把新的 `AGENTS.md` 复制到各项目（或重新 `kb init` 生成后对比） |
+| 内容安全策略加了 `'wasm-unsafe-eval'` | 保险箱的加密库是 WebAssembly；前面有反向代理并且自己另加了 CSP 的要同步放开 | 一般不用 |
+| 浏览器扩展升到 0.2.0 | 多了保险箱页面 | 在 `chrome://extensions` 里刷新 |
+| `kb.toml` 多了 `[remind]`、`[vault]` | 旧文件里没有也能用，取默认值（不推送；网页不能解锁） | 要用时照 3.3 节加上 |
+| 新的可选依赖 `vault`（PyNaCl） | 只有在命令行里用 `kb vault` 才需要 | `pip install ".[vault]"` |
+
+**从 0.1 升到 0.2.0 会变的地方：**
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 状态库升到第 2 版 | 自动完成，旧库留作 `state.db.bak-v1` | 不用 |
+| `rerank` 的默认值变成 `"auto"` | 只影响没写这一项的 `kb.toml`；写了 `true`/`false` 的照旧 | 想用自动判断就改成 `"auto"` |
+| 新增按文档属性微调排序 | 结果先后会有小变化（自己写的靠前，废弃的靠后） | 不想要就加 `[search]` 并设 `rescore = false` |
+| 新增相似内容检查 | 之后入库的转载、重复页会进待确认；已入库的不受影响 | 不想要就在 `[pipeline]` 里设 `near_dup_distance = 0` |
+| 流程卡生成工具改用安装包里的那份 | `~/kb/tools/` 里的副本不再生效，以前改过它的要另行处理 | 没改过就不用 |
+| 写入和同步分成两把锁 | 同步期间可以入库了 | 不用 |
+| `kb.toml` 多了 `[refresh]`、`[backup]`、`[search]` | 旧文件里没有也能用，取默认值 | 要调时照 2.7 节加上 |
+
+升级后建议做三件事：`kb doctor`；`kb backup` 并按 7.1 设好备份位置；`sudo systemctl restart kb` 后等常驻 QMD 完成那一次重排序实测。
+
+### 7.4a 换了嵌入模型或升级 QMD 之后
+
+向量（语义检索用的）是嵌入模型算出来的，换了模型，旧向量和新向量不能混着比。kb 自己不管向量：`kb sync` 和 `kb pull` 只是依次运行 `qmd update` 和 `qmd embed`，后者默认只给新增和改过的文档算向量。所以这两种情况下要手动让它全部重算一遍：
+
+- 换了 QMD 用的嵌入模型；
+- 升级 QMD 后，它的发布说明里提到向量或索引格式变了（没提到就不用）。
+
+做法（在中心机上，知识库目录里）：
+
+```bash
+sudo systemctl stop kb             # 或先 kb daemon stop，免得常驻 QMD 占着索引
+```
+
+```bash
+qmd embed -f                       # 全部重新生成向量
+```
+
+```bash
+sudo systemctl start kb
+```
+
+- `qmd --help` 里 `embed` 一行列了 `-f` 和 `-c <集合名>`，但没有逐项解释；这里按“强制全部重算”理解，**没有实测过换模型的全过程**。动手前先看一眼 `qmd embed --help`。
+- `-f` 不管用时的退路：删掉集合再建。`qmd collection remove tech-kb`、`qmd collection remove private-kb`（集合名以 `kb.toml` 的 `[qmd]` 为准），然后在知识库目录里重新运行 `kb init`（它会把集合加回来，不动已有的文档和配置），再 `kb sync`。
+- 要多久：和文档数量成正比，没有显卡时一万篇可能要几十分钟到几小时。`qmd embed` 默认一次最多跑 30 分钟（`--timeout <分钟>`，0 表示不限），被截断了再跑一次会接着做。
+- 做完跑一次 `kb eval`，和之前的基线比一比（7.3）。
+- 镜像客户端各自有自己的索引：每台上也要 `qmd embed -f`，或删掉 `mirror/` 目录旁边的索引后重新 `kb pull`。在线客户端不用管。
+
+### 7.4b 把程序目录放进 Git
+
+程序目录（`~/agent-kb`，不是知识库目录 `~/kb`）建议放进一个**私有** Git 仓库：升级、回退、自己改代码都有据可查。
+
+```bash
+cd ~/agent-kb && git init && git add -A && git commit -m "agent-kb 基线"
+```
+
+- `.gitignore` 已经排除了 `.kb/`、`build/`、`dist/`、缓存和压缩包；**不要**把知识库目录、`~/.config/agent-kb/env`、令牌放进去。
+- 推到 GitHub 的话，仓库里带的 `.github/workflows/ci.yml` 会在每次提交后自动跑全部测试、检查模板是否同步、打包并在全新环境里装一遍。别的托管平台照着它写一份即可。
+- 这和 `[git] remote` 的“文档镜像”是两回事：那个仓库放的是检索版文档，给其他机器拉取用。
+
+### 7.5 迁移到另一台机器
+
+在新机器上做完第 1 节，把最新的备份文件复制过去，恢复密钥文件（`~/.config/agent-kb/env`，它不在备份里），然后：
+
+```bash
+kb restore kb-backup-xxx.tar.gz ~/kb    # 解开备份并重建索引（生成向量要几分钟）
+```
+
+```bash
+cd ~/kb && kb doctor
+```
+
+再照 3.4 节装好服务。令牌保存在状态库里，迁移后继续有效；其他设备只需要改中心机地址。
+新机器上的 kb 版本不能比生成备份的那台旧。
+
+---
+
+## 8. 验收清单
+
+- [ ] `kb doctor` 没有失败项
+- [ ] `kb add` 一个网页和一个文件，`kb status` 显示已入库
+- [ ] `kb sync` 后 `kb find` 能找到，`kb read` 能读出流程卡
+- [ ] 有私密内容：`kb add --private` 的文档能入库，`kb find` 找不到它，`kb find --private` 能找到
+- [ ] 断开本地模型后再提交私密内容，状态是“私密未处理”而不是被外部模型处理
+- [ ] 提交一篇含（示例）身份证号或密钥的笔记，状态是“已拦下”；选“打码”后入库的文档里看不到原文
+- [ ] 同一个网址存两次，第二次显示内容没有变化；把同一篇文章换个文件名再存，进了待确认并写着和哪篇相似
+- [ ] `kb sync` 运行期间在另一个终端 `kb add` 能马上完成
+- [ ] `kb backup` 生成了备份；按 7.1 在空目录里恢复演练过一次；备份位置不在数据所在的那块盘上
+- [ ] `kb doctor` 显示了重排序的状态（启用，或因太慢而关闭）
+- [ ] `kb refresh --type web --limit 3` 能跑完并给出结果统计
+- [ ] 用了一两周后：`kb stats` 有数据，`kb eval suggest --write` 攒出了样例，`kb eval` 能跑出一份基线
+- [ ] 在 `~/agent-kb` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，其中 54 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
+- [ ] `systemctl status kb` 正常，重启机器后服务自动起来
+- [ ] 另一台设备能用自己的令牌登录网页；吊销该令牌后立刻失效
+- [ ] 从公网直接访问 `http://<服务器地址>:8765` 打不开
+- [ ] Agent 在别的项目目录里会先 `kb find` 再回答内部问题
+- [ ] 用 MCP 接入的 Agent 能看到 `kb_topics`、`kb_find`、`kb_read`、`kb_related` 四个工具，并且查不到私密文档
+
+---
+
+## 9. 常见问题
+
+| 现象 | 原因和处理 |
+|---|---|
+| `找不到 kb.toml` | 没有设置 `KB_CONFIG`，或不在知识库目录下 |
+| 服务里能启动，但查找报“找不到 qmd 命令” | 服务的 `PATH` 不含 `qmd` 所在目录，改 3.4 节服务文件里的 `PATH` |
+| 入库时报密钥错误，终端里却正常 | 服务没有读到密钥文件，检查 `EnvironmentFile` 路径和文件格式（不要带 `export` 和引号） |
+| `kb find` 找不到刚入库的文档 | 命令行入库后要 `kb sync`；通过网页提交的要等空闲 60 秒自动同步 |
+| 文档停在“待确认” | 质量或分类把握不够，或含可疑指令。`kb status` 看原因，`kb approve` 处理 |
+| 待确认的原因是“与已有文档《…》内容高度相似” | 同一内容的转载或换了网址。想留就 `kb approve`，不留就 `--reject`；总是误判就调小或关掉 `near_dup_distance` |
+| 存了选中的一段，整页那篇不见了 | 不会发生：节选是另一篇，标题带“（节选）”。在“全部文档”里按标题找 |
+| 重试节选时提示“保存时的内容已经不在了” | 节选没有可重新抓取的来源，回到网页重新选中再存 |
+| 文档停在“已拦下” | 内容里有证件号、密钥或密码，没有外发。`kb release <id>` 或在网页上选择处理方式 |
+| 同一个意思的标签有好几种写法（0.5.0） | `kb tags check` 列出疑似重复的；`kb tags merge <旧>… --to <新>` 合并，之后入库的旧写法自动归过去 |
+| 存错了、分错了类 | `kb remove <id>`、`kb move <id> <分类>`、`kb edit <id>`，或在网页后台“全部文档”里操作 |
+| 命令提示“… 正在…，请稍后再试” | 另一个 kb 进程在做同类的事，提示里写着是谁。入库、确认、删改互相排队；`kb sync`、`kb publish` 互相排队；这两类之间互不影响。等它做完再试 |
+| 删除或移动后提示“索引正在同步，这次改动还没有反映到索引里” | 改动已经生效，只是索引要等这次同步结束。之后再运行一次 `kb sync` |
+| 启动时报“状态库是更新版本的 kb 建的” | 这台机器上的 kb 比数据旧（多半是升级后又装回了旧版）。装回新版本，或按 7.4 用 `.bak` 文件退回 |
+| `kb restore` 报“已经有一个知识库” | 目标目录不是空的。换个空目录，确实要覆盖才加 `--force` |
+| `kb restore` 或 `kb pull` 报“是更新版本的 kb 生成的” | 先升级这台机器上的 kb |
+| 查找结果里某篇标着“原链接已失效” | `kb refresh --type web` 发现原网页没了。库里这份是唯一副本，内容照常可用 |
+| `kb refresh --type web` 说某页“疑似变成提示页” | 新抓到的内容不到原来一半（常见于需要登录或被限制）。没有覆盖；用浏览器扩展重新保存一次即可 |
+| 文档停在“私密未处理” | 本地模型没配置或没开。恢复后运行 `kb retry` |
+| 本地模型处理长文档结果残缺 | 上下文被截断。`kb doctor` 的长文档测试会指出，按提示调 `num_ctx` |
+| 语义检索很慢 | 确认常驻 QMD 在运行（`kb daemon status`）。`rerank` 写死成 `true` 且没有显卡时每次要多等十几秒，改回 `"auto"` |
+| 换了显卡或机器后重排序还是关着 | 实测结果记在 `.kb/rerank.json`。删掉它再重启常驻 QMD（`kb daemon stop && kb daemon start`，或网页上的“重启常驻 QMD”）会重测 |
+| 升级后同一个词的结果顺序变了 | 0.2.0 起按文档属性微调排序。用 `kb eval` 看整体是好是坏；要还原就设 `[search] rescore = false` |
+| `kb stats`、`kb eval suggest` 没有数据 | 它们读中心机的查询日志。刚部署、或查找都发生在镜像机器上时是空的 |
+| MCP 连接返回 401 | 令牌不对或已吊销；请求头要写成 `Authorization: Bearer <令牌>` |
+| MCP 里查不到私密文档 | 设计如此。本机命令方式加 `--allow-private`，直连方式换带私密权限的令牌 |
+| Agent 里 `kb` 这个 MCP 服务启动失败 | Agent 的环境里找不到 `kb` 或配置。命令写绝对路径并带 `--config`，客户端机器还要给它 `KB_TOKEN` |
+| `kb doctor` 提醒没有备份或备份太旧 | 运行 `kb backup`，或在 `[backup]` 里设 `every_days` |
+| 网页上提交时报“请求来源不被接受” | 反向代理改写了 Host。让代理原样转发 Host（Caddy 和 tailscale serve 默认如此） |
+| 手机上没有“安装应用” | 不是 HTTPS 访问。网页“手机使用”里会提示 |
+| `kb pull` 卡住后失败 | Git 在等密码。配置 SSH 密钥，先让 `git ls-remote <地址>` 免密码通过 |
+| 抓取某些网站总是失败 | 被限制了。在 `[fetch]` 里配置代理或备用抓取接口；或用浏览器扩展保存 |
+| 向量模型下载不动 | 设置 `HF_ENDPOINT=https://hf-mirror.com` 后再运行 `kb sync` 或 `kb pull` |
+
+---
+
+## 10. 这份文档里没有实测过的部分
+
+开发环境是一台没有显卡、不能安装系统服务的 Linux 容器，以下内容是按各软件的文档写的，没有实际跑过：
+
+- Ollama 和真实的本地模型（入库流程是用模拟的模型接口测试的）；真实外部模型的清洗和分类质量
+- systemd 服务文件、macOS 自启动
+- Tailscale、Caddy 和公网 HTTPS
+- 经 SSH 或托管平台的 Git 镜像（只测过本机路径的仓库）
+- 真实手机上的安装与分享、iOS 快捷指令
+- 浏览器扩展的右键菜单、Firefox、Safari
+- 用 Claude Code、Codex CLI 等真实 Agent 接 MCP（`claude mcp add` 的写法来自文档；协议本身用官方 MCP 客户端库验证过）
+- 7.2 节的 cron 写法；`kb.toml` 里 `every_days` 的自动备份只验证了触发逻辑，没有连续运行多天
+- 有显卡的机器上重排序的自动启用（这里实测每次约 17 秒，走的是“自动关闭”这一支）
+- 从真实的 0.1 部署升级（状态库升级是用测试里造的旧库验证的）
+- Windows
+- 提醒推送到真实的 Bark、ntfy、企业微信、钉钉、飞书（只对本机搭的接收端测过通用格式）
+- 保险箱：Firefox 和 Safari；真实手机上的存入；真实的 Caddy/Nginx 和正式证书（经 HTTPS 反向代理的存入和解锁，
+  是用本机一个自签名证书的转发脚本测的）；Argon2id 在低内存手机浏览器上的表现（只有打开 `web_unlock` 才会在手机上用到）
+- 真实的浏览器书签导出文件、整个文件夹的上传
+- 0.6.0 新增的部分（每项后面是怎么确认）：
+  - “库里相关的”和回顾里的“旧收藏”在真实库上的质量：测试库只有几篇，理由都是造出来的。在一个几百篇的真实库上随机打开 20 篇，数一数相关列表里确实相关的比例；低于一半时调 `docs/04-PIPELINE.md` 10.6 的分数和门槛
+  - 几千篇时 `related`、`review`、`links`、`repos` 的耗时：没有量过。造 5000 篇文档各计时，单次应在 200 毫秒内
+  - 提醒推送的重试和迟到说明在真实的 Bark、ntfy、企业微信上的样子：只对本机搭的接收端测过。停掉中心机 15 分钟跨过一个到期时间再启动，看收到的文字
+  - 两条新敏感规则（连接串、账号密码）在真实笔记上的误报率：没有真实库。挑 50 篇真实的技术笔记逐篇过一遍 `sensitive.scan`，看被拦的里有多少是误报；误报多的写法补进 `tests/vectors/sensitive.json` 再改规则
+  - 真实断网时浏览器和扩展的重发：自动化里是直接把同一个请求重放一遍。手机上开飞行模式的瞬间提交一条提醒，恢复后看是否只有一条
+  - 回收站：30 天自动清理只验证了“到期就删”的逻辑，没有连续运行 30 天；几个 GB 的原件进出回收站的耗时没有量
+  - `kb backup --verify --vault`：只对测试里造的保险箱试过；7.1 的六步恢复演练没有在真实备份上走过
+  - 0.6 的新画面（回顾、排行、网址列表、相关、回收站）：截图只有开发时对着样稿看过，没有人逐屏比对；真实手机上没有试
+  - 从真实的 0.5.0 部署升级没有试过
+- 0.5.0 新增的部分：
+  - Firefox 的扩展包：没有在真实的 Firefox 里装过，`web-ext lint` 没有运行
+  - 扩展的工具栏按钮、右键菜单、快捷键（含全局快捷键）、权限弹窗：只在测试用的无头 Chromium 里通过直接调用处理函数验证过
+  - 标签的别名表、体检阈值、“网址旁边的词认成标签”：只用人造数据测过
+  - 网页和后台的新界面：截图未经人工比对；真实手机上没有试
+  - 从真实的 0.4.0 部署升级没有试过
+- 0.4.0 新增的部分：
+  - 七个站点的代码块规则（公众号、CSDN、掘金、知乎、博客园、GitHub、Stack Overflow）：样本页全部是按结构手写的，**没有用真实页面核对过**（开发环境不允许抓这些站点）
+  - 正文图片存到本地：没有对真实的防盗链图床试过；打开“保留图片”后真实网页正文里会不会带进头像、广告图没看过
+  - `kb reprocess`：没有在真实的 0.3 库上跑过，测试里的老文档是人为弄坏造出来的
+  - 模型用量：真实服务商返回的 token 字段没有实测；`kb serve` 和命令行同时运行时可能少记几次
+  - 备份验证：只验证包完整、状态库和文档对得上，没有真的恢复一遍；大库上要多久没测
+  - 断电时“写到一半的文件不会留下”只按做法保证（先写临时文件、落盘、再改名），没有真的断电测过
+  - 浏览器测试只在 Chromium 桌面尺寸下跑；手机宽度下的“历史版本”区没看
+
+实测通过的：`kb init`、入库全流程、`kb sync`、查找与阅读、`kb serve` 和网页（桌面与模拟手机）、
+浏览器扩展的页面保存、Git 镜像的发布与拉取、常驻 QMD、`kb refresh --type web`（对本机搭的测试网页）、
+`kb backup` 与 `kb restore`、同步期间入库、打成安装包后在干净环境里安装和初始化、
+0.3 的新主页和斜杠命令、提醒（含到期推送到本机接收端）、
+保险箱（网页存入、扩展里解锁查看改密码和用恢复码重设、`kb vault` 的全部子命令、客户端机器上转发给中心机、
+网页与 Python 两套实现互相解密、网页 5 分钟和扩展 15 分钟自动上锁、查看窗口 1 分钟自动关闭、公钥被换时两处的警告）、
+`kb stats`、`kb eval`、MCP 的两种接法（用官方 MCP 客户端库连接并调用三个工具；没有用 Claude Code 等真实 Agent 接过）。

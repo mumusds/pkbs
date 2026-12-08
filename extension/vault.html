@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><title>保险箱 · pkbs</title></head>
+<body class="ext"><main class="options vault">
+  <h1><i data-mark></i>保险箱<span class="spacer"></span><button class="btn" id="lock" type="button" hidden><i data-icon="lock"></i>锁上</button></h1>
+  <p id="intro">内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <div id="pubkeyWarn" class="banner bad" role="alert" hidden><i data-icon="alert" data-size=""></i><div class="body"><b>中心机上保存的公钥和你的私钥对不上，可能被人换过</b><small>后果：没解锁时存入的内容（包括从网页存入的）是用中心机上那把公钥加密的，换过之后，持有对应私钥的人能解开，而你解不开。</small><small>怎么办：没解锁时不要存入新的内容（解锁后在这个页面存入的不受影响）；检查中心机是不是被别人动过；确认之后用最近一次可信的备份恢复保险箱的记录。</small></div></div>
+  <div id="msg" class="msg" hidden></div>
+
+  <form id="create" class="card" hidden>
+    <b>建立保险箱</b>
+    <p>设一个主密码（至少 8 位）。它保护全部内容，没有“找回密码”：忘了只能用恢复码。</p>
+    <input class="input lg" id="newpw" type="password" placeholder="主密码" autocomplete="new-password">
+    <input class="input lg" id="newpw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+    <div class="row"><button class="btn primary" type="submit">建立</button></div>
+  </form>
+
+  <form id="unlock" class="card" hidden>
+    <b>解锁</b>
+    <input class="input lg" id="pw" type="password" placeholder="主密码" autocomplete="current-password">
+    <div class="row"><button class="btn primary" type="submit">解锁</button><span class="spacer"></span><a href="#" id="forgot">忘了主密码</a></div>
+  </form>
+
+  <form id="recover" class="card" hidden>
+    <b>用恢复码重设主密码</b>
+    <input class="input lg mono" id="code" placeholder="恢复码 XXXX-XXXX-…" autocomplete="off" spellcheck="false">
+    <input class="input lg" id="rpw" type="password" placeholder="新的主密码" autocomplete="new-password">
+    <input class="input lg" id="rpw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+    <div class="row"><button class="btn primary" type="submit">重设</button><button class="btn" type="button" id="recoverCancel">取消</button></div>
+  </form>
+
+  <div id="codeBox" class="card" hidden>
+    <b>记下恢复码</b>
+    <p>只显示这一次。抄在纸上或存进别的密码管理器；忘了主密码时用它重设。主密码和恢复码都丢了，内容就永远解不开了。</p>
+    <div id="codeText" class="code-groups" aria-label="恢复码"></div>
+    <div class="row"><button class="btn" type="button" id="codeCopy"><i data-icon="copy"></i>复制</button><span id="codeState" class="help" aria-live="polite"></span><span class="spacer"></span><button class="btn primary" type="button" id="codeDone">我已经记下了</button></div>
+  </div>
+
+  <section id="main" hidden>
+    <form id="add" class="card">
+      <b>存一条</b>
+      <input class="input lg" id="label" maxlength="200" placeholder="标签（明文，靠它搜索，例如：公司 VPN 账号）">
+      <textarea class="input mono" id="text" rows="3" placeholder="要加密的内容" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row"><button class="btn primary" type="submit">加密并保存</button><span id="addState" class="help"></span></div>
+    </form>
+    <input class="input" id="q" type="search" placeholder="按标签找">
+    <div id="list" class="card flush"></div>
+    <details class="card"><summary>主密码和恢复码</summary><div class="stack">
+      <p id="fp"></p>
+      <form id="passwd" class="stack">
+        <input class="input lg" id="npw" type="password" placeholder="新的主密码" autocomplete="new-password">
+        <input class="input lg" id="npw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+        <div class="row"><button class="btn" type="submit">修改主密码</button><button class="btn" type="button" id="newCode">换一个恢复码</button></div>
+      </form></div>
+    </details>
+  </section>
+</main><script src="lib.js"></script><script src="sodium.js"></script><script src="vault.js"></script><script src="vaultpage.js"></script></body></html>

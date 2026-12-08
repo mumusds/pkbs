@@ -1,0 +1,21 @@
+{
+  "background": {
+    "scripts": [
+      "lib.js",
+      "background.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kb@agent-kb.local",
+      "strict_min_version": "128.0"
+    }
+  },
+  "commands": {
+    "open-input": {
+      "suggested_key": {
+        "default": "Alt+Shift+L"
+      }
+    }
+  }
+}

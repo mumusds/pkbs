@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://stackoverflow.com/questions/10000001/handwritten-question",
+    "kind": "raw",
+    "structure": "问题和回答：pre.lang-xxx.s-code-block > code；评论区里的不算",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://superuser.com/questions/10000002/handwritten-question",
+    "kind": "raw",
+    "structure": "没有声明语言的 pre.s-code-block（姊妹站 superuser.com）",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

@@ -1,0 +1,75 @@
+"""远程客户端：kb.toml 里配置了 [remote] url 时，命令转发给中心机的 kb serve。"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .config import Config
+from .search import KBError
+
+
+IDEM_PATHS = ("/v1/add", "/v1/reminders", "/v1/vault/items")
+
+
+def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None,
+         query: dict[str, Any] | None = None) -> dict[str, Any]:
+    rc = cfg["remote"]
+    token = os.environ.get(rc.get("token_env") or "KB_TOKEN", "")
+    if not token:
+        raise KBError(f"没有令牌：把中心机生成的令牌放进环境变量 {rc.get('token_env') or 'KB_TOKEN'}", 401)
+    url = cfg.remote + path
+    if query:
+        url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v not in (None, "", False)})
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": "kb-client"}
+    idem = method == "POST" and path in IDEM_PATHS
+    if idem:                       # 带一个键：下面超时后重发，中心机不会做两遍（04 的 10.9）
+        headers["Idempotency-Key"] = uuid.uuid4().hex
+    try:
+        for attempt in (0, 1):
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=float(rc.get("timeout", 120))) as resp:
+                    return json.loads(resp.read())
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError):
+                if not idem or attempt:
+                    raise
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error") or f"HTTP {e.code}"
+        except Exception:
+            msg = f"HTTP {e.code}"
+        raise KBError(f"中心机：{msg}", e.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise KBError(f"连不上中心机 {cfg.remote}：{getattr(e, 'reason', e)}", 503) from None
+
+
+def find(cfg: Config, query: str, **kw: Any) -> dict[str, Any]:
+    return call(cfg, "POST", "/v1/find", {"query": query, **{k: v for k, v in kw.items() if v}})
+
+
+def read(cfg: Config, spec: str, raw: bool, whole: bool, private: bool) -> dict[str, Any]:
+    m = re.fullmatch(r"(.+?)(?::(\d+)(?::(\d+))?)?", spec.strip())
+    ref, start, count = m.group(1), m.group(2) or "", m.group(3) or ""
+    ref = re.sub(r"^qmd://[^/]+/", "", ref)
+    return call(cfg, "GET", "/v1/docs/" + urllib.parse.quote(ref, safe="/"),
+                query={"from": start, "count": count, "raw": int(raw), "all": int(whole), "private": int(private)})
+
+
+def add_url(cfg: Config, urls: list[str], opts: dict[str, Any]) -> dict[str, Any]:
+    return call(cfg, "POST", "/v1/add", {"urls": urls, **opts})
+
+
+def add_file(cfg: Config, path: Path, opts: dict[str, Any]) -> dict[str, Any]:
+    return call(cfg, "POST", "/v1/add", {"filename": path.name,
+                                         "content_b64": base64.b64encode(path.read_bytes()).decode("ascii"), **opts})

@@ -1,0 +1,62 @@
+/* 样稿页面自己的排版：页头、分区、状态框。不属于产品，重构 app.css 时不用看这个文件。 */
+body.mock { min-width: 1280px; }
+.mock-top { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 32px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.mock-top .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; color: var(--text); margin-right: 20px; letter-spacing: -.3px; }
+.mock-top .brand span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 6px; letter-spacing: 0; }
+.mock-top a.tab { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; color: var(--muted); font-size: 14px; font-weight: 500; }
+.mock-top a.tab:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.mock-top a.tab.on { background: var(--accent-soft); color: var(--accent); }
+.mock-body { padding: 32px 32px 96px; max-width: 1840px; margin: 0 auto; }
+.mock-intro h1 { font-size: 26px; letter-spacing: -.4px; line-height: 1.3; }
+.mock-intro p { color: var(--muted); max-width: 62em; margin-top: 6px; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.toc a { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+.toc a:hover { color: var(--accent); border-color: var(--accent); text-decoration: none; }
+.sec { margin-top: 56px; scroll-margin-top: 64px; }
+.sec > h2 { font-size: 20px; letter-spacing: -.2px; display: flex; align-items: baseline; gap: 10px; }
+.sec > h2 small { font: 500 13px var(--mono); color: var(--accent); }
+.sec > p.lead { color: var(--muted); max-width: 70em; margin-top: 4px; font-size: 14px; }
+.specs { display: flex; flex-wrap: wrap; gap: 28px 24px; margin-top: 20px; align-items: flex-start; }
+.spec { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.spec figcaption { font-size: 13px; color: var(--muted); max-width: 100%; line-height: 1.5; }
+.spec figcaption b { color: var(--text); font-weight: 600; font-size: 14px; margin-right: 6px; }
+.spec figcaption i { font-style: normal; font: 11px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; margin-right: 6px; vertical-align: 1px; }
+.frame { position: relative; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); color: var(--text); isolation: isolate; }
+.w-desk { width: 860px; } .w-wide { width: 1280px; } .w-pop { width: 382px; } .w-opt { width: 620px; } .w-mini { width: 722px; } .w-half { width: 628px; } .w-third { width: 410px; }
+.frame.pad { padding: 20px; } .frame.plain { background: var(--surface); }
+/* 框里的“固定定位”改成相对框定位；进入动画关掉，截图才稳定 */
+.frame .overlay, .frame .drawer-back, .frame .drawer { position: absolute; }
+.frame .toasts { position: absolute; }
+.frame .drawer { transform: none; }
+.frame .overlay, .frame .dialog, .frame .menu, .frame .toast, .frame .setup { animation: none; }
+.frame .stage.home { padding-top: 96px; }
+.frame .stage { padding-bottom: 36px; }
+.frame .admin2, .frame .side { min-height: 0; height: auto; }
+.frame .admin2 { min-height: var(--fh, 720px); } .frame .side { position: static; align-self: stretch; }
+.frame .pane { position: static; max-height: none; }
+/* 手机状态：iframe，390 宽，真实触发 ≤640 的媒体查询 */
+.phone { width: 392px; height: 782px; border: 1px solid var(--border-strong); border-radius: 28px; overflow: hidden; background: var(--bg); }
+.phone iframe { width: 390px; height: 780px; border: 0; display: block; }
+/* 组件陈列 */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.sw { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); font-size: 12px; }
+.sw i { display: block; height: 44px; border-bottom: 1px solid var(--border); } .sw div { padding: 6px 8px; } .sw code { background: none; padding: 0; } .sw span { color: var(--muted); display: block; }
+.demo-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.demo-col { display: flex; flex-direction: column; gap: 12px; }
+.demo-label { font-size: 12px; color: var(--muted); width: 72px; flex: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-top: 24px; }
+.cards a { display: block; padding: 18px 20px; color: inherit; } .cards a:hover { border-color: var(--accent); text-decoration: none; }
+.cards b { font-size: 16px; display: flex; align-items: center; gap: 8px; } .cards p { color: var(--muted); font-size: 14px; margin-top: 4px; } .cards code { font-size: 12px; }
+/* 手机状态页（mobile-frames.html）：只显示地址里 # 指到的那一个状态 */
+body.mframes { min-width: 0; }
+.mstate { display: none; min-height: 100vh; position: relative; }
+.mstate:target { display: block; }
+.mstate .kbd-space { position: fixed; left: 0; right: 0; bottom: 0; height: 292px; background: var(--surface-2); border-top: 1px solid var(--border); display: grid; place-items: center;
+  color: var(--muted); font-size: 13px; z-index: 40; }
+.mstate.kb .stage { padding-bottom: 300px; }
+.mstate .menu, .mstate .toast, .mstate .overlay, .mstate .dialog, .mstate .setup { animation: none; }
+.mstate .drawer { transform: none; }
+.status-bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 14px; font-weight: 600; }
+.mstate { background: var(--bg); }
+.mstate .mkb .stage { padding-bottom: 360px; }
+.mstate .drawer-back + .slash, .mstate .drawer-back + .amenu { z-index: 32; }

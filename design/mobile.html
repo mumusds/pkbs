@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>手机 · pkbs 设计 0.5</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="ext.css">
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body class="mock">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.5-3.5-8.500s1-6 3.5-8.500z"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.500V8h4M9.5 12.500h5M9.5 16h5"/></symbol><symbol id="i-memo" viewBox="0 0 24 24"><path d="M5 4.500h14v10l-5 5H5zM19 14.500h-5v5"/></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.500L7 20z"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v3.500h14V16"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 5v4h4M12 8v4l2.5 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.5 10.500v6M13.5 10.500v6"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1.5 1.5 0 0 0-1.5-1.500h-8A1.5 1.5 0 0 0 5 6v8.500A1.5 1.5 0 0 0 6.5 16H8"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6.500A1.5 1.5 0 0 0 5 7.500v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.500V13"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.500S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4.500h7l9 9-7 7-9-9zM8 8.500h.01"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h2M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M6 18l1.4-1.400M16.6 7.4 18 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.500A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.500z"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6.500A1.5 1.5 0 0 0 5 6.500v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.500c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17.200h.01"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.500M12 7.800h.01"/></symbol><symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.200l2.8 2.8 5.2-6"/></symbol><symbol id="i-badc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v3.500h14V16"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 6v4.500h-4.500M5 18v-4.500h4.500M18.5 10.500A7 7 0 0 0 6.2 8.200M5.5 13.500a7 7 0 0 0 12.3 2.3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v16M6 9a5 5 0 0 0 5 5h7M15 11l3 3-3 3"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.500l8 7M6.5 10v9.500h11V10"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5h11l2.5 8.500V19H4zM4 13.500h4.500a3.5 3.5 0 0 0 7 0H20"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-9M10 19V5M15 19v-6M20 19V8"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13 19 4.500M15.5 8l2.5 2.5"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.500h4l2 2h7A1.5 1.5 0 0 1 20 9v8.500a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500z"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.500h4"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.500H4.500V9M15 4.500h4.500V9M9 19.500H4.500V15M15 19.500h4.500V15"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></symbol><symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6m0 0 4-4m-4 4 4 4"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.7 4.800L17.5 10.500l-4.8 1.700L11 17l-1.7-4.800L4.5 10.500l4.8-1.700zM18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-select" viewBox="0 0 24 24"><path d="M5 5h3M5 19h3M6.5 5v14M11 8h8M11 12h8M11 16h5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4m0 0-3.5 3.500M12 4l3.5 3.500M7 10.500H5.500v9h13v-9H17"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="1.5"/><path d="M9 20h6M12 16.500V20"/></symbol><symbol id="i-window" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol></svg>
+<header class="mock-top">
+  <a class="brand" href="index.html"><svg class="mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs<span>设计 0.5</span></a>
+  <a class="tab" href="index.html">总览</a>
+  <a class="tab" href="home.html">主页</a>
+  <a class="tab on" href="mobile.html">手机</a>
+  <a class="tab" href="admin.html">管理后台</a>
+  <a class="tab" href="extension.html">浏览器扩展</a>
+  <span class="spacer"></span>
+  <div class="seg sm" role="group" aria-label="样稿主题">
+    <button type="button" data-set-theme="">跟随系统</button><button type="button" data-set-theme="light">亮色</button><button type="button" data-set-theme="dark">暗色</button>
+  </div>
+</header>
+<main class="mock-body">
+<div class="mock-intro">
+  <h1>手机</h1>
+  <p>手机上的主页各状态。触控目标不小于 44 像素，输入框字号 16，底部避开安全区；命令菜单和头像菜单从底部弹出，编辑抽屉全屏。</p>
+  <nav class="toc" aria-label="本页分区"><a href="#m-find">A 查找</a><a href="#m-add">B 添加</a><a href="#m-lists">C 提醒和保险箱</a><a href="#m-edge">D 登录和后台</a></nav>
+</div>
+
+<section class="sec" id="m-find">
+  <h2><small>A</small>查找</h2>
+  <p class="lead">手机只做前台：查找、阅读、添加能用。每个框是 390×780 的真实视口（iframe），样式走的是 ≤640 像素的媒体查询，不是另写的一套。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M1</i><b>空闲</b>标志和输入框上移到 14% 处；快捷行可以换行。到期提醒照常列在下面。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#idle" title="空闲" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M2</i><b>搜索结果</b>筛选行横向滑动，不换行；每条右端常显“⋯”进入编辑；排序在结果数右侧。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#results" title="搜索结果" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M3</i><b>命令菜单</b>从底部弹出的面板，每行 48 高；不显示别名和键盘提示。点面板外或下滑关闭。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#slash" title="命令菜单" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M4</i><b>展开阅读（暗色）</b>阅读区占满宽度；代码块横向滚动，不折行。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#reader" title="展开阅读（暗色）" loading="eager"></iframe></div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="m-add">
+  <h2><small>B</small>添加</h2>
+  <p class="lead">键盘弹出后可用高度只剩一半：输入框在顶部，主操作固定在键盘上方。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M5</i><b>添加：网页</b>键盘弹出时，“取消 / 添加”固定在键盘上方，设置面板可以滚动。输入框字号 16，避免 iOS 自动放大。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#add" title="添加：网页" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M6</i><b>分享进来的内容</b>从系统分享菜单进来：自动进入添加模式并预填，顶部说明来源；补一句备注点“添加”。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#share" title="分享进来的内容" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M7</i><b>分享后的结果</b>提交后回到空闲，进度在下方；微信文章常要验证，失败时直接给出路。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#shared" title="分享后的结果" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M8</i><b>保险箱存入</b>手机上只能存入和按标签找。标签必填；存的时候不用主密码。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#vault" title="保险箱存入" loading="eager"></iframe></div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="m-lists">
+  <h2><small>C</small>提醒和保险箱</h2>
+  
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M9</i><b>提醒</b>每条两行：内容和时间在上，“推迟”和删除在下，都够 44 高。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#remind" title="提醒" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M10</i><b>保险箱列表</b>说明内容去哪里看；每条可以改标签、删除。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#vaultlist" title="保险箱列表" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M11</i><b>编辑：全屏</b>抽屉占满屏幕，字段单列；底部操作条贴着安全区。删除收进“⋯”。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#edit" title="编辑：全屏" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M12</i><b>空闲（暗色）</b></figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#dark" title="空闲（暗色）" loading="eager"></iframe></div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="m-edge">
+  <h2><small>D</small>登录和后台</h2>
+  <p class="lead">后台只做电脑端：手机上不给入口，直接打开地址也只看到一句说明。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M13</i><b>未登录 → 登录</b>对话框贴底部，输入框 44 高。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#login" title="未登录 → 登录" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M14</i><b>头像菜单：后台不可用</b>管理员令牌在手机上看到的是一行灰色说明，不是入口。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#menu" title="头像菜单：后台不可用" loading="eager"></iframe></div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption style="width:392px"><i>M15</i><b>直接打开后台地址</b>窗口宽度不到 1000 像素时不渲染后台。</figcaption>
+      <div class="phone"><iframe src="mobile-frames.html#narrow" title="直接打开后台地址" loading="eager"></iframe></div>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>

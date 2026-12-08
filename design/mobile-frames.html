@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>手机状态（被 mobile.html 用 iframe 引用） · pkbs 设计 0.5</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="ext.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="mframes">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.5-3.5-8.500s1-6 3.5-8.500z"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.500V8h4M9.5 12.500h5M9.5 16h5"/></symbol><symbol id="i-memo" viewBox="0 0 24 24"><path d="M5 4.500h14v10l-5 5H5zM19 14.500h-5v5"/></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.500L7 20z"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v3.500h14V16"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 5v4h4M12 8v4l2.5 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.5 10.500v6M13.5 10.500v6"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1.5 1.5 0 0 0-1.5-1.500h-8A1.5 1.5 0 0 0 5 6v8.500A1.5 1.5 0 0 0 6.5 16H8"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6.500A1.5 1.5 0 0 0 5 7.500v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.500V13"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.500S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4.500h7l9 9-7 7-9-9zM8 8.500h.01"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h2M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M6 18l1.4-1.400M16.6 7.4 18 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.500A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.500z"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6.500A1.5 1.5 0 0 0 5 6.500v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.500c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17.200h.01"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.500M12 7.800h.01"/></symbol><symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.200l2.8 2.8 5.2-6"/></symbol><symbol id="i-badc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v3.500h14V16"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 6v4.500h-4.500M5 18v-4.500h4.500M18.5 10.500A7 7 0 0 0 6.2 8.200M5.5 13.500a7 7 0 0 0 12.3 2.3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v16M6 9a5 5 0 0 0 5 5h7M15 11l3 3-3 3"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.500l8 7M6.5 10v9.500h11V10"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5h11l2.5 8.500V19H4zM4 13.500h4.500a3.5 3.5 0 0 0 7 0H20"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-9M10 19V5M15 19v-6M20 19V8"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13 19 4.500M15.5 8l2.5 2.5"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.500h4l2 2h7A1.5 1.5 0 0 1 20 9v8.500a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500z"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.500h4"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.500H4.500V9M15 4.500h4.500V9M9 19.500H4.500V15M15 19.500h4.500V15"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></symbol><symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6m0 0 4-4m-4 4 4 4"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.7 4.800L17.5 10.500l-4.8 1.700L11 17l-1.7-4.800L4.5 10.500l4.8-1.700zM18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-select" viewBox="0 0 24 24"><path d="M5 5h3M5 19h3M6.5 5v14M11 8h8M11 12h8M11 16h5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4m0 0-3.5 3.500M12 4l3.5 3.500M7 10.500H5.500v9h13v-9H17"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="1.5"/><path d="M9 20h6M12 16.500V20"/></symbol><symbol id="i-window" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol></svg>
+<!-- 每个 section 是一个状态；地址里的 #id 决定显示哪一个，例如 mobile-frames.html#add。直接打开本文件、不带 # 时什么都不显示。 -->
+<section class="mstate" id="idle">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张<i></i></button></div></header>
+<main class="stage home">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta ph" role="textbox">搜索，或输入 / 使用命令</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="quick" role="group" aria-label="快捷入口">
+  <button><svg class="i s16" aria-hidden="true"><use href="#i-history"/></svg>最近</button><button><svg class="i s16" aria-hidden="true"><use href="#i-code"/></svg>开源</button><button><svg class="i s16" aria-hidden="true"><use href="#i-later"/></svg>待看<em>3</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg>提醒<em class="hot">1</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>加密</button>
+</div><div class="duebox"><div class="section-title"><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg><b>到期的提醒</b><span class="spacer"></span><button class="linkbtn">全部提醒</button></div><div class="reminds">
+<div class="remind overdue">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">给阿里云轻量服务器续费（pkbs 中心机）</div><div class="meta"><span class="due">已到期 · 今天 9:00</span><span class="tag">每年</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div>
+</div></div>
+</main>
+
+</section>
+<section class="mstate" id="results">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta" role="textbox" aria-multiline="true">代码评审</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="filters" role="group" aria-label="筛选">
+  <select class="select sm pill" aria-label="类型"><option>全部类型</option><option>网页</option><option>开源</option><option>笔记</option><option>网址</option><option>备忘</option></select>
+  <select class="select sm pill" aria-label="分类"><option>全部分类</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal</option></select>
+  <select class="select sm pill" aria-label="时间"><option>时间不限</option><option>最近 7 天</option><option>最近 30 天</option><option>最近一年</option></select>
+  <select class="select sm pill" aria-label="来源"><option>全部来源</option><option>自己写的</option><option>外部资料</option></select>
+  <label class="check" title="说不出确切的词、只能描述现象时用；较慢"><input type="checkbox"><span>语义检索</span></label>
+  <label class="check"><input type="checkbox"><span>含私密</span></label>
+  
+</div><div class="out"><div class="section-title">5 条结果 · 关键词<span class="spacer"></span><select class="select sm pill" aria-label="排序"><option>按相关度</option><option>新的在前</option></select></div><div class="results"><article class="result">
+  <button class="result-title" aria-expanded="false">用 Claude Code 做<b>代码评审</b>：团队约定的流程和提示词</button>
+  <div class="meta"><span class="tag">笔记</span><span class="tag">dev</span><span>自己写的</span><span class="sep">11 月 28 日</span></div>
+  
+  <p class="snippet">提交前先让 Agent 过一遍：只看改动的文件，按“正确性 → 可读性 → 测试”三层给意见。<mark>代码评审</mark>的提示词放在仓库里……</p>
+  
+  <div class="acts"><button class="ic" aria-label="编辑：用 Claude Code 做代码评审：团队约定的流程和提示词" title="编辑"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+  
+</article><article class="result">
+  <button class="result-title" aria-expanded="false">google/eng-practices</button>
+  <div class="meta"><span class="tag">开源</span><span class="tag">dev</span><span>★ 20.4k</span><span class="sep">2026-10-02</span></div>
+  <div class="note">备注：评审标准写得最清楚的一份</div>
+  <p class="snippet">Google 的工程实践文档。<mark>Code Review</mark> Developer Guide 分两部分：评审者怎么看一个改动、作者怎么让改动容易被评审……</p>
+  
+  <div class="acts"><button class="ic" aria-label="编辑：google/eng-practices" title="编辑"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+  
+</article><article class="result">
+  <button class="result-title" aria-expanded="false">如何做好一次<b>代码评审</b>：从“挑错”到“共同负责”</button>
+  <div class="meta"><span class="tag">网页</span><span class="tag">reading</span><span class="badge warn">2 处未核实</span><span>sspai.com</span><span class="sep">10 月 9 日</span></div>
+  
+  <p class="snippet">评审不是找茬。作者列了五个容易踩的坑：一次提交太大、只看风格不看逻辑、评论里不给理由……</p>
+  
+  <div class="acts"><button class="ic" aria-label="编辑：如何做好一次代码评审：从“挑错”到“共同负责”" title="编辑"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+  
+</article></div></div>
+</main>
+
+</section>
+<section class="mstate" id="add">
+<div class="mkb"><header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage has-addbar">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox add multi" role="search">
+  <button class="ic plus" aria-pressed="true" aria-label="回到查找（Esc）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta caret" role="textbox" aria-multiline="true">https://sspai.com/post/93210 讲 RAG 评测的，周末看</div></div>
+  <button class="ic go" aria-label="展开输入框"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+  
+</div>
+  <section class="setup" aria-label="添加设置">
+  <div class="setup-head"><span class="lbl">识别为</span><select class="select sm pill on" aria-label="识别为"><option>网页</option><option>开源</option><option>网址</option><option>笔记</option><option>备忘</option><option>提醒</option><option>加密</option><option>文件</option></select><span>1 个链接 · sspai.com</span></div>
+  
+  
+  <div class="setup-grid"><label class="field"><span>分类</span><select class="select"><option>自动</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal（仅本地）</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔"></label><label class="field wide"><span>备注</span><input class="input" value="讲 RAG 评测的，周末看" placeholder="这是什么、为什么存它"></label></div>
+  <div class="setup-foot"><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label><label class="check"><input type="checkbox" checked><span>待看</span></label><span class="spacer"></span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div>
+</section>
+</main>
+<div class="addbar" style="--kb-inset:292px"><span class="sum">网页 · 1 个链接</span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div><div class="kbd-space" aria-hidden="true">系统键盘</div></div>
+</section>
+<section class="mstate" id="slash">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage home">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta caret" role="textbox" aria-multiline="true">/</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="quick" role="group" aria-label="快捷入口">
+  <button><svg class="i s16" aria-hidden="true"><use href="#i-history"/></svg>最近</button><button><svg class="i s16" aria-hidden="true"><use href="#i-code"/></svg>开源</button><button><svg class="i s16" aria-hidden="true"><use href="#i-later"/></svg>待看<em>3</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg>提醒<em class="hot">1</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>加密</button>
+</div>
+</main>
+<div class="drawer-back"></div><div class="menu slash" role="listbox" aria-label="命令">
+  <div class="list">
+  <div class="menu-label">快捷</div>
+  <div class="opt sel" role="option" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg><b>开源</b><span>只在收藏的项目里找</span><code>/ky /github</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><b>网页</b><span>只在归档的网页里找</span><code>/wy /web</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><b>网址</b><span>只在收藏的网址里找</span><code>/wz /url</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg><b>笔记</b><span>只在笔记里找</span><code>/bj /note</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-memo"/></svg><b>备忘</b><span>只在备忘里找</span><code>/bw /memo</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><b>提醒</b><span>列出提醒</span><code>/tx /remind</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-later"/></svg><b>待看</b><span>列出还没看的</span><code>/dk /later</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><b>加密</b><span>按标签找保险箱里的内容</span><code>/jm /enc</code></div>
+  <div class="opt off" role="option" aria-selected="false" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-import"/></svg><b>导入</b><span>只能在添加时用</span><code>/dr /import</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-history"/></svg><b>最近</b><span>按时间列出最近的内容</span><code>/zj /recent</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><b>排行</b><span>开源项目按星标数排</span><code>/ph /top</code></div>
+  <div class="opt" role="option" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><b>回顾</b><span>这一周存了什么，哪些还没看</span><code>/hg /review</code></div>
+  
+  </div>
+  <div class="foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 确认</span><span><kbd>Esc</kbd> 关闭</span></div>
+</div>
+</section>
+<section class="mstate" id="remind">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><span class="cmdchip">/提醒<button aria-label="去掉 /提醒"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><div class="ta ph" role="textbox"><span class="caret"></span>在提醒里找</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="out"><div class="section-title">未完成的提醒 4 条<span class="spacer"></span></div><div class="reminds">
+<div class="remind overdue">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">给阿里云轻量服务器续费（pkbs 中心机）</div><div class="meta"><span class="due">已到期 · 今天 9:00</span><span class="tag">每年</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div>
+<div class="remind">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">周会前把评测结果贴到文档里</div><div class="meta"><span>明天 周一 9:30</span><span class="tag">每周一</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div>
+<div class="remind">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">体检</div><div class="meta"><span>12 月 12 日 周六 8:00</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div>
+<div class="remind">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">交房租 4200</div><div class="meta"><span>1 月 1 日 周五 9:00</span><span class="tag">每月</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div></div></div>
+</main>
+
+</section>
+<section class="mstate" id="vault">
+<div class="mkb"><header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage has-addbar">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox add multi" role="search">
+  <button class="ic plus" aria-pressed="true" aria-label="回到查找（Esc）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><span class="cmdchip">/加密<button aria-label="去掉 /加密"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><div class="ta caret" role="textbox" aria-multiline="true">账号 zhang.wei
+密码 ••••••••••••••</div></div>
+  <button class="ic go" aria-label="展开输入框"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+  
+</div>
+  <section class="setup" aria-label="添加设置">
+  <div class="setup-head"><span class="lbl">识别为</span><select class="select sm pill on" aria-label="识别为"><option>加密</option><option>网页</option><option>开源</option><option>网址</option><option>笔记</option><option>备忘</option><option>提醒</option><option>文件</option></select><span><svg class="i s14" aria-hidden="true"><use href="#i-lock"/></svg> 在这台设备上加密，服务器只存密文</span></div>
+  
+  
+  <div class="setup-grid"><label class="field wide"><span>标签（明文，别把密码本身写进去）</span><input class="input" value="公司 VPN 账号" placeholder="例如：公司 VPN 账号"></label></div>
+  <div class="setup-foot"><span class="spacer"></span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div>
+</section>
+</main>
+<div class="addbar" style="--kb-inset:292px"><span class="sum">加密 · 存入保险箱</span><button class="btn ghost">取消</button><button class="btn primary">加密并添加</button></div><div class="kbd-space" aria-hidden="true">系统键盘</div></div>
+</section>
+<section class="mstate" id="vaultlist">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><span class="cmdchip">/加密<button aria-label="去掉 /加密"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><div class="ta ph" role="textbox"><span class="caret"></span>按标签找</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="out"><div class="section-title"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg><b>保险箱</b> 3 条 · 只按标签找<span class="spacer"></span></div><div class="reminds"><div class="remind vrow">
+  <span class="lock"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></span>
+  <div class="body"><div class="text">公司 VPN 账号</div><div class="meta"><span>12 月 2 日</span><span class="sep"><code>v_8k2m</code></span></div></div>
+  <div class="row"><button class="btn sm ghost">改标签</button><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div><div class="remind vrow">
+  <span class="lock"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></span>
+  <div class="body"><div class="text">阿里云 RAM 子账号 AccessKey</div><div class="meta"><span>11 月 21 日</span><span class="sep"><code>v_3fq9</code></span></div></div>
+  <div class="row"><button class="btn sm ghost">改标签</button><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div><div class="remind vrow">
+  <span class="lock"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></span>
+  <div class="body"><div class="text">护照号</div><div class="meta"><span>10 月 30 日</span><span class="sep"><code>v_x71c</code></span></div></div>
+  <div class="row"><button class="btn sm ghost">改标签</button><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div></div><p class="help">内容要在电脑的浏览器扩展或命令行里查看。</p></div>
+</main>
+
+</section>
+<section class="mstate" id="share">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage has-addbar">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox add multi" role="search">
+  <button class="ic plus" aria-pressed="true" aria-label="回到查找（Esc）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta" role="textbox" aria-multiline="true">https://mp.weixin.qq.com/s/Zk3xQ0aB9</div></div>
+  <button class="ic go" aria-label="展开输入框"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+  
+</div>
+  <div style="height:12px"></div><div class="banner info" role="status"><svg class="i" aria-hidden="true"><use href="#i-share"/></svg><div class="body">来自“微信”的分享：<b>大模型应用的评测，我们踩过的坑</b></div></div><section class="setup" aria-label="添加设置">
+  <div class="setup-head"><span class="lbl">识别为</span><select class="select sm pill on" aria-label="识别为"><option>网页</option><option>开源</option><option>网址</option><option>笔记</option><option>备忘</option><option>提醒</option><option>加密</option><option>文件</option></select><span>1 个链接 · mp.weixin.qq.com</span></div>
+  
+  
+  <div class="setup-grid"><label class="field"><span>分类</span><select class="select"><option>自动</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal（仅本地）</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔"></label><label class="field wide"><span>备注</span><input class="input" value="" placeholder="这是什么、为什么存它"></label></div>
+  <div class="setup-foot"><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label><label class="check"><input type="checkbox"><span>待看</span></label><span class="spacer"></span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div>
+</section>
+</main>
+<div class="addbar" style="--kb-inset:0px"><span class="sum">网页 · 1 个链接</span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div>
+</section>
+<section class="mstate" id="shared">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta ph" role="textbox">搜索，或输入 / 使用命令</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="out"><div class="card tasks"><div class="tasks-head"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>1 个失败</b></div><div class="task"><div class="state"><span class="badge bad">失败</span></div><div class="body"><div class="t">https://mp.weixin.qq.com/s/Zk3xQ0aB9</div><div class="why bad">抓取失败：页面要求验证。在电脑上用浏览器扩展保存这一页，或者先存为网址。</div><div class="row" style="margin-top:8px"><button class="btn sm">重试</button><button class="btn sm">存为网址</button></div></div></div></div></div>
+</main>
+
+</section>
+<section class="mstate" id="menu">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张<i></i></button></div></header>
+<main class="stage home">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta ph" role="textbox">搜索，或输入 / 使用命令</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="quick" role="group" aria-label="快捷入口">
+  <button><svg class="i s16" aria-hidden="true"><use href="#i-history"/></svg>最近</button><button><svg class="i s16" aria-hidden="true"><use href="#i-code"/></svg>开源</button><button><svg class="i s16" aria-hidden="true"><use href="#i-later"/></svg>待看<em>3</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg>提醒<em class="hot">1</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>加密</button>
+</div>
+</main>
+<div class="drawer-back"></div><div class="menu amenu" role="menu">
+  <div class="who"><div><b>张的 MacBook</b><small>管理员 · 可读私密</small></div></div>
+  <a class="menu-item" role="menuitem" href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>待处理<span class="end"><span class="count warn">3</span></span></a>
+  
+  <hr>
+  <div class="theme"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg><span>外观</span><div class="seg sm" role="radiogroup" aria-label="外观"><button role="radio" aria-checked="true">跟随系统</button><button role="radio" aria-checked="false">浅色</button><button role="radio" aria-checked="false">深色</button></div></div>
+  <button class="menu-item" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>手机使用</button>
+  
+  <hr>
+  <div class="menu-item" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg>管理功能请在电脑上使用</div>
+  <button class="menu-item" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg>退出登录</button>
+</div>
+</section>
+<section class="mstate" id="narrow">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header><div class="narrow" style="min-height:560px"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><b>管理功能请在电脑上使用</b><p>手机上可以查找、阅读和添加。待处理的 3 篇文档要在电脑上确认。</p><a class="btn primary" href="#">回到主页</a></div></div>
+</section>
+<section class="mstate" id="edit">
+<aside class="drawer on" role="dialog" aria-label="编辑"><div class="drawer-head"><button class="ic" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><h3>编辑</h3><span class="spacer"></span><button class="ic" aria-label="更多：放进待看、删除"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+<div class="drawer-body"><div class="seg block"><button class="on">内容</button><button>历史版本<span class="count">3</span></button></div>
+<label class="field"><span>标题</span><input class="input" value="用 Claude Code 做代码评审：团队约定的流程和提示词" placeholder=""></label><label class="field"><span>分类</span><select class="select"><option>dev</option></select></label><label class="field"><span>标签</span><input class="input" value="代码评审，claude-code，团队流程" placeholder=""></label><label class="field"><span>备注</span><input class="input" value="" placeholder="这是什么、为什么存它"></label>
+<label class="field grow"><span>正文（Markdown）</span><textarea class="input code">## 什么时候用
+
+提交合并请求之前，或者接手别人的改动、需要快速判断能不能合的时候。
+
+## 步骤
+
+1. 在仓库根目录运行 `/review`，只传改动的文件。</textarea></label></div>
+<div class="drawer-foot"><button class="btn" style="flex:1">取消</button><button class="btn primary" style="flex:2">保存</button></div></aside>
+</section>
+<section class="mstate" id="login">
+<header class="topbar"><span class="spacer"></span><button class="btn sm">登录</button></header>
+<main class="stage home">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta" role="textbox" aria-multiline="true">代码评审</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  
+</main>
+<div class="overlay"><form class="dialog login-card"><h3>登录</h3><p>输入这台设备的访问令牌。</p><input class="input lg mono is-focus" type="password" placeholder="kb_…" aria-label="访问令牌"><button class="btn primary lg block">登录</button><details><summary>没有令牌？</summary></details></form></div>
+</section>
+<section class="mstate" id="dark" data-theme="dark">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张<i></i></button></div></header>
+<main class="stage home">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta ph" role="textbox">搜索，或输入 / 使用命令</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="quick" role="group" aria-label="快捷入口">
+  <button><svg class="i s16" aria-hidden="true"><use href="#i-history"/></svg>最近</button><button><svg class="i s16" aria-hidden="true"><use href="#i-code"/></svg>开源</button><button><svg class="i s16" aria-hidden="true"><use href="#i-later"/></svg>待看<em>3</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg>提醒<em class="hot">1</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>加密</button>
+</div><div class="duebox"><div class="section-title"><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg><b>到期的提醒</b><span class="spacer"></span><button class="linkbtn">全部提醒</button></div><div class="reminds">
+<div class="remind overdue">
+  <button class="tick" aria-label="完成" title="完成"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <div class="body"><div class="text">给阿里云轻量服务器续费（pkbs 中心机）</div><div class="meta"><span class="due">已到期 · 今天 9:00</span><span class="tag">每年</span></div></div>
+  <div class="row"><select class="select sm pill" aria-label="推迟"><option>推迟…</option><option>1 小时后</option><option>晚上 8 点</option><option>明天 9 点</option><option>一周后</option></select><button class="ic sq" aria-label="删除" title="删除"><svg class="i s16" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+</div>
+</div></div>
+</main>
+
+</section>
+<section class="mstate" id="reader" data-theme="dark">
+<header class="topbar"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage">
+  <h1 class="logo"><svg class="wordmark" height="64" width="142.2" viewBox="0 -2 80 36" role="img" aria-label="pkbs"><g fill="none" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0 0)" d="M2 8V32M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--accent)"/><path transform="translate(23.2 0)" d="M2 0V24M2 17.5 11.5 8M5.6 14 12.5 24" stroke="var(--text)"/><path transform="translate(41.4 0)" d="M2 0V24M2 16a8 8 0 1 0 16 0a8 8 0 1 0-16 0" stroke="var(--text)"/><path transform="translate(64.6 0)" d="M11.6 11.2C10.4 9 8.6 8 6.6 8C3.8 8 2 9.6 2 11.8C2 17 12 14.6 12 20C12 22.4 9.9 24 7 24C4.6 24 2.6 22.8 1.6 20.6" stroke="var(--text)"/></g></svg></h1>
+  <div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta" role="textbox" aria-multiline="true">代码评审</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div>
+  <div class="filters" role="group" aria-label="筛选">
+  <select class="select sm pill" aria-label="类型"><option>全部类型</option><option>网页</option><option>开源</option><option>笔记</option><option>网址</option><option>备忘</option></select>
+  <select class="select sm pill" aria-label="分类"><option>全部分类</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal</option></select>
+  <select class="select sm pill" aria-label="时间"><option>时间不限</option><option>最近 7 天</option><option>最近 30 天</option><option>最近一年</option></select>
+  <select class="select sm pill" aria-label="来源"><option>全部来源</option><option>自己写的</option><option>外部资料</option></select>
+  <label class="check" title="说不出确切的词、只能描述现象时用；较慢"><input type="checkbox"><span>语义检索</span></label>
+  <label class="check"><input type="checkbox"><span>含私密</span></label>
+  
+</div><div class="out"><div class="results"><article class="result">
+  <button class="result-title" aria-expanded="true">用 Claude Code 做<b>代码评审</b>：团队约定的流程和提示词</button>
+  <div class="meta"><span class="tag">笔记</span><span class="tag">dev</span><span>自己写的</span><span class="sep">11 月 28 日</span></div>
+  
+  
+  
+  <div class="acts"><button class="ic" aria-label="编辑：用 Claude Code 做代码评审：团队约定的流程和提示词" title="编辑"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+  <div class="reader"><div class="reader-bar"><span class="tag">流程卡</span><span>第 1–34 行，共 212 行</span><span class="spacer"></span><button class="ic sq" aria-label="收起"><svg class="i s16" aria-hidden="true"><use href="#i-up"/></svg></button></div><div class="prose"><h2>步骤</h2><ol><li>在仓库根目录运行 <code>/review</code>，只传改动的文件。</li><li>先看“正确性”一层的意见，逐条确认或驳回。</li></ol><pre><code>git diff --name-only origin/main... | xargs claude -p "/review"</code></pre></div><div class="reader-foot"><button class="btn sm">读原文</button><span class="spacer"></span><a class="btn sm ghost" href="#">打开来源</a></div></div>
+</article><article class="result">
+  <button class="result-title" aria-expanded="false">google/eng-practices</button>
+  <div class="meta"><span class="tag">开源</span><span class="tag">dev</span><span>★ 20.4k</span><span class="sep">2026-10-02</span></div>
+  <div class="note">备注：评审标准写得最清楚的一份</div>
+  <p class="snippet">Google 的工程实践文档。<mark>Code Review</mark> Developer Guide 分两部分：评审者怎么看一个改动、作者怎么让改动容易被评审……</p>
+  
+  <div class="acts"><button class="ic" aria-label="编辑：google/eng-practices" title="编辑"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+  
+</article></div></div>
+</main>
+
+</section>
+</body>
+</html>

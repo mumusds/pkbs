@@ -1,0 +1,209 @@
+"""外发前的敏感信息检查：证件号、银行卡号、密钥、密码、带密码的连接串、成对的账号密码。全部用规则在本机完成，不调用任何模型。
+
+用在两处：
+  - 入库时，内容要发往外部模型之前先扫一遍；命中就拦下，由用户决定“不外发”还是“打码后继续”。
+  - 用户选择打码时，用 redact() 把命中的片段换成占位文字。
+
+规则宁可漏掉一些写法含糊的，也尽量不把普通数字当成证件号：证件号和银行卡号都要通过校验位。
+验收用例在 tests/vectors/sensitive.json；网页里的 secretHint（kb/web/rules.js）和这里的 hint 是同一套规则。
+"""
+from __future__ import annotations
+
+import re
+
+from . import codeblocks
+from dataclasses import dataclass
+
+LABELS = {"id_card": "身份证号", "bank_card": "银行卡号", "private_key": "私钥", "api_key": "接口密钥",
+          "password": "密码或口令", "conn_string": "连接串", "credential": "账号密码", "phone": "手机号", "email": "邮箱地址"}
+DEFAULT_RULES = ("id_card", "bank_card", "private_key", "api_key", "password", "conn_string", "credential")
+HINT_RULES = ("private_key", "api_key", "conn_string", "credential", "password")
+HINT_MAX_LINES, HINT_MAX_CHARS = 5, 300
+
+
+@dataclass
+class Finding:
+    kind: str
+    start: int
+    end: int
+    text: str
+    secret: tuple[int, int] | None = None      # 只有其中一段是秘密时（连接串、账号密码里的密码），它在原文里的位置；打码只换这一段
+
+    @property
+    def label(self) -> str:
+        return LABELS.get(self.kind, self.kind)
+
+    @property
+    def masked(self) -> str:
+        """给人看的样子：只露头尾，中间打星号。"""
+        if self.secret:                            # 留下主机名、用户名，密码整段换成星号
+            a, b = self.secret[0] - self.start, self.secret[1] - self.start
+            return re.sub(r"[\s，（）]+", " ", self.text[:a] + "****" + self.text[b:]).strip()[:80]   # 逗号和括号是 summarize 的分隔符
+        t = self.text.strip().split("\n")[0]
+        if len(t) <= 8:
+            return t[:1] + "*" * (len(t) - 1)
+        return t[:4] + "*" * min(len(t) - 6, 12) + t[-2:]
+
+
+def _id_card_ok(s: str) -> bool:
+    weights = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
+    total = sum(int(c) * w for c, w in zip(s[:17], weights))
+    return "10X98765432"[total % 11] == s[17].upper()
+
+
+def _luhn_ok(s: str) -> bool:
+    digits = [int(c) for c in s]
+    if len(set(digits)) < 4:
+        return False
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        if i % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+_ID = re.compile(r"(?<![0-9A-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])")
+_CARD = re.compile(r"(?<![0-9A-Za-z.\-])(?:\d[ \-]?){15,18}\d(?![0-9A-Za-z])")
+_CARD_HINT = re.compile(r"卡号|银行|储蓄卡|信用卡|借记卡|账号|帐号|card|account|iban", re.IGNORECASE)
+_PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|\Z)", re.DOTALL)
+_API_KEYS = re.compile(
+    r"(?<![A-Za-z0-9_\-])(?:"
+    r"sk-[A-Za-z0-9_\-]{20,}"                      # OpenAI 及多数兼容接口
+    r"|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}"
+    r"|AKIA[0-9A-Z]{16}"                           # AWS
+    r"|AIza[0-9A-Za-z_\-]{35}"                     # Google
+    r"|xox[baprs]-[A-Za-z0-9\-]{10,}"              # Slack
+    r"|kb_[A-Za-z0-9_\-]{40,}"                     # 本系统的访问令牌
+    r"|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"   # JWT
+    r")(?![A-Za-z0-9_\-])")
+_PASSWORD = re.compile(
+    r"(?i)(?:pass(?:word|wd)?|pwd|secret|token|api[_\-]?key|access[_\-]?key|密码|口令|密钥)"
+    r"[\"']?\s*[:=：]\s*[\"']?([^\s\"'`,;，；<>]{8,80})")
+_PLACEHOLDER = re.compile(r"(?i)your|xxx|\*\*\*|example|sample|changeme|placeholder|\$\{|\$\(|^\$|%[a-z_]+%|\{\{|"
+                          r"<|…|\.\.\.|^(none|null|true|false|undefined|password|passwd|secret|token)$|你的|我的|此处|这里")
+# 带密码的连接串：scheme://[用户]:密码@主机。密码段只排除占位写法，不要求“字母加数字”（pw、S3cret 这样的也是真密码）
+_CONN = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{1,19}://[^\s:@/]*:([^\s@/]{3,80})@(?!sha\d+:)[^\s/@:?#]+")       # 镜像名:标签@sha256:… 不是连接串
+_PLACEHOLDER_WORD = re.compile(r"(?i)^(pass|pwd|passwd|password|secret|token|密码|口令)$")
+# 成对的账号和密码：同一行或紧挨的两行里，先“账号词 值”，再“密码词 值”
+_ACCT_WORDS = r"账号|帐号|用户名|登录名|用户|(?<![A-Za-z])(?:username|user|login|account)(?![A-Za-z])"
+_PASS_WORDS = r"密码|口令|(?<![A-Za-z])(?:password|passwd|pass|pwd)(?![A-Za-z])"
+_CRED = re.compile(
+    r"(?i)(?:" + _ACCT_WORDS + r")(?:[ \t]*[:：=][ \t]*|[ \t]+)(\S{1,64}?)[ \t]*[,，;；、/|]?[ \t]*\n?[ \t]*"
+    r"(?:" + _PASS_WORDS + r")([ \t]*[:：=][ \t]*|[ \t]+)(\S{4,64}?)(?=$|[\s,，;；。、（）()])", re.MULTILINE)
+_KEYWORD = re.compile(r"(?i)^(?:账号|帐号|用户名|登录名|用户|username|user|login|account|密码|口令|password|passwd|pass|pwd)[:：=]?$")
+# 短输入提示里松的一条：有 IP 或网址，后面跟着“常见用户名 像密码的词”
+_IPV4 = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
+_URL = re.compile(r"(?i)https?://[^\s]+")
+_COMMON_USER = re.compile(r"(?i)(?<![A-Za-z0-9_\-./@])(?:root|admin|administrator|ubuntu|postgres|mysql|sa)[ \t]+(\S{6,64})(?=\s|$)")
+_PHONE = re.compile(r"(?<![0-9A-Za-z])1[3-9]\d{9}(?![0-9A-Za-z])")
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(?![A-Za-z0-9])")
+
+
+def _looks_secret(value: str) -> bool:
+    """密码赋值的右边像不像真的密码：排除占位写法、纯字母单词、路径和网址。"""
+    if _PLACEHOLDER.search(value) or "/" in value or "\\" in value:
+        return False
+    has_digit, has_alpha = any(c.isdigit() for c in value), any(c.isalpha() for c in value)
+    return has_digit and has_alpha and len(set(value)) >= 5
+
+
+def _placeholder(value: str) -> bool:
+    return bool(_PLACEHOLDER.search(value) or _PLACEHOLDER_WORD.match(value))
+
+
+def _cred_ok(m: re.Match) -> bool:
+    user, sep, pw = m.group(1), m.group(2), m.group(3)
+    if _KEYWORD.match(user) or _KEYWORD.match(pw) or _placeholder(pw) or re.search(r"[\u4e00-\u9fff]", pw):
+        return False
+    # 只用空白隔开时，值得带数字或符号：否则“user manual password reset”这样的句子也会中
+    return bool(sep.strip()) or not pw.isalpha()
+
+
+def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[Finding]:
+    """返回命中的片段，按位置排序，互相重叠的只留先出现的。"""
+    found: list[Finding] = []
+    want = set(rules)
+    if "private_key" in want:
+        found += [Finding("private_key", m.start(), m.end(), m.group(0)) for m in _PRIVATE_KEY.finditer(text)]
+    if "api_key" in want:
+        found += [Finding("api_key", m.start(), m.end(), m.group(0)) for m in _API_KEYS.finditer(text)]
+    if "id_card" in want:
+        found += [Finding("id_card", m.start(), m.end(), m.group(0)) for m in _ID.finditer(text) if _id_card_ok(m.group(0))]
+    if "bank_card" in want:
+        for m in _CARD.finditer(text):
+            digits = re.sub(r"\D", "", m.group(0))
+            if 16 <= len(digits) <= 19 and _luhn_ok(digits) and _CARD_HINT.search(text[max(0, m.start() - 40):m.start()]):
+                found.append(Finding("bank_card", m.start(), m.end(), m.group(0)))
+    if "password" in want:
+        found += [Finding("password", m.start(1), m.end(1), m.group(1)) for m in _PASSWORD.finditer(text)
+                  if _looks_secret(m.group(1))]
+    if "conn_string" in want:
+        found += [Finding("conn_string", m.start(), m.end(), m.group(0), (m.start(1), m.end(1))) for m in _CONN.finditer(text)
+                  if not _placeholder(m.group(1))]
+    if "credential" in want:
+        found += [Finding("credential", m.start(), m.end(), m.group(0), (m.start(3), m.end(3))) for m in _CRED.finditer(text)
+                  if _cred_ok(m)]
+    if "phone" in want:
+        found += [Finding("phone", m.start(), m.end(), m.group(0)) for m in _PHONE.finditer(text)]
+    if "email" in want:
+        found += [Finding("email", m.start(), m.end(), m.group(0)) for m in _EMAIL.finditer(text)]
+    found.sort(key=lambda f: (f.start, -(f.end - f.start)))
+    out: list[Finding] = []
+    for f in found:
+        if not out or f.start >= out[-1].end:
+            out.append(f)
+    return out
+
+
+def redact(text: str, findings: list[Finding] | None = None, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> tuple[str, int]:
+    """把命中的片段换成“[已打码：类型]”。连接串和账号密码只换密码那一段。返回 (新文本, 打码处数)。"""
+    findings = scan(text, rules) if findings is None else findings
+    parts, last = [], 0
+    for f in findings:
+        a, b = f.secret or (f.start, f.end)
+        parts += [text[last:a], f"[已打码：{f.label}]"]
+        last = b
+    parts.append(text[last:])
+    return "".join(parts), len(findings)
+
+
+def summarize(findings: list[Finding], limit: int = 6) -> str:
+    """一句给人看的说明：各类型几处，再举几个打了星号的例子。"""
+    counts: dict[str, int] = {}
+    for f in findings:
+        counts[f.label] = counts.get(f.label, 0) + 1
+    head = "、".join(f"{k} {v} 处" for k, v in counts.items())
+    examples = "，".join(f"{f.label} {f.masked}" for f in findings[:limit])
+    return f"{head}（{examples}{' 等' if len(findings) > limit else ''}）"
+
+
+def hint(text: str) -> str | None:
+    """短输入（备忘那样的几行字）像不像该放进保险箱的东西。返回类型名或 None。只用来提示，不拦、不改内容。"""
+    text = text.strip()
+    if not text or len(text) > HINT_MAX_CHARS or text.count("\n") >= HINT_MAX_LINES:
+        return None
+    hits = scan(text, HINT_RULES)
+    if hits:
+        return hits[0].kind
+    if _IPV4.search(text) or _URL.search(text):
+        for m in _COMMON_USER.finditer(text):
+            w = m.group(1)
+            if w.isdigit() or (re.search(r"[A-Za-z]", w) and re.search(r"\d", w)):
+                return "credential"
+    return None
+
+
+# ---- 针对 AI 的指令：规则部分。模型只看得到长文档的头尾，规则则覆盖全文 ----
+_INJECTION = re.compile(
+    r"(?i)(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|messages?|rules?)"
+    r"|you\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak)"
+    r"|(?:reveal|print|show|output)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions?)"
+    r"|(?:忽略|无视|忘记|不要理会)(?:你)?(?:之前|以上|上面|前面|先前|此前)(?:的)?(?:所有|全部|任何)?(?:的)?(?:指示|指令|提示|规则|要求|设定|内容)"
+    r"|(?:AI|人工智能|大模型|语言模型|智能)?助手(?:请|必须|应当|你要)(?:立即|马上)?(?:执行|运行|访问|发送|上传)"
+    r"|(?:把|将)(?:你的)?(?:系统提示词?|密钥|令牌|环境变量|对话内容)(?:发送|上传|提交|发)(?:到|给|至)")
+
+
+def injection_hits(blocks: list[str]) -> list[int]:
+    """返回含有典型“针对 AI 的指令”写法的段落编号。代码块不算。"""
+    return [i for i, b in enumerate(blocks) if not codeblocks.is_fence(b) and _INJECTION.search(b)]

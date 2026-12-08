@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://github.com/handwritten/repo/issues/1",
+    "kind": "raw",
+    "structure": "README 和议题正文（同一种渲染）：div.highlight-source-xxx > pre，没有声明语言的是 div.snippet-clipboard-content；都带复制按钮",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://github.com/handwritten/repo/blob/main/main.go",
+    "kind": "raw",
+    "structure": "文件页（旧版界面）：table.js-file-line-container，每行一个 tr，行号在 td.blob-num",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

@@ -1,0 +1,296 @@
+{
+ "note": "斜杠命令的匹配。规则：/ 后面到第一个空白之前的是命令词，转小写；命令的名字或任何一个别名以它开头就命中；结果按 table 的顺序。排行、回顾两行和用到它们的用例属于 T18、T21，这两行各带 task；任务还在运行器的 PENDING 里时，运行器把这一行从表里拿掉、把它的名字从各条 expect 里拿掉再比较。",
+ "table": [
+  {
+   "name": "开源",
+   "aliases": [
+    "ky",
+    "github",
+    "repo",
+    "g"
+   ]
+  },
+  {
+   "name": "网页",
+   "aliases": [
+    "wy",
+    "web",
+    "article",
+    "w"
+   ]
+  },
+  {
+   "name": "网址",
+   "aliases": [
+    "wz",
+    "url",
+    "link",
+    "u"
+   ]
+  },
+  {
+   "name": "笔记",
+   "aliases": [
+    "bj",
+    "note",
+    "doc",
+    "b"
+   ]
+  },
+  {
+   "name": "备忘",
+   "aliases": [
+    "bw",
+    "memo",
+    "m"
+   ]
+  },
+  {
+   "name": "提醒",
+   "aliases": [
+    "tx",
+    "remind",
+    "t"
+   ]
+  },
+  {
+   "name": "待看",
+   "aliases": [
+    "dk",
+    "later",
+    "d"
+   ]
+  },
+  {
+   "name": "加密",
+   "aliases": [
+    "jm",
+    "enc",
+    "secret",
+    "j"
+   ]
+  },
+  {
+   "name": "导入",
+   "aliases": [
+    "dr",
+    "import",
+    "i"
+   ]
+  },
+  {
+   "name": "最近",
+   "aliases": [
+    "zj",
+    "recent",
+    "z"
+   ]
+  },
+  {
+   "name": "排行",
+   "aliases": [
+    "ph",
+    "top",
+    "rank",
+    "p"
+   ],
+   "since": "0.6",
+   "task": "T18",
+   "find_only": true
+  },
+  {
+   "name": "回顾",
+   "aliases": [
+    "hg",
+    "review",
+    "h"
+   ],
+   "since": "0.6",
+   "task": "T21",
+   "find_only": true
+  }
+ ],
+ "match": [
+  {
+   "token": "",
+   "expect": [
+    "开源",
+    "网页",
+    "网址",
+    "笔记",
+    "备忘",
+    "提醒",
+    "待看",
+    "加密",
+    "导入",
+    "最近",
+    "排行",
+    "回顾"
+   ],
+   "why": "只输入了 /：按表里的顺序全列出来"
+  },
+  {
+   "token": "ky",
+   "expect": [
+    "开源"
+   ]
+  },
+  {
+   "token": "g",
+   "expect": [
+    "开源"
+   ]
+  },
+  {
+   "token": "github",
+   "expect": [
+    "开源"
+   ]
+  },
+  {
+   "token": "开",
+   "expect": [
+    "开源"
+   ]
+  },
+  {
+   "token": "w",
+   "expect": [
+    "网页",
+    "网址"
+   ],
+   "why": "w 是网页的单字母键，也是 wz、web 的开头"
+  },
+  {
+   "token": "wz",
+   "expect": [
+    "网址"
+   ]
+  },
+  {
+   "token": "u",
+   "expect": [
+    "网址"
+   ]
+  },
+  {
+   "token": "b",
+   "expect": [
+    "笔记",
+    "备忘"
+   ]
+  },
+  {
+   "token": "bw",
+   "expect": [
+    "备忘"
+   ]
+  },
+  {
+   "token": "m",
+   "expect": [
+    "备忘"
+   ]
+  },
+  {
+   "token": "t",
+   "expect": [
+    "提醒",
+    "排行"
+   ],
+   "why": "t 是提醒的单字母键，也是 top 的开头"
+  },
+  {
+   "token": "tx",
+   "expect": [
+    "提醒"
+   ]
+  },
+  {
+   "token": "d",
+   "expect": [
+    "笔记",
+    "待看",
+    "导入"
+   ],
+   "why": "doc、dk、dr"
+  },
+  {
+   "token": "j",
+   "expect": [
+    "加密"
+   ]
+  },
+  {
+   "token": "i",
+   "expect": [
+    "导入"
+   ]
+  },
+  {
+   "token": "z",
+   "expect": [
+    "最近"
+   ]
+  },
+  {
+   "token": "r",
+   "expect": [
+    "开源",
+    "提醒",
+    "最近",
+    "排行",
+    "回顾"
+   ],
+   "why": "repo、remind、recent、rank、review"
+  },
+  {
+   "token": "ph",
+   "expect": [
+    "排行"
+   ]
+  },
+  {
+   "token": "p",
+   "expect": [
+    "排行"
+   ]
+  },
+  {
+   "token": "top",
+   "expect": [
+    "排行"
+   ]
+  },
+  {
+   "token": "hg",
+   "expect": [
+    "回顾"
+   ]
+  },
+  {
+   "token": "h",
+   "expect": [
+    "回顾"
+   ]
+  },
+  {
+   "token": "review",
+   "expect": [
+    "回顾"
+   ]
+  },
+  {
+   "token": "x",
+   "expect": [],
+   "why": "没有命令匹配：菜单只剩分类；分类也没有就关掉菜单"
+  },
+  {
+   "token": "KY",
+   "expect": [
+    "开源"
+   ],
+   "why": "不分大小写"
+  }
+ ]
+}

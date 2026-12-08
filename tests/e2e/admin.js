@@ -1,0 +1,186 @@
+/* 后台的浏览器测试（T13c）。用法：node admin.js <任务.json> <结果.json>，任务和结果的格式同 home.js。 */
+'use strict';
+const { main, shot, noOverflow } = require('./home.js');
+
+const go = async (page, job, hash, sel) => {
+  await page.goto(job.base + '/#/admin' + hash);
+  await page.waitForSelector(sel);
+};
+
+const CASES = {
+  /* 每一页都能打开、没有脚本错误；导航、概览的“需要处理” */
+  async tour(page, job) {
+    const out = { pages: {} };
+    await go(page, job, '', '#todo-card');
+    out.nav = await page.locator('.side a.nav').evaluateAll(as => as.map(a => a.textContent));
+    out.navIcons = await page.locator('.side a.nav svg.i').count();
+    await page.waitForFunction(() => !document.getElementById('tags-count').hidden && !document.getElementById('cats-count').hidden);
+    out.counts = await page.evaluate(() => Object.fromEntries(['pending', 'tags', 'cats'].map(k => [k, document.getElementById(k + '-count').textContent])));
+    out.todos = await page.locator('#todo-card .todo').evaluateAll(xs => xs.map(x => x.textContent));
+    out.title = await page.textContent('.main-head h2');
+    await shot(page, job, 'admin-overview', true);
+    for (const [hash, sel, name] of [['/pending', '.split .table tr.click', 'pending'], ['/items', '.split .table tr.click', 'items'], ['/tags', '#tags-all tbody tr', 'tags'],
+      ['/cats', '#cat-suggestions .sugg', 'cats'], ['/tasks', '.page .card', 'tasks'], ['/stats', '.llm-usage', 'stats'], ['/tokens', '.page .table', 'tokens'], ['/system', '.sysrow', 'system']]) {
+      await go(page, job, hash, sel);
+      out.pages[name] = { title: await page.textContent('.main-head h2'), h2s: await page.locator('.page h2').count(), overflow: await noOverflow(page) };
+      if (name === 'pending') { await page.click('.split .table tr.click'); await page.waitForSelector('.pane .pane-title, .pane .held, .pane h3'); out.paneText = await page.textContent('.pane'); }
+      await shot(page, job, 'admin-' + name, true);
+    }
+    await go(page, job, '/nothing', '.page .empty');
+    out.unknown = await page.textContent('.page .empty');
+    return out;
+  },
+
+  /* trash（T20）：侧栏角标、回收站页、放回去、清空 */
+  async trash(page, job) {
+    const out = {};
+    await go(page, job, '/trash', '.table.trash tbody tr');
+    await page.waitForFunction(() => !document.getElementById('trash-count').hidden);
+    out.badge = await page.textContent('#trash-count');
+    out.badgeClass = await page.getAttribute('#trash-count', 'class');
+    out.title = await page.textContent('.main-head h2');
+    out.rows = await page.locator('.table.trash tbody tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('td')].slice(1, 5).map(td => td.textContent)));
+    out.note = await page.textContent('.trash-note');
+    out.foot = await page.textContent('.table-foot');
+    out.clearText = await page.textContent('.toolbar .btn.danger');
+    out.overflow = await noOverflow(page);
+    await shot(page, job, 'admin-trash', true);
+    await page.click('.table.trash tbody tr >> nth=0 >> input[type=checkbox]');
+    out.clearPicked = await page.textContent('.toolbar .btn.danger');
+    await page.click('.table.trash tbody tr >> nth=0 >> input[type=checkbox]');
+    await page.click(`.table.trash tr[data-id="${job.restore}"] .btn.sm:not(.danger)`);     // 放回去：不用确认
+    await page.waitForSelector('.toast .linkbtn');
+    out.restoreToast = await page.textContent('.toast');
+    await page.waitForFunction(() => document.querySelectorAll('.table.trash tbody tr').length === 1);
+    out.badgeAfter = await page.textContent('#trash-count');
+    await page.click('.toast .linkbtn');                                                    // 去看看：全部内容里有它
+    await page.waitForSelector('.split .table tr.click');
+    out.itemsRows = await page.locator('.split .table tr.click').count();
+    out.itemsText = await page.textContent('.split .table tbody');
+    await go(page, job, '/trash', '.table.trash tbody tr');
+    await page.click('.toolbar .btn.danger');
+    await page.waitForSelector('.dialog .actions .btn.danger');
+    out.clearDialog = await page.textContent('.dialog');
+    out.clearFocus = await page.evaluate(() => document.activeElement.textContent);          // 默认焦点在“取消”上
+    await shot(page, job, 'admin-trash-clear');
+    await page.click('.dialog .actions .btn.danger');
+    await page.waitForSelector('.page .empty');
+    out.empty = await page.textContent('.page .empty');
+    out.badgeHidden = await page.evaluate(() => document.getElementById('trash-count').hidden);
+    await shot(page, job, 'admin-trash-empty');
+    // 设置里的保留天数：改成 0 → 回收站页是“已关闭”
+    await go(page, job, '/system', 'input[aria-label="回收站保留天数"]');
+    out.keepDays = await page.inputValue('input[aria-label="回收站保留天数"]');
+    await page.fill('input[aria-label="回收站保留天数"]', '0');
+    await page.click('.card:has(input[aria-label="回收站保留天数"]) .btn.primary');
+    await page.waitForSelector('.toast');
+    await go(page, job, '/trash', '.page .empty');
+    out.closed = await page.textContent('.page .empty');
+    return out;
+  },
+
+  /* 标签页：就地确认的合并、不是重复、手动并入、删别名、看文档 */
+  async tags(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-dupes .dupe');
+    out.groups = await page.locator('#tags-dupes .dupe').evaluateAll(xs => xs.map(x => ({ names: [...x.querySelectorAll('.pick-tag')].map(l => l.textContent), why: x.querySelector('.why').textContent, keep: (x.querySelector('input:checked') || {}).value })));
+    out.singles = await page.locator('#tags-single tbody tr').count();
+    // 第一组：点“合并”只是算篇数，按钮就地变成确认；再点一次才合并
+    const first = page.locator('#tags-dupes .dupe').first();
+    await first.locator('[data-act=merge]').click();
+    await page.waitForFunction(() => /确认合并/.test(document.querySelector('#tags-dupes .dupe [data-act=merge]').textContent));
+    out.armed = await first.locator('[data-act=merge]').textContent();
+    out.dialogsWhileArmed = await page.locator('.overlay').count();
+    await shot(page, job, 'admin-tags-armed', true);
+    await first.locator('[data-act=merge]').click();
+    await page.waitForFunction(n => document.querySelectorAll('#tags-dupes .dupe').length === n - 1, out.groups.length);
+    out.afterMerge = await page.locator('#tags-dupes .dupe').count();
+    // 下一组：不是重复
+    if (out.afterMerge) {
+      await page.locator('#tags-dupes .dupe').first().locator('[data-act=notdup]').click();
+      await page.waitForFunction(n => document.querySelectorAll('#tags-dupes .dupe').length === n - 1, out.afterMerge);
+    }
+    out.afterNotDup = await page.locator('#tags-dupes .dupe').count();
+    // 别名表里多了合并时记下的一条，可以删
+    out.aliasRows = await page.locator('#tags-alias tbody tr').evaluateAll(xs => xs.map(x => x.textContent));
+    // 手动并入：对话框里先算篇数，再确认；不记别名
+    await page.fill('#tags-all input[type=search]', job.manual);
+    await page.locator(`#tags-all tr[data-tag="${job.manual}"] [data-act=into]`).click();
+    await page.waitForSelector('.overlay .dialog');
+    await page.fill('.overlay .dialog .tagbox input', job.manualTo);
+    await page.uncheck('.overlay .dialog .check input');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForFunction(() => /确认并入/.test(document.querySelector('.overlay .dialog .actions .btn.primary').textContent));
+    out.manualArmed = await page.textContent('.overlay .dialog .actions .btn.primary');
+    await shot(page, job, 'admin-tags-into');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    await page.waitForFunction(t => !document.querySelector(`#tags-all tr[data-tag="${t}"]`), job.manual);
+    // 删一条合并时记下的别名
+    const del = page.locator('#tags-alias [data-act=unalias]').first();
+    out.canDeleteAlias = await del.count();
+    if (out.canDeleteAlias) {
+      await del.click();
+      await page.waitForSelector('.overlay .dialog');
+      out.confirmFocus = await page.evaluate(() => document.activeElement.textContent);
+      out.confirmLabel = await page.textContent('.overlay .dialog .actions .btn.danger');
+      await page.click('.overlay .dialog .actions .btn.danger');
+      await page.waitForSelector('.overlay', { state: 'detached' });
+    }
+    // 看文档：跳到“全部内容”，筛选框里填好标签名
+    await page.fill('#tags-all input[type=search]', job.manualTo);
+    await page.locator(`#tags-all tr[data-tag="${job.manualTo}"] [data-act=docs]`).click();
+    await page.waitForSelector('.toolbar input[type=search], .page input[type=search]');
+    out.jump = { hash: await page.evaluate(() => decodeURIComponent(location.hash)), filter: await page.inputValue('.page input[type=search]') };
+    return out;
+  },
+
+  /* 分类页：建议队列的采纳（连同那几篇一起归类）和忽略 */
+  async cats(page, job) {
+    const out = {};
+    await go(page, job, '/cats', '#cat-suggestions .sugg');
+    out.suggestions = await page.locator('#cat-suggestions .sugg').evaluateAll(xs => xs.map(x => x.textContent));
+    await shot(page, job, 'admin-cats-suggest', true);
+    await page.locator(`#cat-suggestions .sugg[data-name="${job.ignore}"] [data-act=ignore]`).click();
+    await page.waitForFunction(n => !document.querySelector(`#cat-suggestions .sugg[data-name="${n}"]`), job.ignore);
+    await page.locator(`#cat-suggestions .sugg[data-name="${job.adopt}"] [data-act=adopt]`).click();
+    await page.waitForFunction(n => !document.querySelector(`#cat-suggestions .sugg[data-name="${n}"]`), job.adopt);
+    out.lastRow = await page.evaluate(() => { const tr = [...document.querySelectorAll('.page .table tbody tr')].filter(r => r.querySelector('input.input')).pop(); return [tr.querySelector('input.input').value, tr.querySelector('textarea').value]; });
+    await page.click('.page .card .btn.primary');
+    await page.waitForFunction(n => state.me.categories.some(c => c.name === n), job.adopt);
+    await page.waitForTimeout(600);
+    return out;
+  },
+
+  /* 新令牌只显示一次：点遮罩和按 Esc 不关 */
+  async token_once(page, job) {
+    const out = {};
+    await go(page, job, '/tokens', '.page form');
+    await page.fill('.page form input.input', job.name);
+    await page.click('.page form button[type=submit]');
+    await page.waitForSelector('.dialog.token-once .secret');
+    out.token = await page.textContent('.dialog.token-once .secret');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    out.stillOpen = await page.locator('.dialog.token-once').count();
+    out.buttons = await page.locator('.dialog.token-once .actions .btn').allTextContents();
+    await shot(page, job, 'admin-token-once');
+    await page.click('.dialog.token-once .actions .btn.primary');
+    await page.waitForFunction(() => document.querySelector('.dialog.token-once .actions .btn.primary').textContent === '已复制');
+    out.afterCopy = await page.locator('.dialog.token-once').count();
+    out.clip = await page.evaluate(() => navigator.clipboard.readText());
+    await page.click('.dialog.token-once .actions .btn:first-child');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    return out;
+  },
+
+  /* 边界状态：窗口太窄、没有管理权限 */
+  async edges(page, job) {
+    await page.goto(job.base + '/#/admin');
+    await page.waitForSelector('.narrow .empty');
+    await shot(page, job, 'admin-edge-' + job.tag);
+    return { text: await page.textContent('.narrow .empty'), side: await page.locator('.side').count(), overflow: await noOverflow(page) };
+  },
+};
+
+main(CASES).catch(e => { console.error(e); process.exit(1); });

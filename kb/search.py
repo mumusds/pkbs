@@ -1,0 +1,320 @@
+"""查询：kb find 和 kb read 的本机实现。kb serve 也调用这里，所以单机和多机的结果格式一致。
+
+find 调用 qmd 搜索并把结果整理成固定的字段；read 直接读索引目录里的文件，按行取片段。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from .config import Config
+from .store import Store
+
+
+class KBError(Exception):
+    """可以直接展示给使用者的错误。"""
+
+    def __init__(self, message: str, code: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def log_query(cfg: Config, record: dict[str, Any]) -> None:
+    """每次查询记一行，供以后评估检索质量（哪些词搜不到、哪些文档常被命中）。"""
+    try:
+        path = cfg.path("state").parent / "queries.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def qmd_env(root: Path) -> dict[str, str]:
+    """qmd 用环境变量 PWD 判断当前目录，从而找到知识库目录里的 .qmd 索引；只改子进程的工作目录不够。"""
+    return {**os.environ, "PWD": str(root)}
+
+
+def _filter(category: str | None, source_type: str | None, trust: str | None) -> dict | None:
+    conds = [{"field": k, "operator": "eq", "value": v}
+             for k, v in (("category", category), ("source_type", source_type), ("trust", trust)) if v]
+    if not conds:
+        return None
+    return conds[0] if len(conds) == 1 else {"operator": "and", "operands": conds}
+
+
+def _qmd(cfg: Config, mode: str, query: str, coll: str, n: int, flt: dict | None, timeout: int,
+         rerank: bool = False) -> list[dict]:
+    cmd = ["qmd", mode, query, "-c", coll, "--format", "json", "-n", str(n)]
+    if flt:
+        cmd += ["--filter", json.dumps(flt, ensure_ascii=False)]
+    if mode == "query" and not rerank:
+        cmd.append("--no-rerank")
+    try:
+        p = subprocess.run(cmd, cwd=cfg.root, env=qmd_env(cfg.root), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise KBError(f"qmd {mode} 超过 {timeout} 秒没有返回（语义检索在没有显卡的机器上较慢）", 504) from None
+    out = p.stdout.strip()
+    start = out.find("[")
+    if p.returncode != 0 or start < 0:
+        if "No results" in out or not out:
+            if p.returncode == 0:
+                return []
+        raise KBError(f"qmd {mode} 失败：{(p.stderr or out).strip()[:300]}", 502)
+    try:
+        return json.loads(out[start:])
+    except ValueError:
+        return []
+
+
+def _deep(cfg: Config, q: str, coll: str, n: int, flt: dict | None, rerank: bool | None = None) -> list[dict]:
+    """语义检索。后台有常驻的 QMD 时走它（不用重新加载模型）；没有则用命令行。
+    rerank=None 时按配置决定要不要重排序（见 qmdd.use_rerank）。"""
+    from . import qmdd
+    timeout = int(cfg["qmd"].get("deep_timeout", 90))
+    rerank = qmdd.use_rerank(cfg) if rerank is None else rerank
+    rows = qmdd.query(cfg, q, coll, n, flt, rerank=rerank, timeout=timeout)
+    if rows is not None:
+        return rows
+    # 结构化写法（自己给出 lex 和 vec），跳过 qmd 用模型扩写查询的那一步，速度快得多
+    return _qmd(cfg, "query", f"lex: {q}\nvec: {q}", coll, n, flt, timeout, rerank=rerank)
+
+
+def _rescore(cfg: Config, q: str, rows: list[dict]) -> list[dict]:
+    """按文档自身的属性微调排序：不调用模型，只用索引里已有的字段。
+
+    QMD 的分数只看文字匹配。这里补上它不知道的事：自己写的比外部采集的可靠；废弃的、已归档的项目、
+    原链接失效的靠后；标题里就有全部查询词的靠前。系数在 [search] 里可调，rescore = false 关闭。"""
+    sc = cfg["search"]
+    if not sc.get("rescore", True) or len(rows) < 2:
+        return rows
+    words = [w for w in re.split(r"\s+", q.lower()) if w]
+
+    def factor(r: dict) -> float:
+        m = r.get("metadata") or {}
+        f = 1.0
+        if m.get("trust") == "own":
+            f *= float(sc.get("own", 1.1))
+        if m.get("status") == "deprecated":
+            f *= float(sc.get("deprecated", 0.5))
+        if m.get("archived") in (True, "true"):
+            f *= float(sc.get("repo_archived", 0.7))
+        elif m.get("stale") in (True, "true"):
+            f *= float(sc.get("stale", 0.9))
+        if m.get("link_dead") in (True, "true"):
+            f *= float(sc.get("link_dead", 0.9))
+        title = str(r.get("title") or "").lower()
+        if words and all(w in title for w in words):
+            f *= float(sc.get("title", 1.15))
+        return f
+
+    for r in rows:
+        if isinstance(r.get("score"), (int, float)):
+            r["qmd_score"] = r["score"]
+            r["score"] = round(r["score"] * factor(r), 3)
+    return sorted(rows, key=lambda r: -(r.get("score") or 0))     # 稳定排序：分数相同的保持 QMD 给的先后
+
+
+HIDDEN_TYPES = {"memo"}        # 个人琐事：不指定类型时不出现在结果里
+BUILTIN_CATEGORIES = {"_collections": "收藏清单的索引页：每份清单收了哪些链接、各自入库到了哪里",
+                      "_links": "网址：只收藏了链接本身，按主题合并成篇",
+                      "_memo": "备忘：随手记的小段文字，默认不参与查找"}
+
+
+def find(cfg: Config, query: str, *, category: str | None = None, source_type: str | None = None,
+         trust: str | None = None, n: int = 5, deep: bool = False, private: bool = False,
+         device: str = "local", log: bool = True, fallback: bool | None = None,
+         rerank: bool | None = None, rescore: bool = True, days: float | None = None,
+         newest: bool = False) -> dict[str, Any]:
+    """返回 {"mode", "results": [...]}。deep=True 用语义检索（慢）；否则先用关键词，没结果时再试语义。
+    后四个参数给 kb eval 用：不记日志、关掉自动改用语义检索、指定是否重排序、关掉属性微调。"""
+    if not shutil.which("qmd"):
+        raise KBError("找不到 qmd 命令：先安装 QMD（npm install -g @tobilu/qmd）", 500)
+    if category and category not in cfg.categories and category not in BUILTIN_CATEGORIES:
+        raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
+    # 以 - 开头的词会被 qmd 当成选项或排除条件：去掉前导横线
+    q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query).strip()
+    if not q:
+        raise KBError("查询不能为空")
+    coll = cfg["qmd"]["private_collection"] if private else cfg["qmd"]["collection"]
+    flt = _filter(category, source_type, trust)
+    n = max(1, min(int(n), 20))
+    t0 = time.time()
+    use_rescore = rescore and cfg["search"].get("rescore", True)
+    ask = min(n + 5, 25) if use_rescore else n        # 多要几条，微调排序后再截
+    if days or newest:
+        ask = 25                                       # 按时间筛或排：先多要，再在结果里处理
+    mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
+        else ("search", _qmd(cfg, "search", q, coll, ask, flt, 30))
+    fell_back = False
+    if not rows and not deep and (cfg["qmd"].get("deep_fallback", True) if fallback is None else fallback):
+        try:                               # 关键词没有命中：换语义检索再试一次
+            rows, mode, fell_back = _deep(cfg, q, coll, ask, flt, rerank), "query", True
+        except KBError:
+            pass
+    if use_rescore:
+        rows = _rescore(cfg, q, rows)
+    if source_type not in HIDDEN_TYPES and category != "_memo":
+        rows = [r for r in rows if (r.get("metadata") or {}).get("source_type") not in HIDDEN_TYPES]
+    when = lambda r: str((r.get("metadata") or {}).get("updated_at") or (r.get("metadata") or {}).get("captured_at") or "")[:10]
+    if days:
+        since = time.strftime("%Y-%m-%d", time.localtime(time.time() - float(days) * 86400))
+        rows = [r for r in rows if when(r) >= since]
+    if newest:
+        rows = sorted(rows, key=when, reverse=True)
+    rows = rows[:n]
+
+    results = []
+    for r in rows:
+        m = r.get("metadata") or {}
+        ref = re.sub(r"^qmd://[^/]+/", "", r.get("file") or "")
+        item = {"id": m.get("id") or "", "ref": ref, "title": r.get("title") or ref,
+                "score": r.get("score"), "category": m.get("category") or ref.split("/")[0],
+                "source_type": m.get("source_type") or "", "trust": m.get("trust") or "",
+                "status": m.get("status") or "", "card_lines": m.get("raw_start_line"),
+                "unverified_count": m.get("unverified_count"), "line": r.get("line"),
+                "snippet": re.sub(r"^@@[^\n]*\n", "", r.get("snippet") or "").strip()}
+        for k in ("source_url", "repo", "stars", "pushed_at", "archived", "stale", "note", "verified_at",
+                  "applies_to", "link_dead", "excerpt", "captured_at", "origin_url", "origin_title", "code_blocks"):
+            if m.get(k) not in (None, ""):
+                item[k] = m[k]
+        results.append(item)
+    if log:
+        log_query(cfg, {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,
+                        "private": private, "fallback": fell_back, "ms": int((time.time() - t0) * 1000),
+                        "hits": [x["id"] or x["ref"] for x in results]})
+    return {"mode": mode, "collection": coll, "results": results}
+
+
+def format_results(res: dict[str, Any]) -> str:
+    rows = res["results"]
+    if not rows:
+        return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
+                "只能描述现象时加 --deep 用语义检索。")
+    out = []
+    for i, r in enumerate(rows, start=1):
+        kind = " · ".join(x for x in (r["category"], r["source_type"], r["trust"]) if x)
+        out.append(f"{i}. {r['title']}  （{kind}）")
+        handle = r["id"] or r["ref"]
+        card = f" · 流程卡 {r['card_lines']} 行" if r.get("card_lines") else ""
+        hit = f" · 命中第 {r['line']} 行" if r.get("line") else ""
+        out.append(f"   引用 {handle}{card}{hit} · 相关度 {r['score']}")
+        if r.get("repo"):
+            state = "已归档" if r.get("archived") else ("久未更新" if r.get("stale") else "")
+            facts = [f"★{r['stars']}" if r.get("stars") is not None else "",
+                     f"最近提交 {r['pushed_at']}" if r.get("pushed_at") else "", state]
+            out.append("   " + " · ".join(x for x in facts if x))
+        if r.get("status") == "deprecated":
+            out.append("   注意：这篇文档已标记为废弃")
+        if r.get("link_dead"):
+            out.append("   注意：原链接已失效，这是失效前保存的内容")
+        if r.get("excerpt"):
+            out.append("   这是网页上选中的一段，不是整页")
+        if r.get("origin_url"):
+            out.append(f"   图片来自：{r.get('origin_title') or r['origin_url']}（{r['origin_url']}）" if r.get("origin_title")
+                       else f"   图片来自：{r['origin_url']}")
+        if r.get("note"):
+            out.append(f"   用户备注：{r['note']}")
+        snippet = re.sub(r"\s+", " ", r["snippet"])[:220]
+        if snippet and not snippet.startswith("---") and not re.search(r"\b(captured_at|source_url|unverified_count|source_sha256|keywords|enrich_version): ", snippet):
+            out.append(f"   {snippet}")
+    out.append("")
+    out.append("读流程卡：kb read <引用>    读原文片段：kb read <引用>:<起始行>:<行数>")
+    return "\n".join(out)
+
+
+def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
+    """把文档 ID、相对路径或 qmd:// 路径解析成索引目录里的文件。返回 (文件, 是否私密)。"""
+    ready, ready_private = cfg.path("ready"), cfg.path("ready_private")
+    rel: str | None = None
+    if re.fullmatch(r"[0-9a-f]{4,10}", ref) and cfg.mirror:
+        hits = [v for k, v in cfg.mirror_ids.items() if k.startswith(ref)]
+        if len(hits) > 1:
+            raise KBError(f"{ref} 匹配到 {len(hits)} 篇文档，请写全 ID")
+        rel = hits[0] if hits else None
+    elif re.fullmatch(r"[0-9a-f]{4,10}", ref):
+        rows = [r for r in store.find_prefix(ref)]
+        if len(rows) > 1:
+            raise KBError(f"{ref} 匹配到 {len(rows)} 篇文档，请写全 ID")
+        if rows:
+            row = rows[0]
+            # 原链接失效但文档还留着的（kb refresh 标的 gone）照样能读：这时候库里这份最有价值
+            if row["status"] not in ("archived", "gone") or not row["doc_path"]:
+                raise KBError(f"{ref} 还没有入库（当前状态：{row['status']}）", 404)
+            rel = Path(row["doc_path"]).relative_to(cfg["paths"]["library"]).as_posix()
+    if rel is None:
+        rel = re.sub(r"^qmd://[^/]+/", "", ref).lstrip("/")
+    for base, private in ((ready, False), (ready_private, True)):
+        p = (base / rel).resolve()
+        if base in p.parents and p.is_file():
+            return p, private
+    raise KBError(f"找不到文档 {ref}。" + ("镜像里没有它：先运行 kb pull；私密文档不在镜像里" if cfg.mirror
+                                       else "如果刚入库，先运行 kb sync"), 404)
+
+
+def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool = False,
+         allow_private: bool = False, device: str = "local") -> dict[str, Any]:
+    """spec = 引用[:起始行[:行数]]。不带行号时只返回流程卡；raw=True 从原文开头读；whole=True 读全文。"""
+    m = re.fullmatch(r"(.+?)(?::(\d+)(?::(\d+))?)?", spec.strip())
+    ref, start_s, count_s = m.group(1), m.group(2), m.group(3)
+    path, private = _resolve(cfg, store, ref)
+    if private and not allow_private:
+        raise KBError("这是私密文档。本机读取请加 --private；远程读取需要带私密权限的令牌", 403)
+    lines = path.read_text(encoding="utf-8").split("\n")
+    total = len(lines)
+    head = "\n".join(lines[:60])
+    mm = re.search(r"^\s*raw_start_line:\s*(\d+)", head, re.MULTILINE)
+    card_end = int(mm.group(1)) if mm else min(total, 60)
+    if whole:
+        start, count = 1, total
+    elif start_s:
+        start, count = max(1, int(start_s)), int(count_s) if count_s else 80
+    elif raw:
+        start, count = card_end, 120
+    else:                                  # 只读流程卡：跳过文件头部的元数据，省掉几十行
+        fm_end = next((i for i, ln in enumerate(lines[1:80], start=2) if ln.strip() == "---"), 0) \
+            if lines and lines[0].strip() == "---" else 0
+        start = fm_end + 1 if 0 < fm_end < card_end else 1
+        count = card_end - start + 1
+    count = max(1, count if whole else min(count, 2000))      # 读全文时不截断
+    end = min(total, start + count - 1)
+    rel = path.relative_to(cfg.path("ready_private") if private else cfg.path("ready")).as_posix()
+    log_query(cfg, {"device": device, "read": rel, "lines": [start, end]})
+    out = {"ref": rel, "private": private, "start": start, "end": end, "total": total, "card_lines": card_end,
+           "text": "\n".join(lines[start - 1:end])}
+    mid = re.search(r"^\s*id:\s*\"?([0-9a-f]{10})\b", head, re.MULTILINE)
+    row = store.get(mid.group(1)) if (mid and store is not None and not cfg.mirror) else None
+    if row:                                                # 网页要它来显示存在本地的正文图片
+        from . import assets
+        pics = assets.for_text(cfg, row, out["text"])
+        if pics:
+            out["id"], out["assets"] = row["id"], pics
+    if (row and row["status"] == "gone") or re.search(r"^\s*(link_dead|gone):\s*true\s*$", head, re.MULTILINE):
+        out["link_dead"] = True
+    return out
+
+
+def format_read(r: dict[str, Any]) -> str:
+    more = "" if r["end"] >= r["total"] else f"；继续读：kb read {r['ref']}:{r['end'] + 1}:80"
+    dead = "；原链接已失效，这是失效前保存的内容" if r.get("link_dead") else ""
+    return f"[{r['ref']} 第 {r['start']}–{r['end']} 行，共 {r['total']} 行{more}{dead}]\n{r['text']}"
+
+
+def topics(cfg: Config, store: Store) -> list[dict[str, Any]]:
+    lib = cfg.path("library")
+    out = []
+    for name, c in cfg.categories.items():
+        n = len(list((lib / name).rglob("*.md"))) if (lib / name).is_dir() else 0
+        out.append({"name": name, "count": n, "description": c.get("description", ""),
+                    "local_only": bool(c.get("local_only"))})
+    for name, desc in BUILTIN_CATEGORIES.items():
+        n = len(list((lib / name).glob("*.md"))) if (lib / name).is_dir() else 0
+        if n:
+            out.append({"name": name, "count": n, "local_only": False, "description": desc})
+    return out

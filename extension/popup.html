@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><title>保存到知识库 · pkbs</title></head>
+<body class="ext"><main class="popup">
+  <div class="head"><i data-mark></i><b>保存到知识库</b>
+    <button id="input" class="ic sq" type="button" title="调出输入框" aria-label="调出输入框" hidden><i data-icon="window"></i></button>
+    <a id="open" class="ic sq" href="#" target="_blank" rel="noopener" title="打开知识库" aria-label="打开知识库" hidden><i data-icon="ext"></i></a>
+    <a id="vault" class="ic sq" href="vault.html" target="_blank" title="保险箱" aria-label="保险箱"><i data-icon="lock"></i></a>
+    <button id="settings" class="ic sq" type="button" title="设置" aria-label="设置"><i data-icon="sliders"></i></button></div>
+  <div id="last" class="msg" role="status" hidden></div>
+  <div id="notice" class="result" hidden></div>
+  <div id="pageBox" hidden><div class="page-line"><img id="icon" alt="" hidden><div id="title" class="page-title"></div><input id="titleInput" class="input" maxlength="200" aria-label="标题" hidden></div><div id="url" class="page-url"></div></div>
+  <form id="form" hidden>
+    <div class="seg block" role="group" aria-label="存成什么"><button type="button" id="modeArticle" aria-pressed="true">文章</button><button type="button" id="modeLink" aria-pressed="false">网址</button></div>
+    <div id="modeHint" class="mode-help"></div>
+    <div id="selRow" hidden>
+      <label class="check"><input type="checkbox" id="selOnly"><span>只保存选中的部分<small id="selInfo"></small></span></label>
+      <blockquote id="selQuote" class="quote"></blockquote>
+    </div>
+    <label class="field"><span>备注</span><textarea id="note" class="input" rows="2" maxlength="500" placeholder="这是什么、为什么存它（可选）"></textarea></label>
+    <div class="two" id="articleFields">
+      <label class="field"><span>分类</span><select id="category" class="select"><option value="">自动判断</option></select></label>
+      <label class="field"><span>标签</span><input id="tags" class="input" placeholder="逗号分隔（可选）"></label>
+    </div>
+    <div class="two" id="linkFields" hidden>
+      <label class="field"><span>主题</span><input id="topic" class="input" maxlength="60" placeholder="放进哪一组（可选）"></label>
+      <label class="field"><span>标签</span><input id="linkTags" class="input" placeholder="逗号分隔（可选）"></label>
+    </div>
+    <div id="articleOptions" class="stack">
+      <div class="checks"><label class="check"><input type="checkbox" id="later"><span>待看</span></label>
+        <label class="check"><input type="checkbox" id="private"><span>私密（只交给本地模型）</span></label></div>
+      <details id="more" class="more"><summary>更多</summary>
+        <label class="check"><input type="checkbox" id="linkOnly"><span>让中心机抓取<small>只发网址，由中心机自己去抓。需要登录才能看的页面不要勾选。</small></span></label></details>
+    </div>
+    <div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary" id="save" type="submit">保存</button></div>
+  </form>
+  <div id="result" class="result" hidden></div>
+</main><script src="lib.js"></script><script src="popup.js"></script></body></html>

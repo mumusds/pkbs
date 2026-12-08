@@ -1,0 +1,31 @@
+{
+  "description": "tech-kb 检索评测集",
+  "version": 1,
+  "collection": "tech-kb",
+  "queries": [
+    {
+      "id": "vllm-oom",
+      "query": "显存不足 CUDA out of memory",
+      "type": "exact",
+      "description": "按报错原文查 vLLM 显存问题",
+      "expected_files": ["deploy/vllm_qwen.md"],
+      "expected_in_top_k": 1
+    },
+    {
+      "id": "vllm-think-truncate",
+      "query": "模型思考到一半回复就断了",
+      "type": "semantic",
+      "description": "口语化描述思考模式截断",
+      "expected_files": ["deploy/vllm_qwen.md"],
+      "expected_in_top_k": 1
+    },
+    {
+      "id": "docker-gpu",
+      "query": "intent: 排查容器里用不了 GPU，不是宿主机驱动安装\nlex: nvidia-smi 容器\nvec: docker 容器内看不到显卡",
+      "type": "topical",
+      "description": "结构化查询：容器 GPU 排查",
+      "expected_files": ["troubleshooting/docker_gpu.md"],
+      "expected_in_top_k": 1
+    }
+  ]
+}

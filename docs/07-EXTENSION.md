@@ -1,0 +1,235 @@
+# 浏览器扩展规格
+
+用途：浏览器扩展 0.3 的完整规格，照着它可以把 `extension/` 从现状（0.2.0）改到目标状态（清单版本 0.3.0，随 0.4 发版）。读者：扩展开发者和 AI 开发者。
+本文描述的新功能属于 `docs/00-PLAN.md` 的 WP1（扩展端代码归一化）和 WP3。**0.4.0 发版时的状态：T4（第 3 节的代码归一化，请求带 `code_normalized: true`）已经实现，随 0.4.0 发的扩展是 0.2.1；T10（四种动作）、T11（调出输入框、`save-selection` 快捷键）、T12（Chromium 和 Firefox 两个包）在 0.5.0 里实现，随 0.5.0 发的扩展是 0.3.0。本文没有尚未实现的内容。Firefox 的包没有在真实的 Firefox 里试过，`web-ext lint` 也没有运行（开发环境里都没有）。**“现状”一节是已有的。界面样子以 `design/extension.html` 和 `design/SPEC.md` 为准；数据、接口、行为以 `docs/` 为准。
+
+任务分工（`docs/10-WORKPACKAGES.md`）：
+
+| 任务 | 内容 |
+|---|---|
+| T4 | 第 3 节：`KB.capture` 里的代码归一化，请求带 `code_normalized: true` |
+| T10（已实现） | 第 2 节的四种动作；4.1 弹窗（“输入框”按钮除外）、4.2 右键菜单、4.3 取图、4.6 的“生成简介和标签”开关、4.7 保险箱页 |
+| T11 | “调出输入框”：4.4 的两个命令 `save-selection` 和 `open-input`、4.5、弹窗头部的“输入框”按钮、4.6 的快捷键说明。这时清单还是单个 `manifest.json` |
+| T12 | 第 5 节：清单拆分、构建脚本、两个包 |
+
+## 1. 现状（扩展 0.2.0）
+
+| 文件 | 作用 |
+|---|---|
+| `manifest.json` | MV3；权限 `activeTab` `scripting` `storage` `contextMenus`；`optional_host_permissions` 为全部 http/https（运行时只申请中心机那一个地址）；CSP 放开 `'wasm-unsafe-eval'`（保险箱用） |
+| `lib.js` | `KB.config()`、`KB.api()`、`KB.capture()`（注入页面取渲染后的 HTML 和选区）、`KB.wrapSelection()` |
+| `background.js` | 右键菜单三项：保存页面、保存选中内容、保存链接；结果显示在图标角标上 |
+| `popup.html` `popup.js` | 保存当前页：备注、分类、标签、只存选中、只发网址、私密；轮询任务结果 |
+| `options.html` `options.js` | 中心机地址和令牌；申请该地址的访问权限；连通测试 |
+| `vault.html` `vaultpage.js` `vault.js` `sodium.js` | 保险箱页面（建立、解锁、查看、存入、换主密码、恢复） |
+| `ui.css`、`icons/` | 样式和图标 |
+
+已有行为要保持：令牌只存在 `chrome.storage.local`，只发给用户填的地址；发送前去掉脚本、样式、内嵌框架、事件属性；选中内容存成独立的“节选”。
+
+> 2026-12-07 起扩展显示的名字是“pkbs 收藏”；样式不再自己写，用的是 `design/tokens.css` 和 `design/ext.css` 的副本（`extension/tokens.css`、`extension/ui.css`，由 `scripts/sync_templates.py` 同步）。本文其余地方出现的“kb 收藏”指的是同一个扩展。
+
+## 2. 目标：四种动作 + 一个输入框
+
+| 动作 | 触发 | 发给中心机的请求 | 结果 |
+|---|---|---|---|
+| 收藏文章 | 点图标后默认；快捷键 `Alt+Shift+K` 打开弹窗 | `POST /v1/add {url, title, html, code_normalized: true, note, category, tags, private, later, async: true}` | 提取正文和代码块，生成标题、摘要、标签 |
+| 收藏为网址 | 弹窗顶部切到“网址”；页面或链接上的右键菜单“只收藏网址” | `POST /v1/add {bookmark: true, topic, links: [{url, title, note}], page: {description, excerpt, icon}, describe: true}` | 只存链接、标题、图标地址；生成简介和标签（默认带 `describe: true`，设置页可关）；不存正文 |
+| 收藏图片 | 在图片上右键“保存图片到知识库” | 先在页面里取图片字节：`POST /v1/add {filename, content_b64, origin_url, origin_title, note, async: true}`；取不到时退回 `POST /v1/add {url: <图片地址>, origin_url, origin_title, async: true}`（两种形式都能带 `origin_*`） | 图片存档并识别文字；记录来源页面 |
+| 收藏选中内容 | 选中文字后右键“保存选中的内容”；快捷键 `Alt+Shift+S` | `POST /v1/add {url, title, html: <节选>, selection: true, code_normalized: true, async: true}` | 存为片段，保留代码格式和来源链接 |
+| 调出输入框 | 快捷键（Chromium 默认 `Ctrl+Shift+9`，全局；Firefox 默认 `Alt+Shift+L`，浏览器在前台时有效）；可在浏览器的快捷键设置里改 | 不发请求：打开一个小窗口加载中心机首页 | 就是网页首页那个输入框：搜索和全部斜杠命令 |
+
+请求里的 `code_normalized`、`page`、`describe`、`origin_url`、`origin_title` 是 0.4 给 `/v1/add` 新增的字段，定义见 `docs/05-API.md` 5.2 节。存为网址的链接当场存好并返回；简介和标签由后台任务补写，返回里带 `job`。
+
+## 3. 页面内容的获取（`KB.capture`）
+
+`KB.capture` 会被序列化后注入页面执行，**不能引用函数体外的任何变量**；需要的辅助函数全部写在函数体里。
+
+### 3.1 代码归一化：以 04 的 3.11 为准
+
+代码容器怎么找、文本怎么取、语言怎么取、选区怎么处理、克隆和清理的先后顺序，规格只有一份：`docs/04-PIPELINE.md` 3.11（它引用同一篇的 3.3–3.5）。这里不重复，实现时照那一节做。几个容易记错的点：
+
+- 实时页面上的临时属性叫 `data-kb-code-id`，克隆之后立刻删掉（放在 `finally` 里）。
+- 克隆里的容器换成 `<pre data-kb-code="1" data-lang="<语言>">`，文本用 `textContent` 写入；认不出语言时不写 `data-lang`。
+- 扩展只从页面的属性和类名取语言，不按内容猜；取不到留空，服务器再判断。
+- 选区完全落在一个代码容器里：按 04 的遍历取文本并按选区裁剪，作为一个代码块（不用 `selection.toString()`）。选区跨多个元素：完整包含和部分包含的容器都归一化，部分包含的只留选中的部分。
+- 不用 `innerText` 取代码：它受 CSS 影响，不同浏览器结果不一致。
+- 选择器、装饰表达式、行元素、别名表是 `kb/codeblocks.py` 里那一份的副本，由 `scripts/sync_templates.py` 写进 `lib.js` 的 `KB_CODE_RULES` 标记之间，不手改。
+
+### 3.2 返回值
+
+`{url, title, html, selectionHtml, selectionChars, codeNormalized, codeBlocks, description, excerpt, icon}`
+
+- `codeNormalized`：正常是 `true`；找代码容器时出了异常是 `false`（页面原样提交，由中心机自己归一化）。`codeBlocks`：归一化了几个容器。提交时请求体带 `code_normalized: page.codeNormalized === true`。
+- 上面这两项 T4 已实现；`description`、`excerpt`、`icon` 是 T10 的（已实现）。T10 另加了一个 `selectionPreview`：选中文字压掉空白后的前 240 字，弹窗里“只保存选中的部分”下面的引用预览用。
+- `description`：`meta[name=description]` 或 `meta[property="og:description"]` 的内容，最多 500 字。
+- `excerpt`：`article`、`main`、`[role=main]` 里第一个存在的元素的 `innerText`，都没有取 `document.body.innerText`；空白压成单个空格后取前 1500 字（存为网址时给模型写简介用）。
+- `icon`：`link[rel~=icon]` 的绝对地址，没有就用 `<origin>/favicon.ico`。
+- 节选的 HTML 仍用 `KB.wrapSelection(title, html)` 包成完整文档；标题和来源链接用页面的。
+
+### 3.3 清理
+
+和现在一样，在归一化之后做：去掉脚本、样式、iframe、svg 等；图片取真实地址并改成绝对地址；链接改成绝对地址；去掉 `on*` 和 `style` 属性。`data-kb-code`、`data-lang` 和代码文本不受影响。
+
+## 4. 各部分的改动
+
+### 4.1 弹窗
+
+- 顶部加分段切换：**文章 | 网址**。默认“文章”；记住上次的选择（`chrome.storage.local` 的 `mode`）。
+- “文章”模式：现有表单不变，去掉“只发送网址”复选框（它的作用是让中心机自己去抓，改名为“让中心机抓取”并收进“更多”折叠区，默认不勾）。加“待看”复选框。
+- “网址”模式：显示页面标题（可改）、网址、图标（扩展弹窗里的；中心机网页 0.4 不显示网址图标）；“主题”输入框（默认空 = 未分组）和“标签”输入框（T13；逗号分隔，放进 `links[0].tags`，你填的排在前面，模型给的补在后面）；备注。提交后直接显示结果（这类请求当场完成，不用轮询）。
+- 有选中内容时两种模式下都显示“只保存选中的部分”，勾上即走“收藏选中内容”。
+- 结果区沿用现有的状态文案表，加两条：`added`（网址已收藏）、图片的“已收下，正在识别文字”。
+- 头部链接：打开知识库、保险箱、设置（已有）。加一个“输入框”按钮，作用同快捷键。
+
+### 4.2 右键菜单（`background.js`）
+
+| id | 标题 | 出现在 | 动作 |
+|---|---|---|---|
+| `kb-page` | 保存此页面到知识库 | 页面 | 收藏文章 |
+| `kb-page-link` | 只收藏此页面的网址 | 页面 | 收藏为网址 |
+| `kb-selection` | 保存选中的内容到知识库 | 选中文字 | 收藏选中内容 |
+| `kb-link` | 保存此链接到知识库（抓全文） | 链接 | 现有行为 |
+| `kb-link-only` | 只收藏此链接的网址 | 链接 | 收藏为网址，标题用链接文字 |
+| `kb-image` | 保存图片到知识库 | 图片 | 收藏图片 |
+
+结果反馈沿用图标角标（成功 ✓ 4 秒，失败 ! 15 秒，悬停看原因）。没有配置时打开设置页。
+
+实现时定下来的细节（T10）：
+
+- `handleMenu(id, info, tab)` 提交后会等后台任务出结果（最多约 3 分钟）再定角标：处理中是灰底“…”；已入库、已收藏是绿底“✓”；待确认、已拦下、已经存过是琥珀底“!”；失败是红底“!”。等不到时按成功显示“已提交，中心机还在处理”。
+- 每次的结果记在 `chrome.storage.session` 的 `last`（`{tabId, level, text, until}`）里；角标还在的时候打开弹窗，顶部显示“刚才：……”。
+- “只收藏此链接的网址”不带 `page`；标题在页面里按 `href` 找到那个链接取文字，取不到留空（中心机会自己去取标题）。
+- “只收藏此页面的网址”读不到页面内容时只发地址和标题。
+- 右键存的网址都进“未分组”。同一个网址在不同主题里各算一条（去重是按主题文档做的，见 04 的 2.11）。
+
+### 4.3 收藏图片的取图办法
+
+按顺序尝试，前一种失败才用后一种：
+
+1. 在页面里执行（`chrome.scripting.executeScript`，有 `activeTab`）：`fetch(srcUrl, {credentials: 'include'})` → `blob` → base64。能拿到同源图片和允许跨域的图片，带着用户的登录状态。超过中心机的上传上限时报错“图片太大”。
+2. 把图片地址交给中心机自己去抓（`url: srcUrl`）。拿不到需要登录的图片。
+3. 都失败：角标显示失败和原因。
+
+文件名取地址最后一段；没有后缀时按 `blob.type` 补（`image/png` → `.png`）。`data:` 地址的图片直接解码。
+不为了取图片去申请所有网站的访问权限。
+
+### 4.4 快捷键（`manifest.json` 的 `commands`）
+
+| 命令 | Chromium 默认 | Firefox 默认 | 作用 |
+|---|---|---|---|
+| `_execute_action` | `Alt+Shift+K` | `Alt+Shift+K` | 打开弹窗（收藏文章） |
+| `save-selection` | `Alt+Shift+S` | `Alt+Shift+S` | 直接保存选中内容；没有选中时保存整页 |
+| `open-input` | `Ctrl+Shift+9`，`"global": true` | `Alt+Shift+L` | 调出输入框 |
+
+Chromium 的全局快捷键只允许 `Ctrl+Shift+0` 到 `9`；Firefox 不支持全局。两边都可以由用户在浏览器的扩展快捷键页面里改（设置页里放一个说明和入口：Chromium 是 `chrome://extensions/shortcuts`，Firefox 是“附加组件 → 齿轮 → 管理扩展快捷键”）。
+
+### 4.5 调出输入框
+
+`chrome.windows.create({url: <中心机地址> + '/?mini=1', type: 'popup', width: 720, height: 520, focused: true})`。`mini=1` 放在查询串里，不放在 `#` 后面：网页的路由会改写 `#` 后面的部分，放在那里一跳转就丢了。
+已经开着就把它带到前面（记住窗口 id；`chrome.windows.update(id, {focused: true})` 失败说明已关，重新创建）。扩展只负责把窗口调到前面，不往页面里发消息。
+这个窗口用的是浏览器里对中心机的登录（会话 Cookie），和扩展的令牌无关；没登录时网页会显示登录框。
+网页端对 `mini=1` 的处理（T11 一起做，界面细节见 `docs/06-FRONTEND.md` 和 `design/SPEC.md` 5.5）：页面加载时读一次查询串，记到 `state.mini`；隐藏不必要的留白；窗口得到焦点（`window` 的 `focus` 事件）时全选输入框，所以再按一次快捷键回到这个窗口就能直接打字；`Esc` 在输入框为空时关闭窗口（`window.close()`）。
+
+### 4.6 设置页
+
+现有内容不变。加：快捷键说明和入口；“存为网址时生成简介和标签”开关（默认开，关掉后不带 `describe`）。
+
+### 4.7 保险箱页
+
+按 `design/README.md` 第 45 条和 `design/SPEC.md` 改恢复码的显示（四个一组、复制按钮）和公钥不符的警告；加密流程不变（T10，已实现）。公钥不符的警告只在解锁期间显示（锁着的时候手里没有私钥，没法比对）：每次画页面时拿解锁后的公钥和中心机返回的 `record.pubkey` 比，对不上就一直显示，没有关闭按钮。
+
+## 5. 两个浏览器，一份源码
+
+源码仍在 `extension/`，清单拆成公共部分和各浏览器的差异，由 `scripts/build_extension.py` 生成两个可加载的目录和两个压缩包：
+
+```
+extension/
+  manifest.base.json        公共部分
+  manifest.chromium.json    差异：background.service_worker、commands 里的 global
+  manifest.firefox.json     差异：background.scripts、browser_specific_settings、Firefox 的默认键
+  …其余文件两边共用
+dist/
+  kb-extension-chromium/    可直接“加载已解压的扩展程序”
+  kb-extension-firefox/     可在 about:debugging 里临时载入
+  kb-extension-chromium-<版本>.zip
+  kb-extension-firefox-<版本>.zip
+```
+
+`scripts/build_extension.py [--out 目录]`，默认输出到 `dist/`：
+
+- 清单的合并规则：`manifest.base.json` 和浏览器那一份做字典的递归合并；列表和标量用浏览器那份的；浏览器那份里值是 `null` 的键表示从结果里删掉（Firefox 用它去掉 `background.service_worker` 和 `commands.open-input.global`）。
+- `extension/` 下除了 `manifest.*.json` 和 `README.md` 以外的文件全部复制进两个目录。
+- 压缩包名里的版本取合并后清单的 `version`。
+- 顺手重写 `extension/manifest.json`（见下）。
+
+为了不破坏“直接加载 `extension/` 目录”的现有用法，`extension/manifest.json` 保留，内容等于 Chromium 版的合并结果，由构建脚本生成并提交；测试检查它和合并结果一致。
+
+| 差异点 | Chromium | Firefox |
+|---|---|---|
+| 后台脚本 | `"background": {"service_worker": "background.js"}`，在脚本里 `importScripts('lib.js')` | `"background": {"scripts": ["lib.js", "background.js"]}`；`background.js` 开头改成 `if (typeof importScripts === 'function') importScripts('lib.js');` |
+| 扩展 ID | 不需要 | `"browser_specific_settings": {"gecko": {"id": "kb@agent-kb.local", "strict_min_version": "128.0"}}` |
+| 全局快捷键 | 支持 | 不支持，去掉 `global` |
+| API 命名空间 | `chrome.*`（返回 Promise） | `chrome.*` 在 MV3 下同样可用并返回 Promise；代码里只用 `chrome.*`，不引入 polyfill |
+| 可选的站点权限 | `optional_host_permissions` | 128 起支持同名字段 |
+| `chrome.storage.session` | 支持 | 115 起支持 |
+| WebAssembly 的 CSP | 需要 `'wasm-unsafe-eval'` | 同样需要 |
+
+代码里不许出现浏览器判断（`navigator.userAgent`）；差异只放在清单里。个别 API 行为不同的地方用特性检测。
+
+在 Firefox 里试用不需要签名，也不需要商店账号：`about:debugging` → “此 Firefox” → “临时载入附加组件”，选 `dist/kb-extension-firefox/manifest.json`（重启浏览器后要重新载入）。上架商店不在 0.4 的范围里。
+
+## 6. 权限
+
+| 权限 | 用来做什么 | 备注 |
+|---|---|---|
+| `activeTab` | 用户点图标、快捷键或右键菜单时，读当前页 | 不申请所有网站的常驻权限 |
+| `scripting` | 注入 `KB.capture` 和取图片的函数 | |
+| `storage` | 地址、令牌、偏好；保险箱解锁后的密钥放 `storage.session` | |
+| `contextMenus` | 右键菜单 | |
+| 可选站点权限 | 只申请中心机那一个地址 | 在设置页点“保存并测试”时申请 |
+
+不新增任何权限。`windows.create` 不需要权限。
+
+## 7. 验收
+
+| # | 场景 | 期望 |
+|---|---|---|
+| E1 | 在 7 个站点的样本页上点“保存” | 中心机得到的每个代码块与期望逐字符一致（`docs/09-TESTING.md` 2.6） |
+| E2 | 弹窗切到“网址”保存 | 当场显示“已收藏”；库里多一条网址记录，后台任务（返回里的 `job`）完成后有简介和标签；没有正文文档 |
+| E3 | 同一网址再存一次 | 提示已经收藏过，不重复 |
+| E4 | 在图片上右键保存（同源图片） | 图片入库，类型为图片，记录了来源页面的地址和标题 |
+| E5 | 跨域且不允许跨域读取的图片 | 自动退回让中心机抓取；仍失败时角标给出原因 |
+| E6 | 选中一段含代码的内容，右键保存 | 存成节选；代码块完整、缩进和换行正确；来源链接是该页面 |
+| E7 | 选区完全在一个代码块内 | 节选是一个代码块，语言正确 |
+| E8 | 按“调出输入框”的快捷键 | 出现小窗口，光标在输入框里；再按一次回到同一个窗口；能搜索、能用斜杠命令 |
+| E9 | 没有配置地址和令牌时触发任一动作 | 打开设置页 |
+| E10 | 只读令牌 | 弹窗提示不能保存，保存按钮禁用 |
+| E11 | Firefox 包 | `npx web-ext lint` 无错误；在真实 Firefox 里手工走 E1、E2、E4、E6、E8 和保险箱解锁。开发环境里没有 `web-ext` 或没有 Firefox 时：检查跳过，发版说明里写明“web-ext lint 未运行”“Firefox 未实测” |
+| E12 | 保险箱 | 现有流程不受影响（建立、解锁、查看、存入、换主密码、恢复） |
+
+Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e2e/extension.js`、`tests/e2e/ext_code.js`，由 `tests/test_e2e.py` 调起，设 `KB_E2E=1` 才跑，见 `docs/09-TESTING.md` 第 2 节；脚手架 `tests/test_e2e.py`、`tests/e2e/lib.js` 和 `ext_code.js` 由 T4 建，`extension.js` 归 T10。持久化上下文加载 `dist/kb-extension-chromium/`，T12 之前没有构建脚本，直接用 `extension/` 目录的副本，测试用的清单副本里加上 `"host_permissions": ["http://127.0.0.1/*"]`，因为自动化点不了权限弹窗）。
+右键菜单在自动化里点不到：把每个菜单项的处理逻辑写成可以单独调用的函数（`handleMenu(id, info, tab)`，`id` 就是 4.2 表里的编号，存图是 `kb-image`），测试直接调用它。真实的工具栏按钮、右键菜单、权限弹窗只能手工点，列在发版说明的“没验证的”里。
+
+## 8. 已知限制
+
+- 浏览器内置页面、扩展商店页面不允许注入脚本，无法保存。
+- 页面用 `canvas` 或图片渲染的代码取不到文本。
+- 需要登录且不允许跨域读取的图片存不了（只能右键另存后拖进网页）。
+- Firefox 下“调出输入框”只在浏览器处于前台时有效。
+- Safari 没有扩展。
+
+---
+
+## 9. 0.6 的改动（扩展 0.3.1）〔T15、T22〕
+
+扩展在 0.6 里没有新功能，只有一处跟着服务器改：
+
+| 改动 | 说明 | 任务 |
+|---|---|---|
+| 请求带 `Idempotency-Key` | `lib.js` 发 `POST /v1/add`、`/v1/vault/items` 时带键：弹窗点一次“保存”生成一个，失败后再点沿用；右键菜单和快捷键的每次动作各生成一个。后台脚本里的一次自动重试（网络错误时）用同一个键 | T22 |
+
+`lib.js` 的 `splitTags` 不改：它只把弹窗里用户填的标签栏按逗号、空格拆开，不负责从一句话里认标签；“纯数字的 `#2026` 被当成标签”那个问题出在服务器的 `kb.quick.split_tags` 和网页的 `splitTags`（现在在 `kb/web/rules.js`），T15 已在那两处修。
+
+〔T22 实现〕`KB.api(method, path, body, cfg, idem)` 多一个参数；不给时对这两个路径每次请求自己生成一个（保险箱页面就是这样：它的“保存”失败后再点是一个新键，但同一条的 ID 相同，服务器本来就回 409，不会存两条）。弹窗的键在表单任何一项改动或切换“文章 / 网址”时作废。后台脚本的 `addOnce()` 在连不上时等 1.5 秒再发一次。扩展不发 `POST /v1/reminders`。
+
+删除、回收站、回顾、排行都不进扩展：弹窗只管存。清单版本到 `0.3.1`，两个浏览器的包照 `scripts/build_extension.py` 重新打。

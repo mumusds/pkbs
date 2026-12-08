@@ -1,0 +1,179 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const HINTS = {
+  article: '把你现在看到的页面内容发给中心机，清洗后全文存档。需要登录才能看的页面也能存。',
+  link: '只存链接，不存全文。会带上标题和开头 1500 字，让模型写一句简介、打 3 到 6 个标签。',
+  linkPlain: '只存链接和标题，不存全文。',
+};
+const ICON = { ok: 'okc', warn: 'alert', bad: 'badc', info: 'info' };
+let cfg, tab, page = null, mode = 'article', articleOff = false, readOnly = false;
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v != null && v !== false) n.setAttribute(k, v === true ? '' : v); }
+  n.append(...kids.filter(k => k != null && k !== ''));
+  return n;
+}
+const settings = () => chrome.runtime.openOptionsPage();
+const button = (text, fn) => el('button', { class: 'btn', type: 'button', onclick: fn }, text);
+const outLink = (text, href) => el('a', { class: 'btn', href, target: '_blank', rel: 'noopener' }, text);
+
+/* 一个信息块 .msg：左边图标，右边一句结论和几行说明。cls 为 work 时图标是转圈、结论不加粗。 */
+function block(cls, title, lines, icon) {
+  return el('div', { class: 'msg ' + (cls === 'work' ? 'info' : cls), role: cls === 'bad' ? 'alert' : 'status' },
+    cls === 'work' ? el('span', { class: 'spinner' }) : KB.icon(icon || ICON[cls] || 'info', ''),
+    el('div', { class: 'body' }, el(cls === 'work' ? 'span' : 'b', {}, title), ...(lines || []).filter(Boolean).map(x => el('small', {}, x))));
+}
+function fill(box, cls, title, lines, actions, icon) {
+  box.hidden = false;
+  box.replaceChildren(block(cls, title, lines, icon), (actions || []).filter(Boolean).length ? el('div', { class: 'actions' }, ...actions.filter(Boolean)) : null);
+}
+/* 说明块：这一页为什么不能存、现在能做什么。 */
+function notice(text, cls, ...actions) { fill($('notice'), cls || 'info', text, [], actions); }
+/* 结果块：提交之后的进度和结果。 */
+function result(cls, title, lines, actions, icon) { fill($('result'), cls, title, lines, actions, icon); }
+
+const selecting = () => !!(page && page.selectionHtml && $('selOnly').checked);
+const kind = () => selecting() ? 'selection' : mode;
+function refresh() {
+  const k = kind(), link = k === 'link';
+  $('modeArticle').setAttribute('aria-pressed', String(mode === 'article')); $('modeLink').setAttribute('aria-pressed', String(mode === 'link'));
+  $('modeArticle').disabled = articleOff;
+  $('modeHint').textContent = mode === 'link' ? (cfg.describe ? HINTS.link : HINTS.linkPlain) : HINTS.article;
+  $('title').hidden = link; $('titleInput').hidden = !link;
+  $('icon').hidden = !(link && $('icon').dataset.ok);
+  $('articleFields').hidden = link; $('articleOptions').hidden = link; $('linkFields').hidden = !link;
+  $('more').hidden = k === 'selection';
+  $('save').textContent = k === 'selection' ? '保存选中内容' : link ? '存为网址' : '保存';
+  $('save').disabled = readOnly;
+}
+function setMode(m, remember) {
+  mode = m === 'link' || articleOff ? 'link' : 'article'; idemKey = '';
+  if (remember) chrome.storage.local.set({ mode });
+  refresh();
+}
+
+async function showLast() {
+  const last = (await chrome.storage.session.get('last')).last;
+  if (!last || last.until < Date.now() || (last.tabId != null && tab && last.tabId !== tab.id)) return;
+  $('last').replaceWith(Object.assign(block(last.level, '刚才：' + last.text), { id: 'last' }));
+}
+
+async function init() {
+  KB.decorate();
+  $('settings').addEventListener('click', settings);
+  for (const ev of ['input', 'change']) $('form').addEventListener(ev, () => { idemKey = ''; });      // 表单改过：算一次新的提交
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') window.close();
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('form').hidden && !$('save').disabled) { e.preventDefault(); $('form').requestSubmit(); }
+  });
+  cfg = await KB.config();
+  const forced = new URLSearchParams(location.search).get('tab');          // 只用于自动化测试
+  try { tab = forced ? await chrome.tabs.get(Number(forced)) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; } catch (e) { tab = null; }
+  if (!cfg.url || !cfg.token) return notice('还没有设置中心机地址和令牌。', 'warn', button('去设置', settings));
+  $('open').href = cfg.url + '/'; $('open').hidden = false;
+  $('input').hidden = false;
+  $('input').addEventListener('click', async () => { try { await chrome.runtime.sendMessage({ type: 'open-input' }); } catch (e) { /* 后台脚本没应答：窗口多半已经开了 */ } window.close(); });
+  await showLast();
+  if (!tab || !/^https?:/.test(tab.url || '')) return notice('这个页面不能保存：只支持 http 和 https 的网页。浏览器自己的页面和扩展商店不允许扩展读取。');
+  $('title').textContent = tab.title || tab.url; $('titleInput').value = tab.title || ''; $('url').textContent = tab.url;
+  $('pageBox').hidden = false; $('form').hidden = false;
+  $('modeArticle').addEventListener('click', () => setMode('article', true));
+  $('modeLink').addEventListener('click', () => setMode('link', true));
+  $('selOnly').addEventListener('change', refresh);
+  $('form').addEventListener('submit', save);
+  setMode(cfg.mode, false);
+  $('note').focus();
+  try {
+    const me = await KB.api('GET', '/v1/me', undefined, cfg);
+    cfg.maxBytes = (me.max_upload_mb || 30) * 1024 * 1024;
+    for (const c of me.categories || []) {
+      if (c.name === '_collections') continue;
+      $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
+    }
+    if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌只有读权限，不能保存。在中心机上生成一个 write 权限的令牌，填到设置里。', 'warn', button('去设置', settings)); }
+  } catch (e) { readOnly = true; refresh(); notice(e.message, 'bad', e.status === 401 ? button('检查设置', settings) : null); }
+  try {
+    const [{ result: got }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: KB.capture });
+    page = got;
+    if (page.icon) { const img = $('icon'); img.addEventListener('load', () => { img.dataset.ok = '1'; refresh(); }); img.src = page.icon; }
+    if (page.selectionHtml) {
+      $('selRow').hidden = false; $('selOnly').checked = true;
+      $('selInfo').textContent = `已选中 ${page.selectionChars} 个字。存成一条节选，记下它来自哪个页面。`;
+      $('selQuote').textContent = page.selectionPreview || '';
+    }
+  } catch (e) {
+    page = null; articleOff = true;
+    if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它），只能存为网址。', 'warn');
+  }
+  setMode(mode, false);
+}
+
+function describeLink(res, topic) {
+  const lines = ['主题：' + (topic || '未分组')];
+  if (res.summary) lines.push('简介：' + res.summary);
+  if ((res.tags || []).length) lines.push('标签：' + res.tags.join('、'));
+  return lines;
+}
+async function saveLink() {
+  const topic = $('topic').value.trim();
+  const link = { url: page ? page.url : tab.url, title: $('titleInput').value.trim().slice(0, 200), note: $('note').value.trim().slice(0, 300) };
+  const tags = KB.splitTags($('linkTags').value);          // 你填的标签排在前面，模型给的补在后面
+  if (tags.length) link.tags = tags;
+  const res = await KB.api('POST', '/v1/add', KB.linkBody(cfg, link, topic, page), cfg, idemKey);
+  $('form').hidden = true;
+  if (!res.added) return result(res.duplicate ? 'info' : 'bad', res.duplicate ? '这个网址已经收藏过' : '保存失败', res.duplicate ? ['没有重复保存。'] : ['这不是一个能收藏的网址。']);
+  result('ok', '网址已收藏', describeLink({ tags }, topic).concat(res.job ? ['正在写简介和标签…'] : []), [outLink('打开知识库', cfg.url + '/')]);
+  if (!res.job) return;
+  let info = null;
+  try { info = await KB.waitJob(cfg, res.job, 60); } catch (e) { /* 链接已经存好，简介补不上不算失败 */ }
+  result('ok', '网址已收藏', describeLink(info && (info.tags || []).length ? info : Object.assign({}, info, { tags }), topic).concat(info && info.summary ? [] : ['简介没有写出来，之后可以在知识库里补。']), [outLink('打开知识库', cfg.url + '/')]);
+}
+
+async function saveArticle(part) {
+  const body = { async: true, note: $('note').value.trim(), category: $('category').value, tags: $('tags').value.trim(), private: $('private').checked, later: $('later').checked };
+  if (!part && ($('linkOnly').checked || !page)) body.url = tab.url;
+  else {
+    body.url = page.url; body.title = page.title;
+    body.selection = part;                                      // 选中的一段单独成篇，不覆盖这个网址的整页文档
+    body.html = part ? KB.wrapSelection(page.title, page.selectionHtml) : page.html;
+    body.code_normalized = page.codeNormalized === true;        // 代码块已经在页面里取成纯文本，中心机直接采用
+    if (KB.bytes(body.html) > (cfg.maxBytes || 30 * 1024 * 1024)) {
+      $('result').hidden = true;
+      return notice('这个页面太大，超过了中心机的上传上限。可以改存为网址，或者先选中要存的部分再点图标。', 'bad', button('改存为网址', () => { $('notice').hidden = true; setMode('link', false); }));
+    }
+  }
+  const { job } = await KB.api('POST', '/v1/add', body, cfg, idemKey);
+  $('form').hidden = true;
+  result('work', '已提交，中心机正在处理', ['可以关掉这个窗口，不影响处理。']);
+  const r = await KB.waitJob(cfg, job, 200);
+  if (!r) return result('info', '处理时间较长', ['结果请到知识库网页里查看。'], [outLink('打开知识库', cfg.url + '/')]);
+  const [label, cls] = KB.STATUS[r.status] || [r.status, 'info'];
+  const lines = [r.title, r.category ? '分类：' + r.category : '', (r.tags || []).length ? '标签：' + [].concat(r.tags).join('、') : '', [].concat(r.reasons || []).join('；'), r.error];
+  const actions = r.status === 'archived' ? [outLink('在知识库里打开', cfg.url + '/')]
+    : r.status === 'review' ? [outLink('去确认', cfg.url + '/#/admin/pending')]
+    : r.status === 'blocked_sensitive' ? [outLink('去处理', cfg.url + '/#/admin/pending')]
+    : r.status === 'failed' ? [button('重试', () => { $('result').hidden = true; $('form').requestSubmit(); }), button('检查设置', settings)] : [];
+  result(cls, label, lines, actions, r.status === 'blocked_sensitive' ? 'shield' : '');
+  if (r.status === 'failed') { $('form').hidden = false; $('save').disabled = readOnly; }      // 失败时表单内容保留
+}
+
+/* 点一次“保存”生成一个键；没成功、表单也没改就再点（或点“重试”），沿用同一个 */
+let idemKey = '';
+async function save(e) {
+  e.preventDefault();
+  if (readOnly) return;
+  const k = kind();
+  idemKey = idemKey || KB.newKey();
+  $('save').disabled = true; $('notice').hidden = true;
+  result('work', '正在提交…');
+  try {
+    if (k === 'link') await saveLink(); else await saveArticle(k === 'selection');
+    idemKey = '';
+  } catch (err) {
+    result('bad', '保存失败', [err.message], [button('重试', () => { $('result').hidden = true; $('form').requestSubmit(); }), button('检查设置', settings)]);
+    $('form').hidden = false;
+  }
+  if (!$('form').hidden) $('save').disabled = readOnly;
+}
+init();

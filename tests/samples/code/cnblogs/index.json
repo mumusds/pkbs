@@ -1,0 +1,18 @@
+{
+  "01": {
+    "url": "https://www.cnblogs.com/handwritten/p/10000001.html",
+    "kind": "raw",
+    "structure": "“插入代码”：div.cnblogs_code，行号是每行开头一个青色的数字，上下各一个工具栏",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  },
+  "02": {
+    "url": "https://www.cnblogs.com/handwritten/p/10000002.html",
+    "kind": "raw",
+    "structure": "SyntaxHighlighter 的 brush 写法，和 Markdown 编辑器的 pre > code.language-xxx",
+    "origin": "handwritten",
+    "saved": "2026-12-07",
+    "extension": true
+  }
+}

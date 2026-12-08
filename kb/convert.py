@@ -1,0 +1,432 @@
+"""把各种来源转换成 Markdown。
+
+可选依赖按格式分开，缺哪个只影响对应格式：
+  网页 / HTML：trafilatura（缺失时用内置的简易提取器，质量较差）
+  PDF：pymupdf4llm（缺失时调用系统的 pdftotext）
+  Word：markitdown 或系统的 pandoc（都缺失时用内置的 docx 解析）
+  图片与扫描件：配置了 vision_model 的大模型接口
+"""
+from __future__ import annotations
+
+import contextlib
+import html
+import io
+import os
+import re
+import shutil
+import subprocess
+import urllib.parse
+import urllib.request
+import zipfile
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Callable
+from xml.etree import ElementTree
+
+from . import codeblocks
+
+EXT_KIND = {
+    ".html": "html", ".htm": "html", ".mhtml": "html",
+    ".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".text": "txt",
+    ".md": "md", ".markdown": "md",
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
+}
+IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+              ".webp": "image/webp", ".gif": "image/gif"}
+TRACKING_PARAMS = re.compile(r"^(utm_\w+|fbclid|gclid|spm|from|share_token|mc_cid|mc_eid)$", re.I)
+USER_AGENT = "Mozilla/5.0 (compatible; kb-capture/0.1)"
+
+VISION_PROMPT = (
+    "把这张图片的内容转写成 Markdown。\n"
+    "1. 图片里的文字逐字转写，保持原有的标题层级、列表和表格；代码放进代码块，不要改动任何字符。\n"
+    "2. 图表、示意图、照片用一两句话描述它表达的内容，写在以“图：”开头的一行里。\n"
+    "3. 看不清的文字写成 [无法辨认]，不要猜测。\n"
+    "只输出 Markdown 正文，不要解释。"
+)
+
+
+@dataclass
+class Converted:
+    kind: str                      # web | html | pdf | docx | txt | md | image
+    markdown: str
+    title: str = ""
+    source_url: str = ""
+    author: str = ""
+    published: str = ""
+    site: str = ""
+    raw: bytes = b""               # 原件内容，保存到 sources/
+    raw_ext: str = ""
+    notes: list[str] = field(default_factory=list)
+    used_vision: bool = False
+    via: str = "direct"            # 网页经由哪条线路抓到：direct | proxy | 备用接口名
+    extra: dict = field(default_factory=dict)   # 额外写进文档头部的字段（如仓库信息）
+
+
+class NeedsVision(Exception):
+    """内容需要图像识别，但当前没有可用的视觉模型。"""
+
+
+def is_url(s: str) -> bool:
+    return bool(re.match(r"^https?://", s, re.I))
+
+
+def canonical_url(url: str) -> str:
+    p = urllib.parse.urlsplit(url.strip())
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+             if not TRACKING_PARAMS.match(k)]
+    path = p.path.rstrip("/") or "/"
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, urllib.parse.urlencode(query), ""))
+
+
+def fetch_url(url: str, timeout: int = 30) -> tuple[bytes, str, str]:
+    """返回 (内容, 最终网址, Content-Type)。"""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read(), resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
+
+
+def decode_bytes(data: bytes, content_type: str = "") -> str:
+    m = re.search(r"charset=([\w-]+)", content_type)
+    candidates = [m.group(1)] if m else []
+    head = data[:2048].decode("ascii", errors="ignore")
+    m = re.search(r"charset=[\"']?([\w-]+)", head, re.I)
+    if m:
+        candidates.append(m.group(1))
+    for enc in [*candidates, "utf-8-sig", "gb18030"]:
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+# ---------- HTML ----------
+
+class _SimpleExtractor(HTMLParser):
+    """没有 trafilatura 时的后备：只保留标题、段落、列表、代码块。"""
+    SKIP = {"script", "style", "nav", "header", "footer", "aside", "form", "noscript", "svg", "iframe", "button"}
+    BLOCK = {"p", "div", "section", "article", "br", "tr", "table", "ul", "ol", "blockquote"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.skip = 0
+        self.pre = False
+        self.title = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif self.skip:
+            return
+        elif tag == "title":
+            self._in_title = True
+        elif re.fullmatch(r"h[1-6]", tag):
+            self.out.append("\n\n" + "#" * int(tag[1]) + " ")
+        elif tag == "pre":
+            self.pre = True
+            self.out.append("\n\n```\n")
+        elif tag == "li":
+            self.out.append("\n- ")
+        elif tag in self.BLOCK:
+            self.out.append("\n\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "pre":
+            self.pre = False
+            self.out.append("\n```\n\n")
+        elif re.fullmatch(r"h[1-6]", tag) or tag in self.BLOCK:
+            self.out.append("\n\n")
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self.skip:
+            self.out.append(data if self.pre else re.sub(r"\s+", " ", data))
+
+
+def _with_code(conv: Converted, blocks: list, notes: list[str]) -> Converted:
+    """提取完成后的最后一步：记下代码块的个数和指纹，带上归一化时的说明。"""
+    hs = codeblocks.hashes(conv.markdown)
+    if hs:
+        conv.extra["code_blocks"], conv.extra["code_sha256"] = len(hs), codeblocks.combined_sha(hs)
+    conv.notes += [n for n in notes if n not in conv.notes]
+    return conv
+
+
+def _thaw(md: str, blocks: list, notes: list[str]) -> str:
+    md, missing = codeblocks.thaw(md, blocks)
+    if missing:
+        notes.append(f"{missing} 个代码块未能定位到原位置，已附在文末")
+    return md
+
+
+def wechat_to_markdown(text: str, url: str, blocks: list | None = None) -> Converted | None:
+    """微信公众号文章：正文固定在 #js_content 里，通用提取器会漏段落、猜错日期，所以单独处理。
+    blocks 是调用方已经冻结好的代码块（text 里是占位符）；None 表示还没冻结，这里自己做。"""
+    code_notes: list[str] = []
+    page = text                        # 标题、作者、日期从原始页面里取
+    if blocks is None:
+        text, blocks, code_notes = codeblocks.freeze(text, url)
+    try:
+        from lxml import html as LH
+    except ImportError:
+        return None
+    try:
+        doc = LH.fromstring(text)
+        el = doc.get_element_by_id("js_content")
+    except Exception:
+        return None
+    for img in el.iter("img"):                    # 图片是延迟加载的，真实地址在 data-src
+        if img.get("data-src"):
+            img.set("src", img.get("data-src"))
+    for bad in list(el.iter("script", "style", "mp-style-type", "iframe")):
+        bad.drop_tree()
+    frag = LH.tostring(el, encoding="unicode")
+    md = ""
+    try:
+        from markdownify import markdownify
+        md = markdownify(frag, heading_style="ATX", bullets="-")
+    except ImportError:
+        try:
+            import trafilatura
+            md = trafilatura.extract(f"<html><body><article>{frag}</article></body></html>", output_format="markdown",
+                                     include_links=True, include_tables=True, favor_recall=True) or ""
+        except ImportError:
+            ex = _SimpleExtractor()
+            ex.feed(frag)
+            md = "".join(ex.out)
+    md = re.sub(r"[ \t]+\n", "\n", md.replace("\xa0", " "))
+    md = re.sub(r"\n{3,}", "\n\n", md).strip()
+    if not md:
+        return None
+    md = _thaw(md, blocks, code_notes)             # 永远是最后一步：上面的文本处理只碰得到占位符，碰不到代码
+
+    def grab(pattern: str) -> str:
+        m = re.search(pattern, page)
+        return html.unescape(m.group(1)).strip() if m else ""
+
+    images = len(re.findall(r"!\[[^\]]*\]\(", md))
+    plain = len(re.sub(r"!\[[^\]]*\]\([^)]*\)|\s+", "", md))
+    notes = [f"正文以图片为主（{images} 张图，文字 {plain} 字），图片里的内容没有转成文字"] \
+        if images >= 3 and plain < 300 else []
+    return _with_code(Converted("html", md, title=grab(r'property="og:title" content="([^"]*)"'),
+                     author=grab(r'property="og:article:author" content="([^"]*)"'),
+                     published=grab(r"createTime\s*=\s*['\"](\d{4}-\d{2}-\d{2})"),
+                     site=grab(r'var nickname = [^"\n]*"([^"]*)"') or "微信公众号", source_url=url, notes=notes),
+                      blocks, code_notes)
+
+
+def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Converted:
+    """网页 → Markdown。代码块不交给提取器：先换成占位符（codeblocks.freeze），提取和文本处理都做完之后再换回来。
+    normalized：页面是新版扩展送来的，代码已经在浏览器里归一化过。"""
+    frozen, blocks, notes = codeblocks.freeze(text, url, normalized)
+    if urllib.parse.urlsplit(url).hostname == "mp.weixin.qq.com":
+        conv = wechat_to_markdown(frozen, url, blocks)
+        if conv is not None:
+            return _with_code(conv, blocks, notes)
+    try:
+        import trafilatura
+    except ImportError:
+        trafilatura = None
+    if trafilatura is not None:
+        def extract(**kw) -> str:
+            # trafilatura 会转义下划线，破坏参数名和变量名。这时代码还是占位符，改不到代码里的字符
+            return (trafilatura.extract(frozen, url=url or None, output_format="markdown", include_links=True, include_images=True,     # 图片留在正文里（T6a 把它们存到本地）
+                                        include_tables=True, include_comments=False, **kw) or "").replace("\\_", "_")
+
+        def lost(md: str) -> int:
+            return len(blocks) - len({m for m in codeblocks.TOKEN.findall(md) if int(m) < len(blocks)})
+
+        md = extract(favor_precision=True)
+        if blocks and lost(md):                    # 提取器把占位段落当杂质丢了：换偏召回的参数再提一次
+            wide = extract(favor_recall=True)
+            if wide.strip() and lost(wide) < lost(md):
+                md = wide
+                notes.append("为保住代码块的位置，正文提取改用了偏召回的参数")
+        meta = trafilatura.extract_metadata(text, default_url=url or None)
+        if md.strip():
+            md = _thaw(md, blocks, notes)
+            date = (meta.date if meta else "") or ""
+            m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date)
+            # 日期提取器在页面没有日期时会给出猜测值：只有页面里确实出现了这个日期才保留
+            if not (m and any(v in text for v in (date, date.replace("-", "/"),
+                                                  f"{m.group(1)}年{int(m.group(2))}月"))):
+                date = ""
+            return _with_code(Converted("html", md, title=(meta.title if meta else "") or "",
+                                        author=(meta.author if meta else "") or "", published=date,
+                                        site=(meta.sitename if meta else "") or "", source_url=url), blocks, notes)
+    ex = _SimpleExtractor()
+    ex.feed(frozen)
+    md = _thaw(re.sub(r"\n{3,}", "\n\n", "".join(ex.out)).strip(), blocks, notes)
+    note = "trafilatura 未提取到正文，使用了内置简易提取器" if trafilatura else "未安装 trafilatura，使用了内置简易提取器"
+    return _with_code(Converted("html", md, title=html.unescape(ex.title.strip()), source_url=url, notes=[note]), blocks, notes)
+
+
+# ---------- PDF ----------
+
+def _pdf_pages_as_png(path: Path, max_pages: int) -> list[bytes]:
+    import pymupdf
+    with pymupdf.open(path) as doc:
+        return [doc[i].get_pixmap(dpi=150).tobytes("png") for i in range(min(len(doc), max_pages))]
+
+
+def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_vision_pages: int) -> Converted:
+    md, pages, notes = "", 0, []
+    try:
+        import pymupdf
+        import pymupdf4llm
+        with pymupdf.open(path) as doc:
+            pages = len(doc)
+        try:
+            pymupdf.set_messages(path=os.devnull)   # 该库会打印解析提示（如缺少 OCR 组件），与入库无关
+        except Exception:
+            pass
+        with contextlib.redirect_stdout(io.StringIO()):
+            md = pymupdf4llm.to_markdown(str(path), show_progress=False)
+    except ImportError:
+        if not shutil.which("pdftotext"):
+            raise RuntimeError("处理 PDF 需要安装 pymupdf4llm（pip install pymupdf4llm）或系统命令 pdftotext")
+        md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True).stdout.decode(
+            "utf-8", errors="replace")
+        pages = md.count("\f") or 1
+        notes.append("未安装 pymupdf4llm，使用 pdftotext 提取，表格和标题层级可能丢失")
+    text_chars = len(re.sub(r"\s+", "", md))
+    if text_chars >= 80 * max(pages, 1):
+        return Converted("pdf", md, notes=notes)
+    # 文字很少：按扫描件处理
+    if vision is None:
+        raise NeedsVision("PDF 是扫描件或以图片为主，需要配置 vision_model 才能识别")
+    images = _pdf_pages_as_png(path, max_vision_pages)
+    parts = [vision(img, "image/png") for img in images]
+    if pages > len(images):
+        notes.append(f"扫描件共 {pages} 页，只识别了前 {len(images)} 页")
+    return Converted("pdf", "\n\n".join(parts), notes=notes + ["扫描件，由视觉模型转写"], used_vision=True)
+
+
+# ---------- Word ----------
+
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def _docx_builtin(path: Path) -> str:
+    with zipfile.ZipFile(path) as z:
+        root = ElementTree.fromstring(z.read("word/document.xml"))
+    lines = []
+    for p in root.iter(f"{_W}p"):
+        text = "".join(t.text or "" for t in p.iter(f"{_W}t")).strip()
+        if not text:
+            continue
+        style = p.find(f"{_W}pPr/{_W}pStyle")
+        name = (style.get(f"{_W}val") if style is not None else "") or ""
+        m = re.search(r"(?:heading|标题)\s*(\d)", name, re.I)
+        lines.append(("#" * int(m.group(1)) + " " + text) if m else text)
+    return "\n\n".join(lines)
+
+
+def docx_to_markdown(path: Path) -> Converted:
+    try:
+        from markitdown import MarkItDown
+        return Converted("docx", MarkItDown().convert(str(path)).text_content)
+    except Exception:   # 未安装，或安装时没带 [docx] 依赖：换下一种方式
+        pass
+    if shutil.which("pandoc"):
+        out = subprocess.run(["pandoc", "-f", "docx", "-t", "gfm", "--wrap=none", str(path)],
+                             capture_output=True, check=True).stdout.decode("utf-8")
+        return Converted("docx", out)
+    return Converted("docx", _docx_builtin(path), notes=["未安装 markitdown 或 pandoc，表格和图片未保留"])
+
+
+# ---------- 入口 ----------
+
+_FM_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*\n", re.DOTALL)
+
+
+def _markdown_file(text: str) -> Converted:
+    """已有的 Markdown：识别 frontmatter 里的来源网址和标题（常见于网页剪藏工具导出的文件）。"""
+    conv = Converted("md", text)
+    m = _FM_RE.match(text)
+    if m:
+        conv.markdown = text[m.end():]
+        for key, attr in (("source_url", "source_url"), ("url", "source_url"), ("source", "source_url"),
+                          ("title", "title"), ("author", "author"), ("date", "published")):
+            hit = re.search(rf"^{key}\s*:\s*(.+?)\s*$", m.group(1), re.MULTILINE)
+            if hit and not getattr(conv, attr):
+                val = hit.group(1).strip().strip("'\"")
+                if attr != "source_url" or is_url(val):
+                    setattr(conv, attr, val)
+        # Agent 写的草稿（kb-contribute）带着这三个字段，流程卡和时效判断要用，入库时不能丢
+        for key in ("verified_at", "applies_to", "owner"):
+            hit = re.search(rf"^{key}\s*:\s*(.+?)\s*$", m.group(1), re.MULTILINE)
+            val = hit.group(1).strip().strip("'\"") if hit else ""
+            if val and not val.startswith(("[", "{", "|", ">")):
+                conv.extra[key] = val[:200]
+    return conv
+
+
+def convert_file(path: Path, vision: Callable[[bytes, str], str] | None = None,
+                 max_vision_pages: int = 20) -> Converted:
+    ext = path.suffix.lower()
+    kind = EXT_KIND.get(ext)
+    if kind is None:
+        raise RuntimeError(f"不支持的文件类型：{ext or '（无扩展名）'}")
+    raw = path.read_bytes()
+    if kind == "html":
+        conv = html_to_markdown(decode_bytes(raw))
+    elif kind == "pdf":
+        conv = pdf_to_markdown(path, vision, max_vision_pages)
+    elif kind == "docx":
+        conv = docx_to_markdown(path)
+    elif kind == "image":
+        if vision is None:
+            raise NeedsVision("图片需要配置 vision_model 才能识别")
+        conv = Converted("image", vision(raw, IMAGE_MIME[ext]), used_vision=True)
+    elif kind == "md":
+        conv = _markdown_file(decode_bytes(raw))
+    else:
+        conv = Converted("txt", decode_bytes(raw))
+    conv.kind, conv.raw, conv.raw_ext = kind, raw, ext
+    if not conv.title:
+        conv.title = ""
+    return conv
+
+
+def convert_url(url: str, tmp_dir: Path, timeout: int, vision: Callable[[bytes, str], str] | None = None,
+                max_vision_pages: int = 20, fetcher: Callable[[str], tuple[bytes, str, str, str]] | None = None,
+                normalized: bool = False) -> Converted:
+    via = "direct"
+    if fetcher is not None:
+        data, final_url, ctype, via = fetcher(url)
+    else:
+        data, final_url, ctype = fetch_url(url, timeout)
+    if "application/pdf" in ctype or final_url.lower().split("?")[0].endswith(".pdf"):
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / "download.pdf"
+        tmp.write_bytes(data)
+        try:
+            conv = pdf_to_markdown(tmp, vision, max_vision_pages)
+        finally:
+            tmp.unlink(missing_ok=True)
+        conv.kind, conv.raw_ext = "pdf", ".pdf"
+    elif ctype.startswith("image/"):
+        if vision is None:
+            raise NeedsVision("图片需要配置 vision_model 才能识别")
+        conv = Converted("image", vision(data, ctype.split(";")[0]), used_vision=True, raw_ext=".img")
+    elif "text/plain" in ctype or "text/markdown" in ctype:
+        body = decode_bytes(data, ctype)
+        m = re.search(r"^(?:Title:\s*|#\s+)(.+)$", body[:2000], re.MULTILINE)
+        conv = Converted("web" if via != "direct" else "txt", body, title=m.group(1).strip() if m else "",
+                         raw_ext=".md" if via != "direct" else ".txt")
+    else:
+        conv = html_to_markdown(decode_bytes(data, ctype), final_url, normalized)
+        conv.kind, conv.raw_ext = "web", ".html"
+    conv.raw, conv.source_url, conv.via = data, canonical_url(final_url), via
+    if via != "direct":
+        conv.notes.append(f"直连被限制，经由 {via} 抓取")
+    return conv

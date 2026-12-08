@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>浏览器扩展 · pkbs 设计 0.5</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="ext.css">
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body class="mock">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.5-3.5-8.500s1-6 3.5-8.500z"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM14 3.500V8h4M9.5 12.500h5M9.5 16h5"/></symbol><symbol id="i-memo" viewBox="0 0 24 24"><path d="M5 4.500h14v10l-5 5H5zM19 14.500h-5v5"/></symbol><symbol id="i-later" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.500L7 20z"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v3.500h14V16"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 5v4h4M12 8v4l2.5 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.5 10.500v6M13.5 10.500v6"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a1.5 1.5 0 0 0-1.5-1.500h-8A1.5 1.5 0 0 0 5 6v8.500A1.5 1.5 0 0 0 6.5 16H8"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6.500A1.5 1.5 0 0 0 5 7.500v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.500V13"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.500S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4.500h7l9 9-7 7-9-9zM8 8.500h.01"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M18 7h1M5 12h2M11 12h8M5 17h6M16 17h3"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13.5" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3.500v2M12 18.500v2M3.5 12h2M18.5 12h2M6 6l1.4 1.400M16.6 16.6 18 18M6 18l1.4-1.400M16.6 7.4 18 6"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.500A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.500z"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6.500A1.5 1.5 0 0 0 5 6.500v11A1.5 1.5 0 0 0 6.5 19H10M14 8l4 4-4 4M18 12H9.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.500c0 4.2 2.9 7.4 7 9 4.1-1.6 7-4.8 7-9V6z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17.200h.01"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.500M12 7.800h.01"/></symbol><symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.200l2.8 2.8 5.2-6"/></symbol><symbol id="i-badc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V5m0 0-4 4m4-4 4 4M5 16v3.500h14V16"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 6v4.500h-4.500M5 18v-4.500h4.500M18.5 10.500A7 7 0 0 0 6.2 8.200M5.5 13.500a7 7 0 0 0 12.3 2.3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v16M6 9a5 5 0 0 0 5 5h7M15 11l3 3-3 3"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.500l8 7M6.5 10v9.500h11V10"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5h11l2.5 8.500V19H4zM4 13.500h4.500a3.5 3.5 0 0 0 7 0H20"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-9M10 19V5M15 19v-6M20 19V8"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13 19 4.500M15.5 8l2.5 2.5"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a1.5 1.5 0 0 1 1.5-1.500h4l2 2h7A1.5 1.5 0 0 1 20 9v8.500a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500z"/></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.500h4"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.500H4.500V9M15 4.500h4.500V9M9 19.500H4.500V15M15 19.500h4.500V15"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></symbol><symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6m0 0 4-4m-4 4 4 4"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.7 4.800L17.5 10.500l-4.8 1.700L11 17l-1.7-4.800L4.5 10.500l4.8-1.700zM18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-select" viewBox="0 0 24 24"><path d="M5 5h3M5 19h3M6.5 5v14M11 8h8M11 12h8M11 16h5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4m0 0-3.5 3.500M12 4l3.5 3.500M7 10.500H5.500v9h13v-9H17"/></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11.5" rx="1.5"/><path d="M9 20h6M12 16.500V20"/></symbol><symbol id="i-window" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol></svg>
+<header class="mock-top">
+  <a class="brand" href="index.html"><svg class="mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs<span>设计 0.5</span></a>
+  <a class="tab" href="index.html">总览</a>
+  <a class="tab" href="home.html">主页</a>
+  <a class="tab" href="mobile.html">手机</a>
+  <a class="tab" href="admin.html">管理后台</a>
+  <a class="tab on" href="extension.html">浏览器扩展</a>
+  <span class="spacer"></span>
+  <div class="seg sm" role="group" aria-label="样稿主题">
+    <button type="button" data-set-theme="">跟随系统</button><button type="button" data-set-theme="light">亮色</button><button type="button" data-set-theme="dark">暗色</button>
+  </div>
+</header>
+<main class="mock-body">
+<div class="mock-intro">
+  <h1>浏览器扩展</h1>
+  <p>扩展有四个界面：工具栏弹窗、右键菜单（结果靠角标和通知反馈）、设置页、保险箱页；0.4 再加一个快捷键调出的输入框小窗口。功能以 <code>docs/07-EXTENSION.md</code> 为准，这里定样子和文案。扩展的样式和网页用同一套变量（tokens.css），正文字号 14。</p>
+  <nav class="toc" aria-label="本页分区"><a href="#popup">A 弹窗</a><a href="#context">B 右键菜单和结果反馈</a><a href="#options">C 设置页</a><a href="#vault">D 保险箱页</a><a href="#mini">E 输入框小窗口</a></nav>
+</div>
+
+<section class="sec" id="popup">
+  <h2><small>A</small>弹窗</h2>
+  <p class="lead">点工具栏图标（Alt+Shift+K）打开，380 像素宽。0.4：顶部加“文章 / 网址”切换（记住上次的选择）；原来的“只发送网址”改名“让中心机抓取”收进“更多”；页面上有选中的文字时出现“只保存选中的部分”。头部多一个“调出输入框”。主操作只有一个，按钮文案跟着变。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>A1</i><b>文章（默认）</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="true">文章</button><button role="radio" aria-checked="false">网址</button></div><div class="mode-help">把你现在看到的页面内容发给中心机，清洗后全文存档。需要登录才能看的页面也能存。</div>
+<label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）"></textarea></label><div class="two"><label class="field"><span>分类</span><select class="select"><option>自动判断</option><option>deploy</option><option>dev</option><option>ai</option><option>reading</option><option>personal（仅本地）</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔（可选）"></label></div>
+<div class="checks"><label class="check"><input type="checkbox"><span>待看</span></label><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label></div><details class="more"><summary>更多</summary><label class="check"><input type="checkbox"><span>让中心机抓取<small>只发网址，由中心机自己去抓。需要登录才能看的页面不要勾选。</small></span></label></details><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">保存</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A2</i><b>网址</b>标题可以改；字段换成“主题”和“标签”（你填的标签排在前面，模型给的补在后面）；没有“私密”（网址不支持）。这类请求当场完成，不用等。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><label class="field"><span>标题</span><input class="input" value="RAG 评测到底该测什么：从召回率到“答对了吗”" placeholder=""></label><div class="page-url" style="margin-top:4px">sspai.com/post/93210</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="false">文章</button><button role="radio" aria-checked="true">网址</button></div><div class="mode-help">只存链接，不存全文。会带上标题和开头 1500 字，让模型写一句简介、打 3 到 6 个标签。</div>
+<label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）">讲 RAG 评测的，周末看</textarea></label><div class="two"><label class="field"><span>主题</span><input class="input" value="" placeholder="放进哪一组（可选）"></label><label class="field"><span>标签</span><input class="input" value="RAG，评测" placeholder="逗号分隔（可选）"></label></div><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">存为网址</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A3</i><b>有选中内容</b>多一个默认勾上的“只保存选中的部分”，下面是三行以内的引用预览。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="true">文章</button><button role="radio" aria-checked="false">网址</button></div><div><label class="check"><input type="checkbox" checked><span>只保存选中的部分<small>已选中 386 个字。存成一条节选，记下它来自哪个页面。</small></span></label><div class="quote">评测集不需要大。我们的经验是 40 到 60 个问题就能区分出两个方案的好坏，关键是每个问题都要有人工确认过的“应该命中哪篇文档”，否则召回率这个数字没有意义……</div></div>
+<label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）"></textarea></label><div class="two"><label class="field"><span>分类</span><select class="select"><option>自动判断</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔（可选）"></label></div><div class="checks"><label class="check"><input type="checkbox"><span>待看</span></label><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label></div><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">保存选中内容</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A4</i><b>文章（暗色）</b></figcaption>
+      <div class="frame w-pop plain" data-theme="dark">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="true">文章</button><button role="radio" aria-checked="false">网址</button></div><div class="mode-help">把你现在看到的页面内容发给中心机，清洗后全文存档。需要登录才能看的页面也能存。</div>
+<label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）"></textarea></label><div class="two"><label class="field"><span>分类</span><select class="select"><option>自动判断</option><option>deploy</option><option>dev</option><option>ai</option><option>reading</option><option>personal（仅本地）</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔（可选）"></label></div>
+<div class="checks"><label class="check"><input type="checkbox"><span>待看</span></label><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label></div><details class="more"><summary>更多</summary><label class="check"><input type="checkbox"><span>让中心机抓取<small>只发网址，由中心机自己去抓。需要登录才能看的页面不要勾选。</small></span></label></details><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">保存</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A5</i><b>提交中</b>表单收起，只留页面标题和进度。可以关掉窗口。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg " role="status"><span class="spinner"></span><div style="flex:1;min-width:0"><b>已提交，中心机正在处理</b><small>可以关掉这个窗口，不影响处理。</small></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A6</i><b>结果：已入库</b>给出分类和标签，可以直接打开。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><div style="flex:1;min-width:0"><b>已入库</b><small>分类：ai</small><div class="tags"><span class="tag">rag</span><span class="tag">评测</span><span class="tag">召回率</span></div></div></div><div class="actions"><button class="btn">在知识库里打开</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A7</i><b>结果：网址已收藏</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><div style="flex:1;min-width:0"><b>网址已收藏</b><small>主题：未分组</small><small style="margin-top:4px;color:var(--text)">简介：讲 RAG 系统评测该看哪些指标，附一个 50 题的评测集做法。</small><div class="tags"><span class="tag">rag</span><span class="tag">评测</span><span class="tag">待读</span></div></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A17</i><b>结果：图片已收下</b>图片要识别文字，会慢一些。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div class="msg " role="status"><span class="spinner"></span><div style="flex:1;min-width:0"><b>已收下，正在识别文字</b><small>IMG_4471.jpg · 来自：RAG 评测到底该测什么</small></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A8</i><b>结果：待确认</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div style="flex:1;min-width:0"><b>已收下，等你确认后入库</b><small>分类把握只有 0.42（低于 0.6）</small></div></div><div class="actions"><button class="btn">去确认</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A9</i><b>结果：已拦下</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><div style="flex:1;min-width:0"><b>已拦下，没有发给任何模型</b><small>内容里像是有密钥或证件号。请打开知识库网页选择处理方式。</small></div></div><div class="actions"><button class="btn">去处理</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A10</i><b>结果：已经存过</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg " role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div style="flex:1;min-width:0"><b>已经存过，内容没有变化</b><small>上次保存：11 月 30 日</small></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A11</i><b>保存失败</b>写原因；表单内容保留，可以重试。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg bad" role="status"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><div style="flex:1;min-width:0"><b>保存失败</b><small>连不上中心机 pkbs.ai（超时）。检查网络，或中心机是否在运行。</small></div></div><div class="foot"><span class="help"><button class="linkbtn" style="font-size:var(--fs-sm)">检查设置</button></span><span class="spacer"></span><button class="btn primary">重试</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A12</i><b>页面太大</b>给两条出路，都能直接点。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">2026 年前端框架年度报告（完整版）</div><div class="page-url">stateofjs.com/2026/report</div></div><div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div style="flex:1;min-width:0"><b>这个页面超过了中心机的上传上限（20 MB）</b><div class="row" style="margin-top:8px"><button class="btn sm">改存为网址</button><span class="help">或者先选中要存的部分</span></div></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A13</i><b>还没有设置</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div class="msg " role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div style="flex:1;min-width:0"><b>还没有设置中心机地址和令牌</b><small>填好之后就能保存页面。</small></div></div><div class="actions"><button class="btn primary">去设置</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A14</i><b>这个页面不能保存</b>浏览器内部页面、扩展商店等。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">扩展程序</div><div class="page-url">chrome://extensions</div></div><div class="msg " role="status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div style="flex:1;min-width:0"><b>这个页面不能保存</b><small>只支持 http 和 https 的网页。</small></div></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A15</i><b>只读令牌</b></figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><div style="flex:1;min-width:0"><b>这个令牌只有读权限，不能保存</b><small>在中心机上生成一个 write 权限的令牌。</small></div></div><div class="actions"><button class="btn">检查设置</button></div></main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>A16</i><b>读不到页面内容</b>浏览器不让扩展访问这一页时，自动切到“网址”，并说明原因。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div><div class="page-title">发票查验平台</div><div class="page-url">inv-veri.chinatax.gov.cn</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="false" disabled style="opacity:.45;cursor:not-allowed">文章</button><button role="radio" aria-checked="true">网址</button></div><div class="mode-help">读不到这个页面的内容（浏览器不允许扩展访问它），只能存为网址。</div><label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）"></textarea></label><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">存为网址</button></div></main>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="context">
+  <h2><small>B</small>右键菜单和结果反馈</h2>
+  <p class="lead">右键菜单和“保存选中内容”的快捷键不打开弹窗，也不申请通知权限。结果靠工具栏图标上的角标反馈：处理中“…”，成功“✓”留 4 秒，需要处理或失败“!”留 15 秒，鼠标停在图标上能看到原因；再点图标，弹窗顶部显示上一次的结果。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>B1</i><b>右键菜单：在图片上</b>六项按出现的位置显示：页面上两项，选中文字、图片各一项，链接两项。浏览器会把它们收进一个以扩展命名的子菜单。</figcaption>
+      <div class="frame w-opt">
+<div style="padding:20px;display:flex;gap:20px;background:var(--surface)"><div class="ctx" role="menu">
+  <div class="dim">返回</div><div class="dim">图片另存为…</div><hr>
+  <div><svg class="logo-s xs" width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg> pkbs 收藏<span class="spacer"></span>▸</div>
+  <div class="sub">保存此页面到知识库</div><div class="sub">只收藏此页面的网址</div><div class="sub on">保存图片到知识库</div>
+</div><table class="keys" style="font-size:var(--fs-sm);align-self:flex-start"><tbody><tr><td>保存此页面到知识库</td><td class="muted">页面</td></tr><tr><td>只收藏此页面的网址</td><td class="muted">页面</td></tr><tr><td>保存选中的内容到知识库</td><td class="muted">选中文字</td></tr><tr><td>保存此链接到知识库（抓全文）</td><td class="muted">链接</td></tr><tr><td>只收藏此链接的网址</td><td class="muted">链接</td></tr><tr><td>保存图片到知识库</td><td class="muted">图片</td></tr></tbody></table></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B2</i><b>处理中</b>灰底“…”。</figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">sspai.com/post/93210</div><div class="tb-icon"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg busy">…</span></div></div><div style="height:20px"></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B3</i><b>图片：已入库</b>绿底“✓”，4 秒后清掉。提示里写来源页面。</figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">sspai.com/post/93210</div><div class="tb-icon on"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg ok">✓</span></div></div><div style="display:flex;justify-content:flex-end;padding:6px 10px 14px"><div class="tip">图片已入库 · 来自：RAG 评测到底该测什么</div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B4</i><b>选中内容：已入库</b></figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">sspai.com/post/93210</div><div class="tb-icon on"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg ok">✓</span></div></div><div style="display:flex;justify-content:flex-end;padding:6px 10px 14px"><div class="tip">选中的 386 个字已入库 · 分类 ai</div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B5</i><b>需要你处理</b>琥珀底“!”，留 15 秒：待确认或已拦下。</figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">internal.wiki/deploy/prod</div><div class="tb-icon on"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg warn">!</span></div></div><div style="display:flex;justify-content:flex-end;padding:6px 10px 14px"><div class="tip">已拦下，没有发给任何模型。点图标去处理</div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B6</i><b>失败</b>红底“!”，留 15 秒。提示里写原因。</figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">mp.weixin.qq.com/s/Zk3xQ0aB9</div><div class="tb-icon on"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg bad">!</span></div></div><div style="display:flex;justify-content:flex-end;padding:6px 10px 14px"><div class="tip">保存失败：连不上中心机 pkbs.ai</div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B8</i><b>图片取不到</b>同源取不到时自动改让中心机去抓；都不行才报失败。</figcaption>
+      <div class="frame w-third plain">
+<div class="chrome-bar"><div class="url">pan.example.com/s/1aB3</div><div class="tb-icon on"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span class="bdg bad">!</span></div></div><div style="display:flex;justify-content:flex-end;padding:6px 10px 14px"><div class="tip">图片存不了：需要登录且不允许跨域读取。可以右键另存后拖进网页</div></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>B7</i><b>再点图标：上一次的结果</b>弹窗顶部一条结果，下面仍然是当前页面的表单。</figcaption>
+      <div class="frame w-pop plain">
+<main class="popup ext"><div class="head"><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><b>保存到知识库</b><button class="ic sq" aria-label="调出输入框" title="调出输入框（搜索和全部命令）"><svg class="i s16" aria-hidden="true"><use href="#i-window"/></svg></button><button class="ic sq" aria-label="打开知识库" title="打开知识库"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg></button><button class="ic sq" aria-label="保险箱" title="保险箱"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg></button><button class="ic sq" aria-label="设置" title="设置"><svg class="i s16" aria-hidden="true"><use href="#i-sliders"/></svg></button></div><div class="msg ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg><div style="flex:1;min-width:0"><b>刚才：图片已入库</b><small>来自：RAG 评测到底该测什么 · 1 分钟前</small></div></div><div><div class="page-title">RAG 评测到底该测什么：从召回率到“答对了吗” - 少数派</div><div class="page-url">sspai.com/post/93210</div></div><div class="seg block" role="radiogroup" aria-label="存成什么"><button role="radio" aria-checked="true">文章</button><button role="radio" aria-checked="false">网址</button></div><label class="field"><span>备注</span><textarea class="input" rows="2" placeholder="这是什么、为什么存它（可选）"></textarea></label><div class="foot"><span class="help"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span><span class="spacer"></span><button class="btn primary">保存</button></div></main>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="options">
+  <h2><small>C</small>设置页</h2>
+  <p class="lead">一张表单：地址、令牌、“保存并测试”。测试结果写在按钮下面，成功、警告、失败各有说法。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>C1</i><b>第一次打开</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs 收藏 · 设置</h1>
+  <p>填写你自己的中心机地址和这台设备的令牌。令牌只保存在这个浏览器里，只会发给下面这个地址。</p>
+  <div class="card">
+    <label class="field"><span>中心机地址</span><input class="input lg" value="" placeholder="http://hub:8765 或 https://kb.example.net"></label>
+    <label class="field"><span>访问令牌（需要 write 权限）</span><input class="input lg mono" type="password" value="" placeholder="kb_…"></label>
+    <div class="row"><button class="btn primary">保存并测试</button></div>
+    
+  </div>
+  <div class="card"><b>快捷键</b>
+    <table class="keys"><tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>K</kbd></td><td>打开弹窗，保存当前页面</td></tr><tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd></td><td>直接保存选中的内容；没有选中时保存整页</td></tr><tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>9</kbd></td><td>调出输入框（Chromium，浏览器不在前台也有效；Firefox 是 <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>L</kbd>）</td></tr></table>
+    <p>在页面、选中的文字、图片或链接上点右键也可以保存。</p><div class="row"><button class="btn sm"><svg class="i s16" aria-hidden="true"><use href="#i-ext"/></svg>去浏览器里改快捷键</button></div></div>
+  <div class="card"><b>存为网址</b><label class="check"><input type="checkbox" checked><span>生成简介和标签<small>存为网址时带上页面开头 1500 字，让模型写一句简介、打 3 到 6 个标签。关掉后只存标题和链接。</small></span></label></div>
+  <div class="card"><b>怎么得到令牌</b><ol style="font-size:var(--fs-sm);color:var(--muted);margin:0;padding-left:20px"><li>在中心机上运行 <code>kb token add browser --scope write</code>，或在网页后台的“访问令牌”里生成。</li><li>把输出的令牌粘贴到上面。保存时浏览器会询问是否允许访问这个地址，选择允许。</li></ol></div>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>C2</i><b>已连接</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs 收藏 · 设置</h1>
+  <p>填写你自己的中心机地址和这台设备的令牌。令牌只保存在这个浏览器里，只会发给下面这个地址。</p>
+  <div class="card">
+    <label class="field"><span>中心机地址</span><input class="input lg" value="https://pkbs.ai" placeholder="http://hub:8765 或 https://kb.example.net"></label>
+    <label class="field"><span>访问令牌（需要 write 权限）</span><input class="input lg mono" type="password" value="kb_w_7Qx2mVn4Lr9TzBc6HsYp3KdF8aWe" placeholder="kb_…"></label>
+    <div class="row"><button class="btn primary">保存并测试</button></div>
+    <div class="msg ok" role="status"><svg class="i" aria-hidden="true"><use href="#i-okc"/></svg><div style="flex:1;min-width:0"><b>已连接，设备名 browser，权限 读写</b><small>现在可以点工具栏上的图标保存页面了。</small></div></div>
+  </div>
+  
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>C3</i><b>测试中 / 地址不合法</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>pkbs 收藏 · 设置</h1>
+  <p>填写你自己的中心机地址和这台设备的令牌。令牌只保存在这个浏览器里，只会发给下面这个地址。</p>
+  <div class="card">
+    <label class="field"><span>中心机地址</span><input class="input lg" value="https://pkbs.ai" placeholder="http://hub:8765 或 https://kb.example.net"></label>
+    <label class="field"><span>访问令牌（需要 write 权限）</span><input class="input lg mono" type="password" value="kb_w_7Qx2mVn4Lr9TzBc6HsYp3KdF8aWe" placeholder="kb_…"></label>
+    <div class="row"><button class="btn primary" disabled><span class="spinner"></span>正在测试…</button></div>
+    
+  </div>
+  
+</main><hr style="border:0;border-top:1px solid var(--border);margin:0"><main class="options ext">
+  
+  <div class="card">
+    <label class="field"><span>中心机地址</span><input class="input lg" value="pkbs.ai" placeholder="http://hub:8765 或 https://kb.example.net" aria-invalid="true"><span class="err"><svg class="i s16" aria-hidden="true"><use href="#i-alert"/></svg>地址不合法，要以 http:// 或 https:// 开头。</span></label>
+    <label class="field"><span>访问令牌（需要 write 权限）</span><input class="input lg mono" type="password" value="kb_w_7Qx2mVn4Lr9TzBc6HsYp3KdF8aWe" placeholder="kb_…"></label>
+    <div class="row"><button class="btn primary">保存并测试</button></div>
+    
+  </div>
+  
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>C4</i><b>连上了但有问题</b>只读令牌、公网明文 HTTP 是警告；令牌不对、没给权限是错误。</figcaption>
+      <div class="frame w-opt plain">
+<div class="ext" style="padding:20px;display:flex;flex-direction:column;gap:10px;background:var(--surface)">
+  <div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div style="flex:1;min-width:0"><b>已连接，设备名 claude-code。但这个令牌只有读权限</b><small>不能保存页面；请换一个 write 权限的令牌。</small></div></div>
+  <div class="msg warn" role="status"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div style="flex:1;min-width:0"><b>已连接，但这是公网上的明文 HTTP 地址</b><small>令牌和页面内容在传输中没有加密。请在中心机前面加 HTTPS。</small></div></div>
+  <div class="msg bad" role="status"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><div style="flex:1;min-width:0"><b>令牌不对，或者已经被吊销</b><small>请检查令牌是否粘贴完整。</small></div></div>
+  <div class="msg bad" role="status"><svg class="i" aria-hidden="true"><use href="#i-badc"/></svg><div style="flex:1;min-width:0"><b>没有获得访问这个地址的权限</b><small>再点一次“保存并测试”，在浏览器的提示里选择允许。</small></div></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="vault">
+  <h2><small>D</small>保险箱页</h2>
+  <p class="lead">从弹窗的锁图标打开，是一个单独的标签页。主密码只在这里和命令行里输入。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>D1</i><b>还没有建</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <form class="card"><b>建立保险箱</b><p>设一个主密码（至少 8 位）。它保护全部内容，没有“找回密码”：忘了只能用恢复码。用一句话或四个以上不相关的词。</p><input class="input lg" type="password" placeholder="主密码" value="" aria-label="主密码"><input class="input lg" type="password" placeholder="再输一遍" value="" aria-label="再输一遍"><div class="row"><button class="btn primary">建立</button></div></form>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D2</i><b>记下恢复码</b>只显示一次；确认按钮是“我已经记下了”。</figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <div class="card"><b>记下恢复码</b><p>只显示这一次。抄在纸上或存进别的密码管理器；忘了主密码时用它重设。主密码和恢复码都丢了，内容就永远解不开了。</p><div class="code-groups" aria-label="恢复码"><span>K7QF</span><span>2MNX</span><span>9RTB</span><span>4HWD</span><span>PL3C</span><span>8VJY</span><span>6ZSA</span><span>1EGU</span></div><div class="row"><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-copy"/></svg>复制</button><span class="spacer"></span><button class="btn primary">我已经记下了</button></div></div>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D3</i><b>锁定</b>没解锁也能存（只用公钥加密）；查看要先解锁。</figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <form class="card"><b>解锁</b><input class="input lg is-focus" type="password" placeholder="主密码" value="" aria-label="主密码"><div class="row"><button class="btn primary">解锁</button><span class="spacer"></span><a href="#" style="font-size:var(--fs-sm)">忘了主密码</a></div></form>
+  <div class="card" style="padding:0;gap:0"><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>公司 VPN 账号</b><small>12 月 2 日</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>阿里云 RAM 子账号 AccessKey</b><small>11 月 21 日</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>护照号</b><small>10 月 30 日</small></button></div></div><p class="help"><svg class="i s14" aria-hidden="true"><use href="#i-lock"/></svg> 先解锁才能查看。不解锁也可以存入新的内容。</p>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D4</i><b>主密码不对</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <form class="card"><b>解锁</b><input class="input lg" aria-invalid="true" type="password" placeholder="主密码" value="wrongpassword" aria-label="主密码"><span class="err" style="color:var(--bad);font-size:var(--fs-sm);margin-top:-4px">主密码不对。注意大小写和输入法。</span><div class="row"><button class="btn primary">解锁</button><span class="spacer"></span><a href="#" style="font-size:var(--fs-sm)">忘了主密码</a></div></form>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D5</i><b>已解锁</b>点一条展开查看；15 分钟不用自动锁上，关掉浏览器也会锁上。</figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span><span class="help" style="font-weight:var(--fw-normal)">14:21 后自动锁上</span><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>锁上</button></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <form class="card"><b>存一条</b><input class="input lg" placeholder="标签（明文，靠它搜索，例如：公司 VPN 账号）" aria-label="标签"><textarea class="input mono" rows="3" placeholder="要加密的内容" aria-label="要加密的内容"></textarea><div class="row"><button class="btn primary">加密并保存</button></div></form>
+  <div class="toolbar" style="display:flex"><div class="search" style="position:relative;flex:1"><svg class="i s16" style="position:absolute;left:10px;top:10px;color:var(--muted)" aria-hidden="true"><use href="#i-search"/></svg><input class="input" placeholder="按标签找" style="padding-left:32px;width:100%"></div></div>
+  <div class="card" style="padding:0;gap:0"><div class="vitem open"><button class="vhead" aria-expanded="true"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>公司 VPN 账号</b><small>12 月 2 日</small></button><div class="vbody"><pre class="secret">账号 zhang.wei
+密码 Tr4verse-Lantern-09
+动态口令种子 JBSWY3DPEHPK3PXP</pre><div class="row"><button class="btn sm"><svg class="i s16" aria-hidden="true"><use href="#i-copy"/></svg>复制</button><button class="btn sm">修改</button><button class="btn sm ghost">改标签</button><span class="spacer"></span><button class="btn sm ghost danger">删除</button></div></div></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>阿里云 RAM 子账号 AccessKey</b><small>11 月 21 日</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>护照号</b><small>10 月 30 日 · 未解锁时存入</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>家里路由器后台</b><small>9 月 14 日</small></button></div></div>
+  <details class="card"><summary style="cursor:pointer;font-weight:var(--fw-bold)">主密码和恢复码</summary></details>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D6</i><b>已解锁（暗色）</b></figcaption>
+      <div class="frame w-opt plain" data-theme="dark">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span><span class="help" style="font-weight:var(--fw-normal)">14:21 后自动锁上</span><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>锁上</button></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <div class="card" style="padding:0;gap:0"><div class="vitem open"><button class="vhead" aria-expanded="true"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>公司 VPN 账号</b><small>12 月 2 日</small></button><div class="vbody"><pre class="secret">账号 zhang.wei
+密码 Tr4verse-Lantern-09
+动态口令种子 JBSWY3DPEHPK3PXP</pre><div class="row"><button class="btn sm"><svg class="i s16" aria-hidden="true"><use href="#i-copy"/></svg>复制</button><button class="btn sm">修改</button><button class="btn sm ghost">改标签</button><span class="spacer"></span><button class="btn sm ghost danger">删除</button></div></div></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>阿里云 RAM 子账号 AccessKey</b><small>11 月 21 日</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>护照号</b><small>10 月 30 日</small></button></div></div>
+  <details class="card" open><summary style="cursor:pointer;font-weight:var(--fw-bold)">主密码和恢复码</summary><div class="stack" style="margin-top:10px"><p>公钥指纹 <code>9f3a 71c2 0be4 d658</code>。换主密码不用重新加密内容；恢复码不变。</p><input class="input lg" type="password" placeholder="新的主密码" value="" aria-label="新的主密码"><input class="input lg" type="password" placeholder="再输一遍" value="" aria-label="再输一遍"><div class="row"><button class="btn">修改主密码</button><button class="btn">换一个恢复码</button></div></div></details>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D7</i><b>用恢复码重设</b></figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <form class="card"><b>用恢复码重设主密码</b><p>重设之后旧的恢复码作废，会给你一个新的。</p><input class="input lg mono" placeholder="恢复码 XXXX-XXXX-…" value="K7QF-2MNX-9RTB-4HWD-PL3C-8VJY-6ZSA-1EGU" aria-label="恢复码"><input class="input lg" type="password" placeholder="新的主密码" value="" aria-label="新的主密码"><input class="input lg" type="password" placeholder="再输一遍" value="" aria-label="再输一遍"><div class="row"><button class="btn primary">重设</button><button class="btn">取消</button></div></form>
+</main>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>D8</i><b>公钥对不上</b>解锁时核对公钥；被换过就警告，这条横幅不能关。</figcaption>
+      <div class="frame w-opt plain">
+<main class="options ext" style="max-width:640px">
+  <h1><svg class="logo-s" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg>保险箱<span class="spacer"></span><span class="help" style="font-weight:var(--fw-normal)">14:21 后自动锁上</span><button class="btn"><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>锁上</button></h1>
+  <p>内容在这个浏览器里加密和解密，中心机只存密文。主密码不会离开这台设备。</p>
+  <div class="banner bad" role="alert"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><div class="body"><b>中心机上保存的公钥和你的私钥对不上，可能被人换过</b><br>之后从网页存入的内容可能是用别人的公钥加密的。请检查中心机；确认之前先不要从网页存入。</div></div><div class="card" style="padding:0;gap:0"><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>公司 VPN 账号</b><small>12 月 2 日</small></button></div><div class="vitem"><button class="vhead" aria-expanded="false"><svg class="i s16" aria-hidden="true"><use href="#i-right"/></svg><b>护照号</b><small>10 月 30 日</small></button></div></div>
+</main>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="sec" id="mini">
+  <h2><small>E</small>快捷键调出的输入框小窗口</h2>
+  <p class="lead">快捷键（或弹窗头部的按钮）打开一个 720×520 的小窗口，加载的就是中心机的首页，地址带 ?mini=1：不显示标志，输入框贴近顶部并自动聚焦；其余和首页完全一样（搜索、加号、全部斜杠命令）。已经开着就把它带到前面。输入框为空时按 Esc 关闭窗口。不在扩展里重做一遍输入框。</p>
+  <div class="specs">
+
+    <figure class="spec">
+      <figcaption><i>E1</i><b>刚打开</b>焦点在输入框里。快捷行照常显示，下面一行提示。</figcaption>
+      <div class="frame w-mini">
+<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--muted)"><svg class="logo-s xs" width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span>kb — pkbs.ai</span><span class="spacer"></span><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></div>
+<div style="position:relative;min-height:440px"><header class="topbar" style="height:48px;padding:0 14px"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage" style="padding:0 20px 16px;max-width:none"><div class="sbox is-focus" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta ph" role="textbox"><span class="caret"></span>搜索，或输入 / 使用命令</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div><div class="quick" role="group" aria-label="快捷入口">
+  <button><svg class="i s16" aria-hidden="true"><use href="#i-history"/></svg>最近</button><button><svg class="i s16" aria-hidden="true"><use href="#i-code"/></svg>开源</button><button><svg class="i s16" aria-hidden="true"><use href="#i-later"/></svg>待看<em>3</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-bell"/></svg>提醒<em class="hot">2</em></button><button><svg class="i s16" aria-hidden="true"><use href="#i-lock"/></svg>加密</button>
+</div><p class="hint"><kbd>/</kbd> 命令　<kbd>Ctrl</kbd> <kbd>I</kbd> 添加　<kbd>Esc</kbd> 关闭窗口</p></main></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>E2</i><b>搜索</b>结果在窗口里滚动；筛选行照常出现。</figcaption>
+      <div class="frame w-mini">
+<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--muted)"><svg class="logo-s xs" width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span>kb — pkbs.ai</span><span class="spacer"></span><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></div>
+<div style="position:relative;min-height:440px"><header class="topbar" style="height:48px;padding:0 14px"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage" style="padding:0 20px 16px;max-width:none"><div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta caret" role="textbox" aria-multiline="true">代码评审</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div><div class="filters" role="group" aria-label="筛选">
+  <select class="select sm pill" aria-label="类型"><option>全部类型</option><option>网页</option><option>开源</option><option>笔记</option><option>网址</option><option>备忘</option></select>
+  <select class="select sm pill" aria-label="分类"><option>全部分类</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal</option></select>
+  <select class="select sm pill" aria-label="时间"><option>时间不限</option><option>最近 7 天</option><option>最近 30 天</option><option>最近一年</option></select>
+  <select class="select sm pill" aria-label="来源"><option>全部来源</option><option>自己写的</option><option>外部资料</option></select>
+  <label class="check" title="说不出确切的词、只能描述现象时用；较慢"><input type="checkbox"><span>语义检索</span></label>
+  <label class="check"><input type="checkbox"><span>含私密</span></label>
+  
+</div><div class="out"><div class="results"><article class="result"><button class="result-title">用 Claude Code 做<b>代码评审</b>：团队约定的流程和提示词</button><div class="meta"><span class="tag">笔记</span><span class="tag">dev</span><span>自己写的</span><span class="sep">11 月 28 日</span></div><p class="snippet">提交前先让 Agent 过一遍：只看改动的文件，按“正确性 → 可读性 → 测试”三层给意见……</p></article><article class="result"><button class="result-title">google/eng-practices</button><div class="meta"><span class="tag">开源</span><span class="tag">dev</span><span>★ 20.4k</span></div></article></div></div></main></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>E3</i><b>添加</b>按 Ctrl+I 进入添加模式，粘贴或输入；设置面板和首页一样。</figcaption>
+      <div class="frame w-mini">
+<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--muted)"><svg class="logo-s xs" width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span>kb — pkbs.ai</span><span class="spacer"></span><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></div>
+<div style="position:relative;min-height:440px"><header class="topbar" style="height:48px;padding:0 14px"><span class="spacer"></span><div class="acct"><button class="avatar" aria-label="账户：张的 MacBook" aria-haspopup="menu" aria-expanded="false">张</button></div></header>
+<main class="stage" style="padding:0 20px 16px;max-width:none"><div class="sbox add" role="search">
+  <button class="ic plus" aria-pressed="true" aria-label="回到查找（Esc）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><span class="cmdchip">/待看<button aria-label="去掉 /待看"><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></button></span><div class="ta caret" role="textbox" aria-multiline="true">https://simonwillison.net/2026/Nov/18/agents-in-production/</div></div>
+  <button class="ic go" aria-label="展开输入框"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+  
+</div><section class="setup" aria-label="添加设置">
+  <div class="setup-head"><span class="lbl">识别为</span><select class="select sm pill on" aria-label="识别为"><option>网页</option><option>开源</option><option>网址</option><option>笔记</option><option>备忘</option><option>提醒</option><option>加密</option><option>文件</option></select><span>1 个链接 · simonwillison.net</span></div>
+  
+  
+  <div class="setup-grid"><label class="field"><span>分类</span><select class="select"><option>自动</option><option>deploy</option><option>troubleshooting</option><option>dev</option><option>ai</option><option>reading</option><option>personal（仅本地）</option></select></label><label class="field"><span>标签</span><input class="input" value="" placeholder="逗号分隔"></label><label class="field wide"><span>备注</span><input class="input" value="" placeholder="这是什么、为什么存它"></label></div>
+  <div class="setup-foot"><label class="check"><input type="checkbox"><span>私密（只交给本地模型）</span></label><label class="check"><input type="checkbox" checked><span>待看</span></label><span class="spacer"></span><button class="btn ghost">取消</button><button class="btn primary">添加</button></div>
+</section></main></div>
+      </div>
+    </figure>
+
+    <figure class="spec">
+      <figcaption><i>E4</i><b>还没登录（暗色）</b>小窗口用的是浏览器里网页的登录（会话 Cookie），和扩展的令牌无关；没登录时照常弹登录。</figcaption>
+      <div class="frame w-mini" data-theme="dark">
+<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--muted)"><svg class="logo-s xs" width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)"/></svg><span>kb — pkbs.ai</span><span class="spacer"></span><svg class="i s14" aria-hidden="true"><use href="#i-x"/></svg></div>
+<div style="position:relative;min-height:440px"><header class="topbar" style="height:48px;padding:0 14px"><span class="spacer"></span><button class="btn sm">登录</button></header>
+<main class="stage" style="padding:0 20px 16px;max-width:none"><div class="sbox" role="search">
+  <button class="ic plus" aria-pressed="false" aria-label="添加（Ctrl+I）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  <div class="sfield"><div class="ta" role="textbox" aria-multiline="true">代码评审</div></div>
+  <button class="ic go" aria-label="搜索"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+  
+</div></main><div class="overlay" style="padding:16px"><form class="dialog login-card"><h3>登录</h3><p>输入这台设备的访问令牌。</p><input class="input lg mono is-focus" type="password" placeholder="kb_…" aria-label="访问令牌"><button class="btn primary lg block">登录</button></form></div></div>
+      </div>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>
