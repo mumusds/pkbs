@@ -231,6 +231,68 @@ class Sites(unittest.TestCase):
         self.assertEqual([b.text for b in blocks], ["a()"])
 
 
+class RealPageFindings(unittest.TestCase):
+    """T26 在真实页面上发现的几处。每条都有真实结构的样本兜着（SamplesTest），这里是最小的复现。"""
+
+    def test_language_guessed_by_highlightjs_is_not_a_declaration(self):
+        # highlight.js：先加 hljs，再把它自己猜的语言加成 language-xxx。作者声明的排在 hljs 前面
+        guessed = one('<pre><code class="highlighter-hljs hljs language-markdown">[DEBUG]: enter\nHello!</code></pre>')
+        declared = one('<pre><code class="language-python highlighter-hljs hljs">[DEBUG]: enter\nHello!</code></pre>')
+        self.assertEqual((guessed.lang, declared.lang), ("", "python"))
+
+    def test_syntaxhighlighter_language_after_rendering(self):
+        inner = ('<div class="cnblogs_Highlighter"><div><div class="syntaxhighlighter  python"><table><tbody><tr>'
+                 '<td class="gutter"><div class="line number1">1</div><div class="line number2">2</div></td>'
+                 '<td class="code"><div class="container"><div class="line number1"><code class="python plain">&gt;&gt;&gt; abs(-10)</code></div>'
+                 '<div class="line number2"><code class="python value">10</code></div></div></td></tr></tbody></table></div></div></div>')
+        b = one('<div id="cnblogs_post_body">' + inner + "</div>", "https://www.cnblogs.com/a/p/1.html")
+        self.assertEqual((b.lang, b.text), ("python", ">>> abs(-10)\n10"))
+
+    def test_stack_exchange_bsh(self):
+        self.assertEqual(cb.norm_lang("bsh"), "bash")
+
+    def test_github_file_page_takes_whole_file_from_embedded_data(self):
+        lines = ["def f():", "    return 1", "", "print(f())"]
+        data = json.dumps({"payload": {"x": [1, {"blob": {"rawLines": lines}}]}})
+        shown = '<div class="react-file-line">def f():</div>'                     # 页面上只画出了第一行
+        html = page(f'<div class="react-code-lines">{shown}</div><script type="application/json" data-target="react-app.embeddedData">{data}</script>')
+        url = "https://github.com/o/r/blob/main/a.py"
+        _, blocks, _ = cb.freeze(html, url)
+        self.assertEqual([(b.lang, b.text) for b in blocks], [("python", "\n".join(lines))])
+        # 没有内嵌数据（旧界面、数据坏了）：不动页面，只取到画出来的那一行，不报错
+        for broken in ("", '<script type="application/json">{"rawLines": </script>', '<script type="application/json">{"rawLines": [1, 2]}</script>'):
+            _, blocks, _ = cb.freeze(page(f'<div class="react-code-lines">{shown}</div>{broken}'), url)
+            self.assertNotIn("print(f())", "".join(b.text for b in blocks))
+        # 别的站点上长得一样的结构不受影响
+        _, blocks, _ = cb.freeze(html, "https://example.org/a.py")
+        self.assertNotIn("print(f())", "".join(b.text for b in blocks))
+
+    def test_scope_only(self):
+        html = ('<html><head><title>问 &amp; 答</title></head><body><nav>导航</nav><div class="s-prose">问题</div><div class="comment">评论</div>'
+                '<div class="s-prose">回答一<div class="s-prose">嵌套的不重复取</div></div><footer>页脚</footer></body></html>')
+        out = cb.scope_only(html, "https://stackoverflow.com/questions/1/x")
+        self.assertEqual(out.count('class="s-prose"'), 3)
+        self.assertEqual(out.count("嵌套的不重复取"), 1)
+        self.assertIn("<hr>", out)
+        self.assertIn("问 &amp; 答", out)
+        for gone in ("导航", "评论", "页脚"):
+            self.assertNotIn(gone, out)
+        self.assertEqual(cb.scope_only(html, "https://example.org/x"), "")                       # 没有站点规则
+        self.assertEqual(cb.scope_only("<html><body><p>没有正文容器</p></body></html>", "https://stackoverflow.com/q/1"), "")
+
+    @unittest.skipUnless(importlib.util.find_spec("trafilatura") and importlib.util.find_spec("markdownify"), "没有安装 trafilatura 或 markdownify")
+    def test_long_answers_keep_every_block_in_place(self):
+        """很长的问答页：提取器会整段地丢回答，代码块回不到原位置、堆在文末。只在站点划定的正文区域里再提一次就都在了。
+        用真实结构的样本：手写的页面骗不出提取器的这个毛病。"""
+        d = SAMPLES / "stackoverflow"
+        html, url = (d / "03.html").read_text(encoding="utf-8"), json.loads((d / "index.json").read_text(encoding="utf-8"))["03"]["url"]
+        conv = convert.html_to_markdown(html, url)
+        self.assertNotIn(cb.MISSING_TITLE, conv.markdown)
+        self.assertIn("为保住代码块的位置，正文只取了站点规则划定的区域", conv.notes)
+        with mock.patch.object(cb, "scope_only", lambda *a, **k: ""):          # 没有这一步时确实会丢：样本测得到
+            self.assertIn(cb.MISSING_TITLE, convert.html_to_markdown(html, url).markdown)
+
+
 class Languages(unittest.TestCase):
     def test_aliases(self):
         for raw, want in (("JS", "javascript"), ("py3", "python"), ("shell", "bash"), ("c++", "cpp"), ("yml", "yaml"),

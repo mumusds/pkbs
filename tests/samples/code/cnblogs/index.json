@@ -30,7 +30,7 @@
     "structure": "Markdown 编辑器：pre > code.language-xx；渲染后 highlight.js 加行号表格（table.hljs-ln），没写语言的块被它标成 language-markdown",
     "origin": "real",
     "saved": "2026-12-08",
-    "extension": false,
+    "extension": true,
     "text": "已换掉（reduce.py）"
   },
   "05": {
@@ -48,7 +48,7 @@
     "structure": "旧编辑器的 SyntaxHighlighter：div.cnblogs_Highlighter > pre.brush:xx，缩进是 &nbsp;；渲染后换成 div.syntaxhighlighter 里的行号列和代码列",
     "origin": "real",
     "saved": "2026-12-08",
-    "extension": false,
+    "extension": true,
     "text": "已换掉（reduce.py）"
   },
   "07": {
@@ -66,7 +66,7 @@
     "structure": "Markdown 编辑器、不带行号：pre > code.language-xx，渲染后只加高亮的 span",
     "origin": "real",
     "saved": "2026-12-08",
-    "extension": false,
+    "extension": true,
     "text": "已换掉（reduce.py）"
   }
 }

@@ -10,18 +10,27 @@
 
 ## 现在有什么
 
-**14 个样本全部是按结构手写的（`origin: handwritten`），没有一个来自真实页面。**
-它们由 `make_handwritten.py` 生成，只能证明规则对“我们以为的结构”有效，不能证明对真实页面有效。
+**14 个手写样本（`origin: handwritten`，由 `make_handwritten.py` 生成）加 12 个真实结构的样本（`origin: real`，2026-12-08，T26）。**
+手写的只能证明规则对“我们以为的结构”有效；真实结构的才证明对真实页面有效。
 
-| 站点 | 01 | 02 |
+| 站点 | 手写 01、02 | 真实结构 |
 |---|---|---|
-| wechat | 手写：自带代码编辑器 | 手写：第三方排版（`<br>` + `&nbsp;`） |
-| csdn | 手写：Markdown 编辑器渲染后 | 手写：富文本编辑器（`ol.hljs-ln`） |
-| juejin | 手写：语言角标 + 复制按钮 | 手写：带行号（每行一个 `span`） |
-| zhihu | 手写：专栏 `div.highlight` | 手写：回答，`language-text` |
-| cnblogs | 手写：“插入代码”带行号 | 手写：`brush:` 和 Markdown 编辑器 |
-| github | 手写：README 和议题正文 | 手写：文件页（表格） |
-| stackoverflow | 手写：带语言 | 手写：不带语言（superuser.com） |
+| github | README 和议题正文；文件页（旧界面的表格） | 03、04 说明页（原始 / 渲染后）；05、06 文件页（新界面，原始 / 渲染后）。是本仓库自己的页面，文字是原文 |
+| stackoverflow | 带语言；不带语言（superuser.com） | 03 一问多答（只留前 5 个正文区域）；04 superuser。**只有渲染后的**：直接取源代码被验证页挡住 |
+| cnblogs | “插入代码”带行号；`brush:` 和 Markdown 编辑器 | 03、04 Markdown 编辑器带行号表格；05、06 SyntaxHighlighter；07、08 Markdown 编辑器不带行号（各有原始 / 渲染后） |
+| wechat | 自带代码编辑器；第三方排版 | **没有**：验证页（“环境异常”） |
+| csdn | Markdown 编辑器；富文本编辑器 | **没有**：验证脚本、403 |
+| juejin | 语言角标 + 复制按钮；带行号 | **没有**：页面是空的 |
+| zhihu | 专栏；回答 | **没有**：403 |
+
+还没有真实样本的结构：上面四个站点；博客园“插入代码”带行号的 `div.cnblogs_code`（抓到的三篇里没有）；GitHub 的议题评论。
+
+真实结构的样本不是原页面：别人的页面进仓库前用 `reduce.py` 精简过——只留站点规则的正文容器，标签、嵌套、类名原样，
+**文字全部换掉**（字母换成 x、汉字换成“文”，数字、标点、空白、常见关键字不动）。`index.json` 里的 `text` 写明是“原文”还是“已换掉”。
+期望值不是本工具的输出：`oracle.js` 在浏览器里打开样本，按人看到的样子取每个代码块的文字；页面没声明语言的块，语言是人看过之后填的。
+GitHub 文件页的期望值是仓库里那个文件本身。
+
+用真实页面核对时发现并修掉的问题，见 `docs/10-WORKPACKAGES.md` 的 T26 状态块。
 
 ## 怎么加一个真实样本
 
@@ -32,3 +41,20 @@
 5. `python3 -m unittest tests.test_codeblocks -k Samples`。红了说明规则和真实页面对不上：改 `kb/codeblocks.py` 的 `SITE_RULES`，直到这个样本和其他所有样本都绿。
 
 `make_handwritten.py` 不会动 `origin: real` 的样本。
+
+## 别人的页面：精简之后再进仓库
+
+仓库是公开的，不能原样放别人的文章。上面第 2 步改成用脚本做：
+
+```bash
+python3 tests/samples/code/reduce.py 原始页面.html "https://原来的网址" tests/samples/code/<站点>/NN.html
+```
+
+```bash
+node tests/samples/code/oracle.js tests/samples/code/<站点>/NN.html <站点> > tests/samples/code/<站点>/NN.expected.json
+```
+
+- 原始页面放在仓库外面，用完删掉。`reduce.py` 找不到正文容器时会停下：多半存下来的是验证页。
+- `oracle.js` 出的期望值要人看一遍：块数对不对、有没有混进按钮文字、没声明语言的块补上语言。新站点要先在 `oracle.js` 的 `BLOCKS` 里写上“人眼里的代码块”是哪个选择器。
+- `index.json` 里登记 `"origin": "real"`、`"text": "已换掉（reduce.py）"`；原始页拿不到的（被验证页挡住）写 `"raw_unavailable": "原因"`。
+- 抓不到的站点不要想办法绕：请人在浏览器里另存一份。

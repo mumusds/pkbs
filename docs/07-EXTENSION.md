@@ -233,3 +233,19 @@ Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e
 〔T22 实现〕`KB.api(method, path, body, cfg, idem)` 多一个参数；不给时对这两个路径每次请求自己生成一个（保险箱页面就是这样：它的“保存”失败后再点是一个新键，但同一条的 ID 相同，服务器本来就回 409，不会存两条）。弹窗的键在表单任何一项改动或切换“文章 / 网址”时作废。后台脚本的 `addOnce()` 在连不上时等 1.5 秒再发一次。扩展不发 `POST /v1/reminders`。
 
 删除、回收站、回顾、排行都不进扩展：弹窗只管存。清单版本到 `0.3.1`，两个浏览器的包照 `scripts/build_extension.py` 重新打。
+
+---
+
+## 10. 0.6.0 之后的改动（扩展 0.3.2）〔T26〕
+
+用真实页面核对代码块规则时跟着服务器改了 `lib.js` 里判断语言的两处，界面和接口没变：
+
+| 改动 | 说明 |
+|---|---|
+| highlight.js 自己猜的语言不算声明 | 它高亮时先加 `hljs`、再把猜的语言加成 `language-xxx`；排在 `hljs` 后面的 `language-` 不采用（博客园上没写语言的输出块会被猜成 markdown）。语言留空，由服务器再判断 |
+| SyntaxHighlighter 渲染后的语言 | 从 `div.syntaxhighlighter` 的类名里取（原来 `pre` 上的 `brush:` 渲染后已经没有了），这个 `div` 包在站点自己的容器里面时也找得到 |
+| 规则表多一个别名 | `bsh` → `bash`（Stack Exchange 的写法），由 `scripts/sync_templates.py` 同步进来 |
+
+**没有做的**：GitHub 文件页（2023 年起的界面）只把看得见的几十行画在页面上，扩展取到的就是这几十行；服务器抓取时从页面内嵌的数据里取整份文件，扩展没有照做（没有真实浏览器可以验证）。在文件页上用扩展保存长文件，代码会不全。
+
+渲染后的真实结构样本（博客园三份、GitHub 说明页、Stack Overflow、superuser）在 `tests/test_e2e.py::test_samples` 里也走扩展路径，和服务器端一样逐字符核对。清单版本到 `0.3.2`。

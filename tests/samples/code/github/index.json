@@ -30,7 +30,7 @@
     "structure": "说明页（README，2026 年的界面）：article.markdown-body 里 div.highlight-source-xxx > pre，没声明语言的是 div.snippet-clipboard-content > pre；复制按钮在 pre 外面",
     "origin": "real",
     "saved": "2026-12-08",
-    "extension": false,
+    "extension": true,
     "text": "原文"
   },
   "05": {

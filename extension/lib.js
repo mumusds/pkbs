@@ -159,16 +159,19 @@ const KB = {
       const ignore = rule && rule.lang_ignore ? new RegExp(rule.lang_ignore) : null;
       const first = t => tag(el) === t ? el : el.querySelector(t);
       const p = el.parentElement;
-      for (const node of [first('code'), first('pre'), el, p, p && p.parentElement]) {
+      const sh = el.querySelector('div.syntaxhighlighter');                 /* 可能包在站点自己的容器里面 */
+      for (const node of [first('code'), first('pre'), sh, el, p, p && p.parentElement]) {
         if (!node) continue;
         const cands = [node.getAttribute('data-lang'), node.getAttribute('data-language')];
         if (tag(node) === 'code' || tag(node) === 'pre') cands.push(node.getAttribute('lang'));
         const cls = classes(node).filter(c => !(ignore && ignore.test(c)));
-        for (const c of cls) { const m = /^(?:language|lang)-(.+)$/.exec(c); if (m) cands.push(m[1]); }
+        /* highlight.js 先加 hljs、再把自己猜的语言加成 language-xxx：排在 hljs 后面的不是作者声明的，不采用 */
+        const declared = has(cls, 'hljs') ? cls.slice(0, cls.indexOf('hljs')) : cls;
+        for (const c of declared) { const m = /^(?:language|lang)-(.+)$/.exec(c); if (m) cands.push(m[1]); }
         for (const c of cls) { const m = /^highlight-(?:source|text)-(.+)$/.exec(c) || /^highlight-(.+)$/.exec(c); if (m) cands.push(m[1]); }
         const brush = /brush:\s*([\w+#-]+)/.exec((node.getAttribute('class') || '') + ' ' + (node.getAttribute('data-brush') || ''));
         if (brush) cands.push(brush[1]);
-        if (has(cls, 'hljs') || ((tag(node) === 'figure' || tag(node) === 'div') && has(cls, 'highlight')) || (tag(node) === 'pre' && node.getAttribute('name') === 'code'))
+        if (has(cls, 'hljs') || has(cls, 'syntaxhighlighter') || ((tag(node) === 'figure' || tag(node) === 'div') && has(cls, 'highlight')) || (tag(node) === 'pre' && node.getAttribute('name') === 'code'))
           for (const c of cls) if (has(RULES.known_langs, c.toLowerCase())) cands.push(c);
         for (const c of cands) { const lang = normLang(c); if (lang) return lang; }
       }

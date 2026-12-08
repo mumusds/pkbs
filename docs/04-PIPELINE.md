@@ -643,7 +643,7 @@ keywords: […]
 各小节的状态：
 
 - 3.2–3.7、3.9 以及 3.6 里“写进 frontmatter”的 `code_blocks`、`code_sha256`：**T1 已实现**（`kb/codeblocks.py`、`kb/convert.py`、`kb/pipeline.py: code_meta / refresh_code_meta`，测试 `tests/test_codeblocks.py`）。这些小节写的是代码现在的样子。
-- 3.7 的站点规则：代码已有，但结构没有对着真实页面核对过；样本和回归测试是 **T2**（3.12）。
+- 3.7 的站点规则：样本和回归测试是 **T2**（3.12）。GitHub（说明页、文件页）、Stack Overflow 和 superuser、博客园（Markdown 编辑器、SyntaxHighlighter）三站在 2026-12-08 用真实页面核对过（T26）；公众号、CSDN、掘金、知乎被登录或验证挡住，没拿到真实页面，仍然只有手写样本。
 - 3.8 的清洗前后哈希核对、3.10 的兜底和 `looks_like_code`、`code_promoted`：**T3**。
 - 3.11 的扩展端归一化和 `rules_json()`：**T4 已实现**（`extension/lib.js`，测试 `tests/test_e2e.py`、`tests/test_codeblocks.py: ExtensionRules`）。
 
@@ -945,6 +945,7 @@ def html_to_markdown(text, url="", normalized=False):
 
 1. `thaw` 返回的 `missing > 0` 时，用“偏召回”参数重新提取一次：通用路径把 `favor_precision=True` 换成 `favor_recall=True`；公众号路径和 `_SimpleExtractor` 没有这个开关，跳过这一步。
 2. 重提的结果里丢失的更少：采用重提的结果，记说明“为保住代码块的位置，正文提取改用了偏召回的参数”。
+   - 〔T26〕还有丢失、而且这个站点有规则划定的正文区域（`scope`）：用 `codeblocks.scope_only` 只留这些区域（多个时按先后、用分隔线隔开），再用偏召回的参数提一次；这一次仍有丢失就不再筛，直接用 `markdownify` 转这些区域。丢得更少才采用，记说明“为保住代码块的位置，正文只取了站点规则划定的区域”。真实的 Stack Overflow 长问答页上，前两步之后 88 个代码块仍有 70 个回不到原位置（提取器整段地丢回答），这一步之后是 0 个。结果是这类页面的每个回答都留下，评论不留。
 3. 仍有丢失：在采用的那份 Markdown 末尾追加
 
    ```
@@ -1343,7 +1344,7 @@ const RULES = /*KB_CODE_RULES_BEGIN*/{ … }/*KB_CODE_RULES_END*/;
 
 `scripts/sync_templates.py` 用 `codeblocks.rules_json()` 的输出替换这两个标记之间的内容；`tests/test_codeblocks.py::test_extension_rules_in_sync` 核对两边一致。站点规则里的选择器在服务器端由自带的小转换器变成 XPath，在扩展端直接交给浏览器的 `querySelectorAll`，所以只能用两边都认的写法（标签、类、id、属性、后代、子代、逗号）。专用处理函数（如博客园的行号）两边各写一遍，靠共用的样本保证结果相同。
 
-### 3.12 样本与验收【T2 已实现，样本全部是手写的】
+### 3.12 样本与验收【T2 已实现；T26 起三个站点有真实结构的样本】
 
 **目录**
 

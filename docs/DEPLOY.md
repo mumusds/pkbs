@@ -540,7 +540,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包里有 `kb-extension-chromium-0.3.1.zip` 和 `kb-extension-firefox-0.3.1.zip`；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
+发布包里有 `kb-extension-chromium-0.3.2.zip` 和 `kb-extension-firefox-0.3.2.zip`；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（128 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
@@ -857,6 +857,8 @@ pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
 | 文档里的程序目录写成 `~/pkbs` | 旧目录照常能用 | 不用。要改名的话虚拟环境得重建（它记着绝对路径），服务文件里的 `ExecStart` 和 `~/.local/bin/kb` 的链接也要跟着改 |
 | 文档里的密钥文件写成 `~/.config/pkbs/env` | `scripts/kb_sync.sh` 先读新位置，没有再读 `~/.config/agent-kb/env`；两处都有时只读新的 | 不用。要搬的话服务文件的 `EnvironmentFile` 和定时任务里的路径一起改，搬完删掉旧文件 |
 | 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID `kb@agent-kb.local` | 都没变 | 不用 |
+| 代码块规则按真实页面修了几处（T26）：GitHub 文件页能取到整份文件；Stack Overflow 这类一问多答的长页面每个回答都留下、代码留在各自的回答里；博客园渲染后的页面语言不再认错 | 只影响以后入库的网页；已入库的不变 | 想重新整理老文档的，`kb reprocess --dry-run` 看一下 |
+| 浏览器扩展 0.3.2 | 只改了代码块的语言判断，界面没变 | 在 `chrome://extensions` 里点刷新 |
 
 **从 0.5.0 升到 0.6.0 会变的地方：**（状态库不改版，不需要迁移）
 
@@ -1085,7 +1087,7 @@ cd ~/kb && kb doctor
   - 网页和后台的新界面：截图未经人工比对；真实手机上没有试
   - 从真实的 0.4.0 部署升级没有试过
 - 0.4.0 新增的部分：
-  - 七个站点的代码块规则（公众号、CSDN、掘金、知乎、博客园、GitHub、Stack Overflow）：样本页全部是按结构手写的，**没有用真实页面核对过**（开发环境不允许抓这些站点）
+  - 七个站点的代码块规则：GitHub（说明页、文件页）、Stack Overflow 和 superuser、博客园（Markdown 编辑器、SyntaxHighlighter）三站在 2026-12-08 用真实页面核对过（T26）；公众号、CSDN、掘金、知乎被登录或验证挡住，没拿到真实页面，仍然只有手写样本。核对用的是服务器端解析和测试里的扩展路径，**没有在真实浏览器里对着真实页面用扩展存过**；GitHub 文件页走扩展时只能拿到屏幕上画出来的那几十行（服务器抓取能拿到整份文件）
   - 正文图片存到本地：没有对真实的防盗链图床试过；打开“保留图片”后真实网页正文里会不会带进头像、广告图没看过
   - `kb reprocess`：没有在真实的 0.3 库上跑过，测试里的老文档是人为弄坏造出来的
   - 模型用量：真实服务商返回的 token 字段没有实测；`kb serve` 和命令行同时运行时可能少记几次
