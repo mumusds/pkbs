@@ -1056,6 +1056,21 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 
 ---
 
+# 0.6.0 之后
+
+0.6.0 发版后做的整理（不改行为，没有单独的任务号）：补了 `Makefile`、`CONTRIBUTING.md`；示例知识库挪到 `examples/kb/`，模板只留 `kb/templates/` 一份；根目录的 `AGENTS.md` 改成给开发者的规则；修了两处让 CI 失败的问题（`design/build/` 被忽略规则漏掉、浏览器测试的跳过条件放错了位置）。
+
+## 下一版已经定下来的事
+
+### T25 包名改成 pkbs
+
+- 仓库主人 2026-12-08 定的：下一版把名字改成和仓库一样。现在是仓库 `pkbs`、包 `agent-kb`（导入名 `kb`）、发版包 `agent-kb-<版本>.zip`、命令 `kb`。
+- 要改：`pyproject.toml` 的 `name`；`scripts/build_release.py` 里的发版包名、压缩包内的顶层目录名、`agent_kb-*.whl` 的匹配；文档和 README 里的 `agent-kb`、`~/agent-kb`、`~/.config/agent-kb/`（`scripts/kb_sync.sh`）；`.gitignore` 的 `agent-kb.zip`。
+- 开工前要先和仓库主人确认的：命令 `kb`、配置文件 `kb.toml`、导入名 `kb`、数据目录 `.kb/` 改不改（默认不改：已经装好的环境、`AGENTS.md` 里的规则、扩展和文档都按这些名字写的，改了要迁移）。
+- 升级说明里要写：旧包要先 `pip uninstall agent-kb` 再装新的，否则两个包会同时提供 `kb` 命令。
+
+---
+
 ## 每个任务的完成定义
 
 1. 规格里的行为都实现了，或者明确写出了没实现的部分和原因。
