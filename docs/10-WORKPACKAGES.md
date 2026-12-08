@@ -1069,6 +1069,30 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 开工前要先和仓库主人确认的：命令 `kb`、配置文件 `kb.toml`、导入名 `kb`、数据目录 `.kb/` 改不改（默认不改：已经装好的环境、`AGENTS.md` 里的规则、扩展和文档都按这些名字写的，改了要迁移）。
 - 升级说明里要写：旧包要先 `pip uninstall agent-kb` 再装新的，否则两个包会同时提供 `kb` 命令。
 
+**状态（2026-12-08）：做完了。** 仓库主人开工前定的：命令 `kb`、`kb.toml`、导入名 `kb`、`.kb/` 都不改；默认目录换成新名字，旧位置还认（新的优先）。
+
+做了的：
+
+- `pyproject.toml` 的 `name` 改成 `pkbs`；版本号改成 `0.7.0.dev0`（按 11 第 7 节“发完版改成开发版再往下做”，也免得出现和 `agent-kb 0.6.0` 同版本号的 `pkbs` 包）。
+- `scripts/build_release.py`：包名收成一个常量 `NAME`，发版包 `pkbs-<版本>.zip`、包内顶层目录 `pkbs/`、安装包 `pkbs-*.whl` 都从它来；和 `pyproject.toml` 不一致时停下；`dist/` 里旧名字的安装包和旧的 `egg-info` 一并清掉。
+- `scripts/kb_sync.sh`：密钥文件先找 `~/.config/pkbs/env`，没有再读 `~/.config/agent-kb/env`。
+- 文档、README、样式表开头的注释、保险箱缺 PyNaCl 时的提示（`pip install "pkbs[vault]"`）、`.gitignore` 都换成新名字。
+- 升级说明：README 新加“0.6.0 之后（还没发版）”一节，DEPLOY 7.4 新加“从 0.6.0 升到之后的版本”（先 `pip uninstall agent-kb`；旧目录、旧密钥文件不用搬）。
+- 测试 `tests/test_rename.py`（8 项）：包名和命令、版本号两处一致、旧名字只出现在允许的地方、`kb_sync.sh` 读密钥文件的四种情况。
+
+和规格不同的：
+
+- **Firefox 扩展的 ID `kb@agent-kb.local` 没改**：改了浏览器会把它当成另一个扩展，已装的要重装、存的地址和令牌会丢。任务清单里没列这一项，这里按“不迁移”处理。
+- **顺手修了 `kb_sync.sh` 的一个旧问题**：它读密钥文件时没有导出变量，而文件按 DEPLOY 的写法不带 `export`，所以密钥传不到 `kb sync`（只有环境里本来就有密钥时才正常）。现在用 `set -a` 读。是写测试时发现的。
+- 任务记录（本文件）和交接记录里的旧名字没有改写，它们是历史。
+- 0.4.0 升级表里那句 `pip install "agent-kb[web]"` 也换成了 `pkbs`：照着做的人装的是现在的包。
+
+没验证的：
+
+- 没有在一台真的装着 `agent-kb 0.6.0` 的机器上走一遍“卸旧装新”；`pipx` 的那条命令没试。
+- `pip install "pkbs[vault]"` 这类提示只有在包发布到 PyPI 之后才能直接用（现在 PyPI 上没有 `pkbs`，以前的 `agent-kb` 也一样）；从发版包装的要写成 `pip install ".[vault]"`。提示的写法没有改，等主人定要不要发布。
+- `kb_sync.sh` 只用假的 `git`、`python3`、`qmd` 测了读密钥这一段，整条流程没有实际运行（这里没有 `qmd`）。
+
 ---
 
 ## 每个任务的完成定义

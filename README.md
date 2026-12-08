@@ -1,6 +1,6 @@
-# agent-kb：个人知识库（QMD + kb）
+# pkbs：个人知识库（QMD + kb）
 
-> 界面上的名字暂定为 **pkbs**（personal knowledge base system，域名暂定 pkbs.ai）；命令行仍然是 `kb`，本文里的命令和配置名都不变。标志和用法见 `design/SPEC.md` 第 0 节。
+> 名字是 **pkbs**（personal knowledge base system，域名暂定 pkbs.ai），0.6.0 之后包名也叫 `pkbs`（以前是 `agent-kb`）。命令行仍然是 `kb`，配置文件仍然是 `kb.toml`，数据目录仍然是 `.kb/`。标志和用法见 `design/SPEC.md` 第 0 节。
 
 网页、文本、PDF、Word、图片入库后统一转成 Markdown，由模型清洗、分类、归档，
 再由 QMD 建索引，供 Claude Code、Codex CLI、Pi Agent 等检索：通过 `AGENTS.md` 里的规则调用 `kb` 命令，或通过 MCP。
@@ -159,7 +159,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 5 分钟（688 项，其中 54 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 5 分钟（696 项，其中 54 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -381,6 +381,18 @@ Firefox 的包没有在真实的 Firefox 里试过。
 | `rag_ready_private/` | 私密文档，集合 `private-kb` |
 | `.kb/state.db` | 入库状态 |
 
+## 0.6.0 之后（还没发版）
+
+包名从 `agent-kb` 改成 `pkbs`，和仓库同名。发版包是 `pkbs-<版本>.zip`，解压出来的目录是 `pkbs/`。
+命令 `kb`、配置文件 `kb.toml`、数据目录 `.kb/`、Firefox 扩展的 ID 都没变，知识库里的东西不用动。
+
+### 升级注意
+
+- **先卸掉旧包再装新的**：`pip uninstall agent-kb`，然后 `pip install ".[all]"`。不卸的话两个包都提供 `kb` 命令，运行的可能还是旧的；`pip list` 里应当只剩 `pkbs`。
+- 程序目录 `~/agent-kb` 不用改名（虚拟环境、服务文件、`~/.local/bin/kb` 的链接都记着这个路径）。想改的话见 [docs/DEPLOY.md](docs/DEPLOY.md) 7.4。
+- 密钥文件 `~/.config/agent-kb/env` 不用搬：`scripts/kb_sync.sh` 先找 `~/.config/pkbs/env`，没有再读旧位置。
+- 提示里的 `pip install "agent-kb[vault]"` 现在写成 `pip install "pkbs[vault]"`。
+
 ## 0.6.0 发版说明（2026-12-08）
 
 这一版的主题是“存进去的东西会回来找你”：读一篇文档时能看到库里相关的另外几篇；每周可以回头看一眼存了什么、还有什么没看、几篇早就忘了的旧收藏；收藏的开源项目能排个名次；删错了能找回来。全部新功能都不调用模型，没配模型的库照样能用。状态库没有改版（还是第 6 版），浏览器扩展升到 0.3.1。升级前先看下面的“升级注意”。
@@ -508,7 +520,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 - 用浏览器扩展收藏时，代码块在你的浏览器里就按实际显示的样子取成纯文本再提交：浏览器知道哪些是行号、哪些是隐藏的、哪里换行，比中心机事后解析更准。扩展要重新加载一次才生效；旧扩展照常能用，由中心机解析。
 - 文章清洗前后逐个核对代码块，清洗动到了代码就整篇退回未清洗的版本；网页把代码排成普通段落时，模型指出位置、程序核实后原样包成代码块。
 - 公众号、CSDN、掘金、知乎、博客园、GitHub、Stack Overflow 七个站点各有样本页做回归测试。
-- 网页里的代码块在正文提取之前先单独取出来、之后原样放回：换行、缩进、空行、行尾空格不变，行号和“复制代码”按钮不会混进去，能认出语言的标上语言。需要 `lxml`（`pip install "agent-kb[web]"` 会装上）；没装时照旧处理并在入库说明里提示。
+- 网页里的代码块在正文提取之前先单独取出来、之后原样放回：换行、缩进、空行、行尾空格不变，行号和“复制代码”按钮不会混进去，能认出语言的标上语言。需要 `lxml`（`pip install "pkbs[web]"` 会装上）；没装时照旧处理并在入库说明里提示。
 
 顺带修掉的问题：
 
@@ -629,7 +641,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 
 用法：
 
-1. 先建：在扩展的保险箱页面里设主密码，或在命令行运行 `kb vault init`（需要 `pip install "agent-kb[vault]"`）。
+1. 先建：在扩展的保险箱页面里设主密码，或在命令行运行 `kb vault init`（需要 `pip install "pkbs[vault]"`）。
    建好后显示一次**恢复码**，抄下来。主密码和恢复码都丢了，内容永远解不开，没有后门。
 2. 存：网页里点加号，输入 `/加密`（或 `/jm`、`/j`），写内容，填一个标签（如“公司 VPN 账号”），点“添加”。存的时候不用主密码。
 3. 找：不点加号输入 `/加密 vpn`。只能按标签找——内容是密文，服务器搜不了。标签是明文，别把密码本身写进去。

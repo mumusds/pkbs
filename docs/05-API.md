@@ -1,4 +1,4 @@
-# agent-kb 接口参考（HTTP、命令行、MCP）
+# pkbs 接口参考（HTTP、命令行、MCP）
 
 适用版本：0.5.0。全部来自代码，没有“计划中”的内容。第 5 章是 0.4、0.5 两版新增的接口（标签、`/v1/add` 的新字段、条目版本、图片等），**都已实现**；为了不打乱别处对“5.x”的引用，它们的详细说明仍然留在第 5 章，但已经并进第 2 章的接口总表、第 3 章的命令总表（3.9）。
 读者：AI 开发者、要对接中心机的接入方（浏览器扩展、脚本、Agent）。
@@ -2191,7 +2191,7 @@ kb vault add "公司 VPN 账号"
 kb vault show 0f3a9c21d4
 ```
 
-加解密都在运行命令的这台机器上做，需要 PyNaCl（`pip install "agent-kb[vault]"`）。
+加解密都在运行命令的这台机器上做，需要 PyNaCl（`pip install "pkbs[vault]"`）。
 
 - 中心机：直接读写状态库，不加锁。
 - 在线客户端：转发到 `/v1/vault...`（要 write 令牌）；传输的只有密文。
@@ -2720,7 +2720,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 ```bash
 curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
   -d '{"url": "https://example.com/post", "code_normalized": true, "async": true,
-       "html": "<html><body><h1>标题</h1><pre data-kb-code=\"1\" data-lang=\"bash\">pip install agent-kb\nkb init .</pre></body></html>"}'
+       "html": "<html><body><h1>标题</h1><pre data-kb-code=\"1\" data-lang=\"bash\">pip install pkbs\nkb init .</pre></body></html>"}'
 ```
 
 ```json

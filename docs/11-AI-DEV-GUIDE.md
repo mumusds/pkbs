@@ -128,8 +128,8 @@ python3 scripts/build_release.py          # 依次做下面这些事，任何一
 1. `scripts/sync_templates.py`：样式、加密代码、代码块规则的各份副本一致。
 2. `scripts/build_extension.py`（T12 之后才有）：两个浏览器的扩展包。
 3. 全部测试（加 `--skip-tests` 可跳过，只在刚跑过时用）。
-4. `pip wheel . --no-deps`：安装包 `agent_kb-<版本>-py3-none-any.whl`。
-5. 把源码、文档、设计、测试、扩展和安装包打成 `dist/agent-kb-<版本>.zip`。清单是写死的白名单，不会带上 `.kb/`、缓存和本机的知识库内容。
+4. `pip wheel . --no-deps`：安装包 `pkbs-<版本>-py3-none-any.whl`。
+5. 把源码、文档、设计、测试、扩展和安装包打成 `dist/pkbs-<版本>.zip`。清单是写死的白名单，不会带上 `.kb/`、缓存和本机的知识库内容。
 6. 加 `--smoke` 时：在全新的虚拟环境里装这个安装包，`kb init` 一个空目录，`kb add --no-llm` 一篇带代码块的网页，检查代码块原样入库。
 
 发版时两条都要跑：`python3 scripts/build_release.py --smoke`。

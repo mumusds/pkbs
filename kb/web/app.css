@@ -1,7 +1,7 @@
 /* 这个文件是生成的：改 design/ 下的 tokens.css、components.css、web.css，再运行 python3 scripts/sync_templates.py */
 
 /* ===== design/tokens.css ===== */
-/* agent-kb 设计变量和基础组件（0.4）
+/* pkbs 设计变量和基础组件（0.4）
  *
  * 这份文件是 kb/web/app.css 重构的依据，也被 design/ 下的样稿直接引用。
  * 类名沿用 0.3.0 的 app.css（.btn .input .badge .banner .dialog .drawer .table .seg …），
@@ -378,7 +378,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 }
 
 /* ===== design/components.css ===== */
-/* agent-kb 组合组件（0.4）：主页、后台、扩展里由基础组件拼出来的部分。
+/* pkbs 组合组件（0.4）：主页、后台、扩展里由基础组件拼出来的部分。
  * 依赖 tokens.css。类名沿用 0.3.0 的 app.css / extension/ui.css；新增的类在 README 的改动清单里列出。 */
 
 /* ================= 前台：顶栏、头像、头像菜单 ================= */

@@ -419,10 +419,10 @@ class VaultOpenTest(VaultCase, VerifyCliTest):
     def test_missing_pynacl_says_how_to_install_before_asking(self):
         from kb.search import KBError
         f = self.pack()
-        with mock.patch.object(self.vault, "_nacl", side_effect=KBError('命令行里解锁保险箱需要 PyNaCl：pip install "agent-kb[vault]"（或 pip install pynacl）')):
+        with mock.patch.object(self.vault, "_nacl", side_effect=KBError('命令行里解锁保险箱需要 PyNaCl：pip install "pkbs[vault]"（或 pip install pynacl）')):
             code, out, err, asked = self.cli("backup", "--verify", f, "--vault")
         self.assertEqual((code, asked), (1, []))
-        self.assertIn("agent-kb[vault]", err)
+        self.assertIn("pkbs[vault]", err)
 
     def test_no_password_option_or_env(self):
         with self.assertRaises(SystemExit):                                    # 没有从命令行给主密码的选项

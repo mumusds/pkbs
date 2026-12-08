@@ -1,6 +1,6 @@
-# agent-kb 架构（0.4.0 现状 + 0.5 待做）
+# pkbs 架构（0.4.0 现状 + 0.5 待做）
 
-用途：说明 agent-kb 由哪些进程和模块组成、它们怎么配合；读者是要改这份代码的开发者（含 AI 开发者）。
+用途：说明 pkbs 由哪些进程和模块组成、它们怎么配合；读者是要改这份代码的开发者（含 AI 开发者）。
 有冲突时以 `docs/00-PLAN.md` 为准；本文的事实来自 0.4.0 的代码（T0、T1 和审核修正之后），关键处标了来源（`文件: 函数或常量`）。
 
 标记约定：没有特别标注的都是**已实现**；标 **〔T<n>〕** 的是 `docs/10-WORKPACKAGES.md` 里的任务：T0–T6d 在 0.4.0 里实现，T7–T13 在 0.5.0 里实现，T15–T23 在 0.6.0 里实现，**现在都已实现**。标 **〔0.4 待实现〕** 的旧写法同样按任务号判断。
@@ -195,7 +195,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `scripts/sync_templates.py` | 由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/` |
 | `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：`git pull`（如果是仓库）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁 |
 | `scripts/bench_gate.py` | 读 `qmd bench --json` 的结果，R@3 低于阈值时非 0 退出 |
-| `scripts/build_release.py` | 发版打包：同步模板 → 扩展包（T12 之后才有）→ 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/agent-kb-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
+| `scripts/build_release.py` | 发版打包：同步模板 → 扩展包（T12 之后才有）→ 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/pkbs-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
 | `.github/workflows/ci.yml` | 放进 Git 仓库后每次提交自动跑：全部测试、模板和根目录是否一致、`build_release.py --skip-tests --smoke` |
 
 ### 3.5 0.4 新增的模块

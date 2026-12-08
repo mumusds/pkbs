@@ -1,4 +1,4 @@
-# agent-kb 部署指南（从零开始）
+# pkbs 部署指南（从零开始）
 
 这份文档带你从一台空机器开始，部署出一套可以长期使用的个人知识库：
 一台中心机负责入库和检索，其他电脑、浏览器、手机和各种编程 Agent 都接到它上面。
@@ -82,36 +82,36 @@ qmd --version
 
 ### 1.3 安装 kb
 
-把发版包 `agent-kb-<版本>.zip`（`scripts/build_release.py` 生成在 `dist/` 下）解压到一个固定位置（下面用 `~/agent-kb`）。这是程序目录，之后升级就是替换它。
+把发版包 `pkbs-<版本>.zip`（`scripts/build_release.py` 生成在 `dist/` 下）解压到一个固定位置（下面用 `~/pkbs`）。这是程序目录，之后升级就是替换它。
 知识库的数据放在另一个目录（下面用 `~/kb`），两者分开。
 
 ```bash
-unzip agent-kb-*.zip -d ~ && cd ~/agent-kb
+unzip pkbs-*.zip -d ~ && cd ~/pkbs
 python3 -m venv .venv && . .venv/bin/activate
 pip install ".[all]"               # [all] 带上网页、PDF、Word 的转换库
 kb --version
 ```
 
-用了虚拟环境后，`kb` 命令在 `~/agent-kb/.venv/bin/kb`。为了在任何终端里都能直接用，建一个链接：
+用了虚拟环境后，`kb` 命令在 `~/pkbs/.venv/bin/kb`。为了在任何终端里都能直接用，建一个链接：
 
 ```bash
-mkdir -p ~/.local/bin && ln -sf ~/agent-kb/.venv/bin/kb ~/.local/bin/kb
+mkdir -p ~/.local/bin && ln -sf ~/pkbs/.venv/bin/kb ~/.local/bin/kb
 ```
 
 确认 `~/.local/bin` 在 `PATH` 里（`echo $PATH`）。
 
-**其他装法。** 安装之后 `kb` 不再读 `~/agent-kb` 里的源码（配置模板、Agent 规则、流程卡生成工具都在安装包里），所以还可以：
+**其他装法。** 安装之后 `kb` 不再读 `~/pkbs` 里的源码（配置模板、Agent 规则、流程卡生成工具都在安装包里），所以还可以：
 
 ```bash
-pipx install "./agent-kb[all]"                 # 让 pipx 管理虚拟环境，kb 直接进 PATH
+pipx install "./pkbs[all]"                 # 让 pipx 管理虚拟环境，kb 直接进 PATH
 ```
 
 ```bash
-cd ~/agent-kb && pip wheel . -w dist --no-deps  # 打成一个安装包，拿到别的机器上 pip install "文件名[all]"
+cd ~/pkbs && pip wheel . -w dist --no-deps  # 打成一个安装包，拿到别的机器上 pip install "文件名[all]"
 ```
 
-这样装的话，后文服务文件里的 `~/agent-kb/.venv/bin/kb` 要换成 `which kb` 查到的实际路径。
-源码目录仍然有两个用处：浏览器扩展从 `~/agent-kb/extension` 加载（5.3），以及运行自带的测试（第 8 节）。
+这样装的话，后文服务文件里的 `~/pkbs/.venv/bin/kb` 要换成 `which kb` 查到的实际路径。
+源码目录仍然有两个用处：浏览器扩展从 `~/pkbs/extension` 加载（5.3），以及运行自带的测试（第 8 节）。
 
 ---
 
@@ -150,10 +150,10 @@ vision_model = "qwen-vl-plus"        # 识别图片和扫描件；留空则不�
 密钥只放在环境变量里，不写进 `kb.toml`。建一个只有自己能读的文件：
 
 ```bash
-mkdir -p ~/.config/agent-kb && touch ~/.config/agent-kb/env && chmod 600 ~/.config/agent-kb/env
+mkdir -p ~/.config/pkbs && touch ~/.config/pkbs/env && chmod 600 ~/.config/pkbs/env
 ```
 
-用编辑器打开 `~/.config/agent-kb/env`，写入（每行一个，等号两边不留空格，不加 `export`）：
+用编辑器打开 `~/.config/pkbs/env`，写入（每行一个，等号两边不留空格，不加 `export`）：
 
 ```
 OPENAI_API_KEY=你的密钥
@@ -163,7 +163,7 @@ GITHUB_TOKEN=可选，只读令牌，用于收藏 GitHub 项目时不被限速
 让终端也加载它（写进 `~/.bashrc` 或 `~/.zshrc`）：
 
 ```bash
-set -a; . ~/.config/agent-kb/env; set +a
+set -a; . ~/.config/pkbs/env; set +a
 ```
 
 ### 2.4 分类表
@@ -369,9 +369,9 @@ Wants=network-online.target
 [Service]
 User=你的用户名
 WorkingDirectory=/home/你的用户名/kb
-EnvironmentFile=/home/你的用户名/.config/agent-kb/env
+EnvironmentFile=/home/你的用户名/.config/pkbs/env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-ExecStart=/home/你的用户名/agent-kb/.venv/bin/kb serve
+ExecStart=/home/你的用户名/pkbs/.venv/bin/kb serve
 Restart=on-failure
 RestartSec=5
 
@@ -391,7 +391,7 @@ journalctl -u kb -f            # 看日志
 **监视文件夹（可选）。** 想把文件拖进某个文件夹就自动入库，再加一个同样写法的服务，把启动命令换成：
 
 ```
-ExecStart=/home/你的用户名/agent-kb/.venv/bin/kb watch /home/你的用户名/kb/inbox --sync
+ExecStart=/home/你的用户名/pkbs/.venv/bin/kb watch /home/你的用户名/kb/inbox --sync
 ```
 
 文件夹里的子目录名就是分类（例如放进 `inbox/dev/` 的文件直接归到 `dev`）。
@@ -540,9 +540,9 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包里有 `kb-extension-chromium-0.3.1.zip` 和 `kb-extension-firefox-0.3.1.zip`；有源码的话 `~/agent-kb/extension` 目录本身就是 Chromium 版。
+发布包里有 `kb-extension-chromium-0.3.1.zip` 和 `kb-extension-firefox-0.3.1.zip`；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
-1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/agent-kb/extension`）。
+1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（128 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
 2. 在弹出的设置页里填中心机地址和一个 write 权限的令牌，点“保存并测试”，允许扩展访问该地址。
 3. 之后点工具栏图标或按 `Alt+Shift+K` 保存当前页面；先选中文字再点，只保存选中的部分。弹窗顶部切到“网址”只收藏链接。
@@ -649,7 +649,7 @@ Codex CLI 等其他工具在各自的 MCP 配置里填同样的启动命令（`k
 | 原件 | `sources/` | 要（重新处理时用） |
 | 状态库和令牌 | `.kb/state.db` | 要 |
 | 评测集 | `eval/queries.json` | 要 |
-| 密钥 | `~/.config/agent-kb/env` | **不在备份里**，单独妥善保存 |
+| 密钥 | `~/.config/pkbs/env` | **不在备份里**，单独妥善保存 |
 | 流程卡 | `rag_ready_mds/`、`rag_ready_private/` | 备份里带着，恢复后不用重新调用模型 |
 | 索引和向量 | `.qmd/` | 不用，恢复时重建 |
 
@@ -678,7 +678,7 @@ kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz
 kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz --vault
 ```
 
-它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能解开”或哪一条解不开，不显示内容。需要先装 `pip install "agent-kb[vault]"`。
+它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能解开”或哪一条解不开，不显示内容。需要先装 `pip install "pkbs[vault]"`。
 
 `--no-verify` 跳过验证。验证不等于恢复演练：下面的“恢复”至少照做一次。
 
@@ -765,13 +765,13 @@ kb trash empty --older-than 7     # 清掉删除超过 7 天的（会先列出�
 KB_CONFIG=/home/你的用户名/kb/kb.toml
 PATH=/home/你的用户名/.local/bin:/usr/local/bin:/usr/bin:/bin
 
-30 3 * * 1  . $HOME/.config/agent-kb/env; kb refresh              >> $HOME/kb/.kb/cron.log 2>&1
-40 3 1 * *  . $HOME/.config/agent-kb/env; kb refresh --type web   >> $HOME/kb/.kb/cron.log 2>&1
+30 3 * * 1  . $HOME/.config/pkbs/env; kb refresh              >> $HOME/kb/.kb/cron.log 2>&1
+40 3 1 * *  . $HOME/.config/pkbs/env; kb refresh --type web   >> $HOME/kb/.kb/cron.log 2>&1
 50 3 * * 0  kb backup                                             >> $HOME/kb/.kb/cron.log 2>&1
 ```
 
 `kb refresh` 要调用模型和 GitHub 接口，所以先加载密钥文件；密钥文件如果是按 2.3 节的格式写的（没有 `export`），
-把那一段换成 `set -a; . $HOME/.config/agent-kb/env; set +a;`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
+把那一段换成 `set -a; . $HOME/.config/pkbs/env; set +a;`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
 这些命令和 `kb serve` 同时运行没有问题，会自动排队。
 
 ### 7.3 查询统计和检索评测
@@ -826,8 +826,8 @@ kb backup                          # 先备份
 
 ```bash
 sudo systemctl stop kb
-# 用新版本替换 ~/agent-kb（保留 .venv），然后：
-cd ~/agent-kb && . .venv/bin/activate && pip install ".[all]"
+# 用新版本替换 ~/pkbs（保留 .venv），然后：
+cd ~/pkbs && . .venv/bin/activate && pip install ".[all]"
 npm update -g @tobilu/qmd
 cd ~/kb && kb doctor && sudo systemctl start kb
 ```
@@ -838,6 +838,25 @@ cd ~/kb && kb doctor && sudo systemctl start kb
 
 要退回旧版本：装回旧的 kb，再把 `state.db.bak-v<版本号>` 改名回 `state.db`（旧版本不认识新的状态库，会拒绝启动）。
 升级之后入库的内容不在那份旧库里，需要重新 `kb add`。
+
+**从 0.6.0 升到之后的版本（包名从 `agent-kb` 改成 `pkbs`）：**（状态库不改版，不需要迁移）
+
+这一节前后的命令都按新装的目录 `~/pkbs`、`~/.config/pkbs/env` 写。已经装在 `~/agent-kb` 的不用改名，把命令里的路径换回你自己的就行。
+
+```bash
+cd ~/agent-kb && . .venv/bin/activate    # 用新版本替换目录里的文件之后
+pip uninstall -y agent-kb                # 先卸旧包：不卸的话新旧两个包都提供 kb 命令
+pip install ".[all]"
+pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
+```
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 包名 `agent-kb` → `pkbs` | `pip` 把它当成另一个包，不会自动替换旧的 | 要：先 `pip uninstall agent-kb` 再装；用 `pipx` 的是 `pipx uninstall agent-kb` 再 `pipx install` |
+| 发版包叫 `pkbs-<版本>.zip`，解压出来的目录是 `pkbs/` | 解压到 `~` 会得到 `~/pkbs`，不会覆盖 `~/agent-kb` | 沿用旧目录的，把 `pkbs/` 里的文件复制进 `~/agent-kb`（保留 `.venv`） |
+| 文档里的程序目录写成 `~/pkbs` | 旧目录照常能用 | 不用。要改名的话虚拟环境得重建（它记着绝对路径），服务文件里的 `ExecStart` 和 `~/.local/bin/kb` 的链接也要跟着改 |
+| 文档里的密钥文件写成 `~/.config/pkbs/env` | `scripts/kb_sync.sh` 先读新位置，没有再读 `~/.config/agent-kb/env`；两处都有时只读新的 | 不用。要搬的话服务文件的 `EnvironmentFile` 和定时任务里的路径一起改，搬完删掉旧文件 |
+| 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID `kb@agent-kb.local` | 都没变 | 不用 |
 
 **从 0.5.0 升到 0.6.0 会变的地方：**（状态库不改版，不需要迁移）
 
@@ -878,7 +897,7 @@ cd ~/kb && kb doctor && sudo systemctl start kb
 | 新命令 `kb reprocess` | 升级前入库的网页，代码块可以用留存的原件重新整理，默认不调用模型 | 升级后跑一次 `kb reprocess --all --dry-run` 看看，再去掉 `--dry-run` |
 | 记录模型调用次数；`[llm] daily_external_calls` | 默认不限，行为不变 | 想防止意外花费的设一个上限 |
 | `kb backup` 写完后自动验证 | 备份会慢一点；包有问题时命令以非零状态退出 | 定时任务里如果只看退出码，留意这一点 |
-| 网页里的代码块单独提取、原样保留（需要 `lxml`） | 新入库的网页代码块不再丢换行、混进行号；通用网页的正文里现在保留图片行 | `pip install "agent-kb[web]"` 确认装了 `lxml`；`kb doctor` 会提示 |
+| 网页里的代码块单独提取、原样保留（需要 `lxml`） | 新入库的网页代码块不再丢换行、混进行号；通用网页的正文里现在保留图片行 | `pip install "pkbs[web]"` 确认装了 `lxml`；`kb doctor` 会提示 |
 | 每篇文档多一份抽取层 `sources/<哈希>.extract.md`；新目录 `versions/` | `sources/` 会变大一些；人改正文前的旧版留在 `versions/`（每篇最近 10 版），进备份，不进镜像 | 不用。`kb doctor --layers` 可以全查一遍 |
 | 浏览器扩展升到 0.2.1（代码块在浏览器里取成纯文本） | 旧扩展照常能用，由中心机解析 | 在 `chrome://extensions` 里点一下扩展的刷新 |
 | `AGENTS.md` 的禁止事项多了 `kb reprocess`，不要修改的目录多了 `versions/` | 已有知识库目录里的 `AGENTS.md` 不会自动更新 | 想要新的，从安装包的 `kb/templates/AGENTS.md` 复制过来 |
@@ -940,19 +959,19 @@ sudo systemctl start kb
 
 ### 7.4b 把程序目录放进 Git
 
-程序目录（`~/agent-kb`，不是知识库目录 `~/kb`）建议放进一个**私有** Git 仓库：升级、回退、自己改代码都有据可查。
+程序目录（`~/pkbs`，不是知识库目录 `~/kb`）建议放进一个**私有** Git 仓库：升级、回退、自己改代码都有据可查。
 
 ```bash
-cd ~/agent-kb && git init && git add -A && git commit -m "agent-kb 基线"
+cd ~/pkbs && git init && git add -A && git commit -m "pkbs 基线"
 ```
 
-- `.gitignore` 已经排除了 `.kb/`、`build/`、`dist/`、缓存和压缩包；**不要**把知识库目录、`~/.config/agent-kb/env`、令牌放进去。
+- `.gitignore` 已经排除了 `.kb/`、`build/`、`dist/`、缓存和压缩包；**不要**把知识库目录、`~/.config/pkbs/env`、令牌放进去。
 - 推到 GitHub 的话，仓库里带的 `.github/workflows/ci.yml` 会在每次提交后自动跑全部测试、检查模板是否同步、打包并在全新环境里装一遍。别的托管平台照着它写一份即可。
 - 这和 `[git] remote` 的“文档镜像”是两回事：那个仓库放的是检索版文档，给其他机器拉取用。
 
 ### 7.5 迁移到另一台机器
 
-在新机器上做完第 1 节，把最新的备份文件复制过去，恢复密钥文件（`~/.config/agent-kb/env`，它不在备份里），然后：
+在新机器上做完第 1 节，把最新的备份文件复制过去，恢复密钥文件（`~/.config/pkbs/env`，它不在备份里），然后：
 
 ```bash
 kb restore kb-backup-xxx.tar.gz ~/kb    # 解开备份并重建索引（生成向量要几分钟）
@@ -981,7 +1000,7 @@ cd ~/kb && kb doctor
 - [ ] `kb doctor` 显示了重排序的状态（启用，或因太慢而关闭）
 - [ ] `kb refresh --type web --limit 3` 能跑完并给出结果统计
 - [ ] 用了一两周后：`kb stats` 有数据，`kb eval suggest --write` 攒出了样例，`kb eval` 能跑出一份基线
-- [ ] 在 `~/agent-kb` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，其中 54 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
+- [ ] 在 `~/pkbs` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，其中 54 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
 - [ ] `systemctl status kb` 正常，重启机器后服务自动起来
 - [ ] 另一台设备能用自己的令牌登录网页；吊销该令牌后立刻失效
 - [ ] 从公网直接访问 `http://<服务器地址>:8765` 打不开

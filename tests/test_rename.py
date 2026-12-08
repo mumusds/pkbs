@@ -1,0 +1,134 @@
+"""包名改成 pkbs（T25）：打包配置、发版脚本、同步脚本读密钥文件的顺序，以及旧名字只留在该留的地方。"""
+import importlib.util
+import os
+import re
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+spec = importlib.util.spec_from_file_location("build_release", ROOT / "scripts" / "build_release.py")
+br = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(br)
+
+OLD = re.compile(r"agent[-_]kb")
+# 旧名字还可以出现的地方。值是一个判断：这一行为什么可以留着
+KEEP = {
+    "docs/10-WORKPACKAGES.md": lambda line: True,                       # 任务记录是历史，不改写
+    "docs/12-HANDOFF.md": lambda line: True,
+    "tests/test_rename.py": lambda line: True,
+    "scripts/build_release.py": lambda line: "OLD_NAMES" in line,       # 清理旧安装包用
+    "scripts/kb_sync.sh": lambda line: ".config/agent-kb/env" in line,  # 旧位置还认
+    "extension/manifest.firefox.json": lambda line: "kb@agent-kb.local" in line,   # 扩展 ID 改了就是另一个扩展
+    "tests/test_extension_build.py": lambda line: "kb@agent-kb.local" in line,
+    "docs/07-EXTENSION.md": lambda line: "kb@agent-kb.local" in line,
+}
+# 这两份文档里，旧名字只能出现在讲“从旧名字升级”的那一段（起止标记之间），和开头交代改名的那一句
+SECTIONS = {
+    "README.md": ("## 0.6.0 之后", "## 0.6.0 发版说明"),
+    "docs/DEPLOY.md": ("**从 0.6.0 升到之后的版本", "**从 0.5.0 升到 0.6.0"),
+}
+
+
+def allowed(rel: str, lines: list[str], i: int) -> bool:
+    if rel in KEEP:
+        return KEEP[rel](lines[i])
+    if rel in SECTIONS:
+        start, end = SECTIONS[rel]
+        inside = False
+        for line in lines[:i + 1]:
+            inside = True if line.startswith(start) else False if line.startswith(end) else inside
+        return inside or (rel == "README.md" and i < 5 and "以前是" in lines[i])
+    return False
+
+
+class PackageNameTest(unittest.TestCase):
+    def setUp(self):
+        self.project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    def test_package_is_pkbs_and_command_stays_kb(self):
+        self.assertEqual(self.project["name"], "pkbs")
+        self.assertEqual(self.project["scripts"], {"kb": "kb.__main__:main"})     # 命令和导入名没改
+        self.assertEqual(br.NAME, self.project["name"])
+
+    def test_version_matches_module(self):
+        import kb
+        self.assertEqual(kb.__version__, self.project["version"])
+
+    def test_old_name_only_where_allowed(self):
+        bad = []
+        for f in br.files():
+            rel = f.relative_to(ROOT).as_posix()
+            try:
+                text = f.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            lines = text.splitlines()
+            for i, line in enumerate(lines):
+                if OLD.search(line) and not allowed(rel, lines, i):
+                    bad.append(f"{rel}:{i + 1}: {line.strip()[:80]}")
+        self.assertEqual(bad, [], "这些地方还写着旧包名 agent-kb")
+
+    def test_gitignore_has_new_zip_name(self):
+        lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("pkbs.zip", lines)
+        self.assertNotIn("agent-kb.zip", lines)
+
+
+class SyncScriptEnvTest(unittest.TestCase):
+    """scripts/kb_sync.sh：密钥文件先找 ~/.config/pkbs/env，没有再读 ~/.config/agent-kb/env。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = Path(self.tmp.name)
+        self.home, self.lib, self.bin = t / "home", t / "lib", t / "bin"
+        for d in (self.home, self.lib, self.bin):
+            d.mkdir()
+        # 假的 git、python3、qmd：不碰真实的仓库、知识库和索引，只把脚本拿到的密钥记下来
+        (self.bin / "git").write_text("#!/bin/sh\nexit 1\n")
+        (self.bin / "python3").write_text(f'#!/bin/sh\nprintf "%s" "$OPENAI_API_KEY" > "{t}/seen"\n')
+        (self.bin / "qmd").write_text("#!/bin/sh\nexit 0\n")
+        for f in self.bin.iterdir():
+            f.chmod(0o755)
+        self.seen = t / "seen"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, name, key):
+        d = self.home / ".config" / name
+        d.mkdir(parents=True)
+        (d / "env").write_text(f"OPENAI_API_KEY={key}\n")
+
+    def run_sync(self):
+        env = {"HOME": str(self.home), "KB_ROOT": str(self.lib), "PATH": f"{self.bin}:{os.environ['PATH']}"}
+        return subprocess.run(["bash", str(ROOT / "scripts" / "kb_sync.sh")], env=env, capture_output=True, text=True)
+
+    def test_new_location(self):
+        self.put("pkbs", "new-key")
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertEqual(self.seen.read_text(), "new-key")
+
+    def test_old_location_still_read(self):
+        self.put("agent-kb", "old-key")
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertEqual(self.seen.read_text(), "old-key")
+
+    def test_new_wins_when_both_exist(self):
+        self.put("agent-kb", "old-key")
+        self.put("pkbs", "new-key")
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertEqual(self.seen.read_text(), "new-key")
+
+    def test_neither_fails_with_message(self):
+        p = self.run_sync()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("需要设置 OPENAI_API_KEY", p.stderr)
+        self.assertFalse(self.seen.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,7 +10,7 @@ examples/kb/eval/enrich_report.json
 .kb/
 __pycache__/
 *.egg-info/
-agent-kb.zip
+pkbs.zip
 /build/
 /dist/
 tests/e2e/_out/

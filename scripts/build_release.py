@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""打发版包：同步模板 → 扩展包（有的话）→ 全部测试 → 安装包 → dist/agent-kb-<版本>.zip。
+"""打发版包：同步模板 → 扩展包（有的话）→ 全部测试 → 安装包 → dist/pkbs-<版本>.zip。
 
   python3 scripts/build_release.py              # 完整流程
   python3 scripts/build_release.py --skip-tests # 刚跑过测试时
@@ -21,6 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
+NAME = "pkbs"            # 包名、发版包名、压缩包里的顶层目录都是它；要和 pyproject.toml 的 name 一致
+OLD_NAMES = ("agent_kb",)  # 0.6.0 及以前的包名：dist/ 里留下的旧安装包和旧的 egg-info 一并清掉
 INCLUDE = ("kb", "scripts", "extension", "docs", "design", "tests", ".github",
            "pyproject.toml", "README.md", "AGENTS.md", "CLAUDE.md", ".gitignore",
            "CONTRIBUTING.md", "Makefile", ".editorconfig",
@@ -84,7 +86,10 @@ def main() -> None:
     ap.add_argument("--skip-tests", action="store_true")
     ap.add_argument("--smoke", action="store_true")
     args = ap.parse_args()
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    version = project["version"]
+    if project["name"] != NAME:
+        sys.exit(f"包名不一致：pyproject.toml 是 {project['name']}，这个脚本按 {NAME} 打包")
     init = (ROOT / "kb" / "__init__.py").read_text(encoding="utf-8")
     if f'"{version}"' not in init:
         sys.exit(f"版本号不一致：pyproject.toml 是 {version}，kb/__init__.py 里没有这个版本")
@@ -109,19 +114,20 @@ def main() -> None:
         print("全部测试通过")
 
     DIST.mkdir(exist_ok=True)
-    for old in DIST.glob("agent_kb-*.whl"):
-        old.unlink()
+    for stem in (NAME, *OLD_NAMES):
+        for old in DIST.glob(f"{stem}-*.whl"):
+            old.unlink()
     run([sys.executable, "-m", "pip", "wheel", "-q", ".", "--no-deps", "-w", str(DIST)], cwd=ROOT)
-    for junk in ("build", "agent_kb.egg-info"):
+    for junk in ("build", *(f"{stem}.egg-info" for stem in (NAME, *OLD_NAMES))):
         subprocess.run(["rm", "-rf", str(ROOT / junk)])
-    wheel = next(DIST.glob("agent_kb-*.whl"))
+    wheel = next(DIST.glob(f"{NAME}-*.whl"))
 
-    target = DIST / f"agent-kb-{version}.zip"
+    target = DIST / f"{NAME}-{version}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files():
-            z.write(f, Path("agent-kb") / f.relative_to(ROOT))
+            z.write(f, Path(NAME) / f.relative_to(ROOT))
         for extra in (wheel, *ext_zips):
-            z.write(extra, Path("agent-kb") / "dist" / extra.name)
+            z.write(extra, Path(NAME) / "dist" / extra.name)
     print(f"已生成 {target.relative_to(ROOT)}（{target.stat().st_size / 1e6:.1f} MB，{len(files())} 个文件）")
     if args.smoke:
         smoke(wheel)
