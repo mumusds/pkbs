@@ -2,7 +2,7 @@
 
 这个文件有两部分：
   - 上半部分是服务器端：只做存取和校验格式，不接触密钥，也不需要任何加密库；
-  - 下半部分是命令行用的加解密，格式和 kb/web/vault.js 完全一样，需要 PyNaCl（pip install "pkbs[vault]"）。
+  - 下半部分是命令行用的加解密，格式和 kb/web/vault.js 完全一样，需要 PyNaCl（pip install pynacl，或在程序目录里 pip install ".[vault]"）。
 
     主密码 --Argon2id--> KEK --AES-256-GCM--> 账户密钥 AK
     恢复码 --Argon2id--> RK  --AES-256-GCM--> 同一把 AK
@@ -222,7 +222,7 @@ def _nacl() -> Any:
         import nacl.pwhash
         return nacl
     except ImportError:
-        raise KBError('命令行里解锁保险箱需要 PyNaCl：pip install "pkbs[vault]"（或 pip install pynacl）') from None
+        raise KBError('命令行里解锁保险箱需要 PyNaCl：pip install pynacl（或在程序目录里 pip install ".[vault]"）') from None
 
 
 def _gcm(key: bytes, nonce: bytes, data: bytes, aad: bytes, encrypt: bool) -> bytes:

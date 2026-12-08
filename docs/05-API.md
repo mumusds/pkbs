@@ -2191,7 +2191,7 @@ kb vault add "公司 VPN 账号"
 kb vault show 0f3a9c21d4
 ```
 
-加解密都在运行命令的这台机器上做，需要 PyNaCl（`pip install "pkbs[vault]"`）。
+加解密都在运行命令的这台机器上做，需要 PyNaCl（在程序目录里 `pip install ".[vault]"`）。
 
 - 中心机：直接读写状态库，不加锁。
 - 在线客户端：转发到 `/v1/vault...`（要 write 令牌）；传输的只有密文。
@@ -2720,7 +2720,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 ```bash
 curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
   -d '{"url": "https://example.com/post", "code_normalized": true, "async": true,
-       "html": "<html><body><h1>标题</h1><pre data-kb-code=\"1\" data-lang=\"bash\">pip install pkbs\nkb init .</pre></body></html>"}'
+       "html": "<html><body><h1>标题</h1><pre data-kb-code=\"1\" data-lang=\"bash\">pip install .\nkb init .</pre></body></html>"}'
 ```
 
 ```json

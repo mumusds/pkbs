@@ -1076,7 +1076,8 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - `pyproject.toml` 的 `name` 改成 `pkbs`；版本号改成 `0.7.0.dev0`（按 11 第 7 节“发完版改成开发版再往下做”，也免得出现和 `agent-kb 0.6.0` 同版本号的 `pkbs` 包）。
 - `scripts/build_release.py`：包名收成一个常量 `NAME`，发版包 `pkbs-<版本>.zip`、包内顶层目录 `pkbs/`、安装包 `pkbs-*.whl` 都从它来；和 `pyproject.toml` 不一致时停下；`dist/` 里旧名字的安装包和旧的 `egg-info` 一并清掉。
 - `scripts/kb_sync.sh`：密钥文件先找 `~/.config/pkbs/env`，没有再读 `~/.config/agent-kb/env`。
-- 文档、README、样式表开头的注释、保险箱缺 PyNaCl 时的提示（`pip install "pkbs[vault]"`）、`.gitignore` 都换成新名字。
+- 文档、README、样式表开头的注释、`.gitignore` 都换成新名字。
+- 按包名安装的提示（`pip install "agent-kb[vault]"` 这一类）改成 `pip install pynacl` 或在程序目录里 `pip install ".[vault]"`：包没有发布到 PyPI，按包名装不上（主人 2026-12-08 定的）。
 - 升级说明：README 新加“0.6.0 之后（还没发版）”一节，DEPLOY 7.4 新加“从 0.6.0 升到之后的版本”（先 `pip uninstall agent-kb`；旧目录、旧密钥文件不用搬）。
 - 测试 `tests/test_rename.py`（8 项）：包名和命令、版本号两处一致、旧名字只出现在允许的地方、`kb_sync.sh` 读密钥文件的四种情况。
 
@@ -1090,7 +1091,6 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 没验证的：
 
 - 没有在一台真的装着 `agent-kb 0.6.0` 的机器上走一遍“卸旧装新”；`pipx` 的那条命令没试。
-- `pip install "pkbs[vault]"` 这类提示只有在包发布到 PyPI 之后才能直接用（现在 PyPI 上没有 `pkbs`，以前的 `agent-kb` 也一样）；从发版包装的要写成 `pip install ".[vault]"`。提示的写法没有改，等主人定要不要发布。
 - `kb_sync.sh` 只用假的 `git`、`python3`、`qmd` 测了读密钥这一段，整条流程没有实际运行（这里没有 `qmd`）。
 
 ---

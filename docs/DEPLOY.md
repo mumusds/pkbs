@@ -678,7 +678,7 @@ kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz
 kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz --vault
 ```
 
-它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能解开”或哪一条解不开，不显示内容。需要先装 `pip install "pkbs[vault]"`。
+它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能解开”或哪一条解不开，不显示内容。需要先装 在程序目录里 `pip install ".[vault]"`。
 
 `--no-verify` 跳过验证。验证不等于恢复演练：下面的“恢复”至少照做一次。
 
@@ -897,7 +897,7 @@ pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
 | 新命令 `kb reprocess` | 升级前入库的网页，代码块可以用留存的原件重新整理，默认不调用模型 | 升级后跑一次 `kb reprocess --all --dry-run` 看看，再去掉 `--dry-run` |
 | 记录模型调用次数；`[llm] daily_external_calls` | 默认不限，行为不变 | 想防止意外花费的设一个上限 |
 | `kb backup` 写完后自动验证 | 备份会慢一点；包有问题时命令以非零状态退出 | 定时任务里如果只看退出码，留意这一点 |
-| 网页里的代码块单独提取、原样保留（需要 `lxml`） | 新入库的网页代码块不再丢换行、混进行号；通用网页的正文里现在保留图片行 | `pip install "pkbs[web]"` 确认装了 `lxml`；`kb doctor` 会提示 |
+| 网页里的代码块单独提取、原样保留（需要 `lxml`） | 新入库的网页代码块不再丢换行、混进行号；通用网页的正文里现在保留图片行 | 在程序目录里 `pip install ".[web]"` 确认装了 `lxml`；`kb doctor` 会提示 |
 | 每篇文档多一份抽取层 `sources/<哈希>.extract.md`；新目录 `versions/` | `sources/` 会变大一些；人改正文前的旧版留在 `versions/`（每篇最近 10 版），进备份，不进镜像 | 不用。`kb doctor --layers` 可以全查一遍 |
 | 浏览器扩展升到 0.2.1（代码块在浏览器里取成纯文本） | 旧扩展照常能用，由中心机解析 | 在 `chrome://extensions` 里点一下扩展的刷新 |
 | `AGENTS.md` 的禁止事项多了 `kb reprocess`，不要修改的目录多了 `versions/` | 已有知识库目录里的 `AGENTS.md` 不会自动更新 | 想要新的，从安装包的 `kb/templates/AGENTS.md` 复制过来 |

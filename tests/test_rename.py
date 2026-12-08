@@ -72,6 +72,38 @@ class PackageNameTest(unittest.TestCase):
                     bad.append(f"{rel}:{i + 1}: {line.strip()[:80]}")
         self.assertEqual(bad, [], "这些地方还写着旧包名 agent-kb")
 
+    def test_no_install_by_package_name(self):
+        """包没有发布到 PyPI：提示和文档里不能让人按包名去装。"""
+        bad = []
+        for f in br.files():
+            rel = f.relative_to(ROOT).as_posix()
+            if rel in ("docs/10-WORKPACKAGES.md", "docs/12-HANDOFF.md", "tests/test_rename.py"):
+                continue
+            try:
+                lines = f.read_text(encoding="utf-8").splitlines()
+            except UnicodeDecodeError:
+                continue
+            bad += [f"{rel}:{i}" for i, line in enumerate(lines, 1) if re.search(r'pip install "?pkbs\b', line)]
+        self.assertEqual(bad, [], "这些地方还在让人 pip install pkbs")
+
+    def test_missing_pynacl_message(self):
+        import builtins
+        from unittest import mock
+        from kb import vault
+        from kb.search import KBError
+        real = builtins.__import__
+
+        def fake(name, *a, **kw):
+            if name.split(".")[0] == "nacl":
+                raise ImportError(name)
+            return real(name, *a, **kw)
+
+        with mock.patch.object(builtins, "__import__", fake), self.assertRaises(KBError) as cm:
+            vault._nacl()
+        self.assertIn("pip install pynacl", str(cm.exception))
+        self.assertIn('pip install ".[vault]"', str(cm.exception))
+        self.assertNotIn("pkbs[", str(cm.exception))
+
     def test_gitignore_has_new_zip_name(self):
         lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("pkbs.zip", lines)
