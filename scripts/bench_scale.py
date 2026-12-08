@@ -175,7 +175,7 @@ def measure(lib: dict, samples: int = 50, seed: int = 26) -> list[dict]:
     add("相关（一篇，中位数）", statistics.median(times), f"抽 {len(picks)} 篇；其中 {found} 篇找到了相关的")
     add("相关（一篇，最慢的一次）", max(times))
     add("回顾（一周）", _timed(lambda: review.review(cfg, store, days=7, now=NOW))[0])
-    add("回顾（一年）", _timed(lambda: review.review(cfg, store, days=365, now=NOW))[0])
+    add(f"回顾（{review.DAYS_MAX} 天，最长）", _timed(lambda: review.review(cfg, store, days=review.DAYS_MAX, now=NOW))[0])
     t, out = _timed(lambda: browse.repos(cfg, store))
     add("开源排行 repos", t, f"{out['total']} 个项目")
     t, out = _timed(lambda: browse.links(cfg, store))

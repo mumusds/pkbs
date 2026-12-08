@@ -1,7 +1,7 @@
 # 常用的开发命令。每一条都只是把 README 和 docs/11-AI-DEV-GUIDE.md 里的命令起了个名字。
 PY ?= python3
 
-.PHONY: help install test e2e sync check build ext clean
+.PHONY: help install test e2e sync check build ext bench clean
 
 help:            ## 列出这些命令
 	@grep -E '^[a-z0-9]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## */\t/'
@@ -26,6 +26,9 @@ build:           ## 打发版包并在全新的虚拟环境里冒烟，产物在
 
 ext:             ## 打浏览器扩展的两个包
 	$(PY) scripts/build_extension.py
+
+bench:           ## 造一个 5000 篇的临时库，量不调用模型的那些功能要多久（约 1 分钟）
+	$(PY) scripts/bench_scale.py
 
 clean:           ## 删掉构建产物和测试截图
 	rm -rf build dist *.egg-info tests/e2e/_out
