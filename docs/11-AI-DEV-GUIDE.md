@@ -115,7 +115,7 @@ kb init /tmp/kbdev && cd /tmp/kbdev && kb token add web --scope admin && kb serv
 ## 7. 提交和版本
 
 - 一个任务一个提交；提交说明第一行写做了什么，正文写为什么、和规格的差异、没验证的部分。
-- 版本号在 `pyproject.toml` 和 `kb/__init__.py` 两处，发版时一起改。扩展的版本号在清单里，单独计（现在 0.2.0，0.4 发版时到 0.3.0）。
+- 版本号在 `pyproject.toml` 和 `kb/__init__.py` 两处，发版时一起改。扩展的版本号在清单里，单独计（`extension/manifest.base.json`）。
 - 不提交：`.kb/`、`.qmd/`、`build/`、`dist/`、`tests/e2e/_out/`、`__pycache__/`、`*.egg-info/`、任何密钥和令牌（`.gitignore` 里都有）。
 - 拿到的是压缩包、没有 `.git` 时：先 `git init`，把现状提交为基线，再开始做任务。
 
