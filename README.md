@@ -15,7 +15,7 @@ pip install ".[all]"                # 需要 Python 3.11 以上；[all] 包含�
 ```
 
 `kb init` 用到的模板（`kb.toml`、`AGENTS.md`、生成流程卡的脚本等）都在安装包里，所以普通安装、`pipx install`、
-先打成 wheel 再装到别的机器都可以，不要求保留源码目录。要改 kb 自身的代码时用 `pip install -e ".[all]"`。
+先打成 wheel 再装到别的机器都可以，不要求保留源码目录。要改 kb 自身的代码时看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 初始化
 

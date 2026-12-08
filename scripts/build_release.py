@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 INCLUDE = ("kb", "tools", "scripts", "extension", "docs", "design", "tests", "eval", ".claude", ".agents", ".github",
            "pyproject.toml", "README.md", "AGENTS.md", "CLAUDE.md", "kb.toml", ".gitignore",
+           "CONTRIBUTING.md", "Makefile", ".editorconfig",
            # 评测样例（eval/fixture.json 用到的两篇示例文档）
            "raw_mds/deploy/vllm_qwen.md", "raw_mds/troubleshooting/docker_gpu.md",
            "rag_ready_mds/deploy/vllm_qwen.md", "rag_ready_mds/troubleshooting/docker_gpu.md")

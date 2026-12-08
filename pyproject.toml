@@ -2,6 +2,7 @@
 name = "agent-kb"
 version = "0.6.0"
 description = "个人知识库：采集、清洗、分类、归档，检索交给 QMD"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
@@ -11,6 +12,10 @@ pdf  = ["pymupdf4llm"]
 docx = ["markitdown[docx]"]
 vault = ["pynacl"]
 all  = ["trafilatura", "markdownify", "lxml", "pymupdf4llm", "markitdown[docx]", "pynacl"]
+dev  = ["trafilatura", "markdownify", "lxml", "pymupdf4llm", "markitdown[docx]", "pynacl"]   # 现在和 all 相同；开发才用的依赖加在这里
+
+[project.urls]
+Repository = "https://github.com/mumusds/pkbs"
 
 [project.scripts]
 kb = "kb.__main__:main"
