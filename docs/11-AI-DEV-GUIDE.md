@@ -39,7 +39,7 @@ python3 -m unittest tests.test_server.ServerTest.test_reminders   # 单个测试
 ```
 
 ```bash
-python3 scripts/sync_templates.py      # 改了 kb.toml、AGENTS.md、CLAUDE.md、enrich 工具、kb-contribute 技能、kb/web/sodium.js、kb/web/vault.js 之后必须运行
+python3 scripts/sync_templates.py      # 改了 design/ 的样式表、kb/web/sodium.js、kb/web/vault.js、代码块规则之后必须运行（模板直接改 kb/templates/，不用同步）
 ```
 
 ```bash
@@ -123,7 +123,7 @@ kb init /tmp/kbdev && cd /tmp/kbdev && kb token add web --scope admin && kb serv
 python3 scripts/build_release.py          # 依次做下面这些事，任何一步失败就停
 ```
 
-1. `scripts/sync_templates.py`：模板和根目录一致。
+1. `scripts/sync_templates.py`：样式、加密代码、代码块规则的各份副本一致。
 2. `scripts/build_extension.py`（T12 之后才有）：两个浏览器的扩展包。
 3. 全部测试（加 `--skip-tests` 可跳过，只在刚跑过时用）。
 4. `pip wheel . --no-deps`：安装包 `agent_kb-<版本>-py3-none-any.whl`。

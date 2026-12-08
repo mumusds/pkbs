@@ -255,9 +255,9 @@ class PackagingTest(KBCase):
     def test_templates_match_project_files(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import sync_templates
-        for rel in sync_templates.FILES:
-            self.assertEqual((ROOT / "kb" / "templates" / rel).read_bytes(), (ROOT / rel).read_bytes(),
-                             f"{rel} 改过之后要运行 python3 scripts/sync_templates.py")
+        for rel in ("kb.toml", "AGENTS.md", "CLAUDE.md", "tools/enrich_md_for_rag.py", ".claude/skills/kb-contribute/SKILL.md"):
+            self.assertTrue((ROOT / "kb" / "templates" / rel).is_file(), f"模板里少了 {rel}")
+        self.assertFalse((ROOT / "kb.toml").exists(), "仓库根目录不是知识库：模板只放在 kb/templates/")
         for name in ("sodium.js", "vault.js"):
             self.assertEqual((ROOT / "extension" / name).read_bytes(), (ROOT / "kb" / "web" / name).read_bytes(),
                              f"kb/web/{name} 改过之后要运行 python3 scripts/sync_templates.py")

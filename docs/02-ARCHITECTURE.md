@@ -155,7 +155,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `doctor.py` | 478 | 自检：模型、上下文是否被截断、识图、目录和索引、镜像、常驻 QMD | `run`、`check_model`、`check_library`、`check_sharing`、`check_mirror` | `config llm pipeline`；延迟 `convert search store backup mirror qmdd client` |
 | `initkb.py` | 188 | `kb init`：建目录、复制模板、建 QMD 集合、生成管理令牌；客户端和镜像模式的初始化 | `run`、`DIRS`、`GITIGNORE`、`CLIENT_TOML`、`MIRROR_TOML` | 延迟 `config search mirror server store` |
 
-`kb/templates/`（随安装包发布，`kb init` 从这里复制）：`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`tools/enrich_md_for_rag.py`、`.claude/skills/kb-contribute/SKILL.md`。它们是项目根目录同名文件的副本，由 `scripts/sync_templates.py` 同步，`tests/test_tier3.py` 检查两边一致。`cmd_sync` 优先用 `kb/templates/tools/` 里的那份脚本。
+`kb/templates/`（随安装包发布，`kb init` 从这里复制）：`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`tools/enrich_md_for_rag.py`、`.claude/skills/kb-contribute/SKILL.md`。这里是唯一的一份，直接改（0.6.0 之后仓库根目录不再放同名文件；示例文档和评测样例在 `examples/kb/`）。`cmd_sync` 优先用 `kb/templates/tools/` 里的那份脚本。
 
 ### 3.2 `kb/web/`
 
@@ -192,8 +192,8 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 文件 | 内容 |
 |---|---|
 | `tools/enrich_md_for_rag.py`（682 行，`SCRIPT_VERSION = "2.1"`） | 独立脚本，零第三方依赖。把 `raw_mds/` 的每篇文档变成“frontmatter（`qmd.metadata`）+ 速查流程卡 + `<!-- RAW_DOCUMENT_START -->` + 原文”。长文分段提炼再合并；防编造校验（流程卡里的参数、版本号、环境变量、文件名必须在原文里找得到，否则加“未在原文核实”或 `--strict` 丢弃）；缓存键 = 原文哈希 + 配置指纹；`--prune` 清孤儿；`no_card: true` 的文档不调模型；`privacy: local` 的只交给本地模型（`KBLocalClient`，通过环境变量 `KB_LOCAL_LLM_JSON` 拿配置，会 `import kb.llm`），没有本地模型时原文照常输出但没有流程卡 |
-| `scripts/sync_templates.py` | 把根目录的模板复制到 `kb/templates/`，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/` |
-| `scripts/kb_sync.sh` | 定时任务用：`git pull`（如果是仓库）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁 |
+| `scripts/sync_templates.py` | 由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/` |
+| `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：`git pull`（如果是仓库）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁 |
 | `scripts/bench_gate.py` | 读 `qmd bench --json` 的结果，R@3 低于阈值时非 0 退出 |
 | `scripts/build_release.py` | 发版打包：同步模板 → 扩展包（T12 之后才有）→ 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/agent-kb-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
 | `.github/workflows/ci.yml` | 放进 Git 仓库后每次提交自动跑：全部测试、模板和根目录是否一致、`build_release.py --skip-tests --smoke` |

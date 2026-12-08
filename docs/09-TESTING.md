@@ -167,7 +167,7 @@ class MyTest(KBCase):
 | `RankingTest` | `rescore_prefers_own_and_demotes_deprecated`、`rerank_auto_follows_measured_speed` |
 | `McpTest` | `handshake_and_tools`、`calls`、`stdio_keeps_stdout_clean` |
 | `AdminExtrasTest(ServerCase)` | `mcp_over_http_needs_token_and_respects_private`、`bulk_and_stats_and_overview` |
-| `PackagingTest` | `templates_match_project_files`（`kb/templates/` 下的副本和项目文件一致；改了 `AGENTS.md`、`tools/enrich_md_for_rag.py` 等要跑 `python3 scripts/sync_templates.py`）、`init_works_from_templates` |
+| `PackagingTest` | `templates_match_project_files`（`kb/templates/` 里五份模板都在、仓库根目录没有 `kb.toml`；样式、加密代码的各份副本一致，不一致要跑 `python3 scripts/sync_templates.py`）、`init_works_from_templates` |
 
 **`tests/test_vault.py`**（`CryptoTest`，3 个）：`roundtrip_password_recovery_and_rewrap`、`ciphertext_is_bound_to_its_item`、`same_format_as_the_browser_code`。
 
@@ -185,7 +185,7 @@ class MyTest(KBCase):
 | `tests/test_backup_verify.py`（增补到 30 项） | 30 | 备份验证的第 6、7 项：文档抽查、保险箱结构、`--vault` 试解 |
 | `tests/test_e2e.py`（增补） | 54 | 新增 `BrowseE2E`、`RelatedE2E`、`TrashE2E`、`ReviewE2E`、`IdemE2E` 等，流程见 6.3 |
 
-**检索质量**：`eval/fixture.json` 是一份 3 条查询的示例（精确词、只描述现象、带分类过滤各一条），给 `kb eval run` 用，不在 `unittest` 里跑。
+**检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（精确词、只描述现象、带分类过滤各一条），给 `kb eval run` 用，不在 `unittest` 里跑。
 
 **现在没有测试的地方**（写 0.4 时顺手补，或者至少别假设它们被测过）：
 

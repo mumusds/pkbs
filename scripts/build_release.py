@@ -21,12 +21,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-INCLUDE = ("kb", "tools", "scripts", "extension", "docs", "design", "tests", "eval", ".claude", ".agents", ".github",
-           "pyproject.toml", "README.md", "AGENTS.md", "CLAUDE.md", "kb.toml", ".gitignore",
+INCLUDE = ("kb", "scripts", "extension", "docs", "design", "tests", ".github",
+           "pyproject.toml", "README.md", "AGENTS.md", "CLAUDE.md", ".gitignore",
            "CONTRIBUTING.md", "Makefile", ".editorconfig",
-           # 评测样例（eval/fixture.json 用到的两篇示例文档）
-           "raw_mds/deploy/vllm_qwen.md", "raw_mds/troubleshooting/docker_gpu.md",
-           "rag_ready_mds/deploy/vllm_qwen.md", "rag_ready_mds/troubleshooting/docker_gpu.md")
+           # 示例知识库：只带进了仓库的那几样（两篇示例文档、评测样例、QMD 技能），不带本机 kb init 生成的东西
+           "examples/kb/README.md", "examples/kb/eval/fixture.json", "examples/kb/.agents", "examples/kb/.claude",
+           "examples/kb/raw_mds/deploy/vllm_qwen.md", "examples/kb/raw_mds/troubleshooting/docker_gpu.md",
+           "examples/kb/rag_ready_mds/deploy/vllm_qwen.md", "examples/kb/rag_ready_mds/troubleshooting/docker_gpu.md")
 SKIP_DIRS = {"__pycache__", "_out", "node_modules"}
 SKIP_SUFFIXES = {".pyc", ".tmp"}
 _PARA = "这一段是正文，写得足够长，提取器会把它当作正文留下来，不会当成导航或者页脚丢掉。" * 3

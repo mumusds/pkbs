@@ -15,11 +15,11 @@ test:            ## 全部测试，浏览器测试跳过（约 5 分钟，不联
 e2e:             ## 连浏览器测试一起跑（要 Node 的 Playwright 和 Chromium，约 9 分钟）
 	KB_E2E=1 $(PY) -m unittest discover -s tests
 
-sync:            ## 改了 kb.toml、AGENTS.md、tools/、design/*.css 之后同步模板和网页样式
+sync:            ## 改了 design/*.css、kb/web 的 sodium.js 和 vault.js、代码块规则之后同步各份副本
 	$(PY) scripts/sync_templates.py
 
-check: sync      ## 模板和根目录是否一致（CI 里的同一步）
-	git diff --exit-code -- kb/templates kb/web/app.css
+check: sync      ## 各份副本是否一致（CI 里的同一步）
+	git diff --exit-code -- kb/web/app.css extension
 
 build:           ## 打发版包并在全新的虚拟环境里冒烟，产物在 dist/
 	$(PY) scripts/build_release.py --smoke

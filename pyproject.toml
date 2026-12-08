@@ -28,5 +28,5 @@ build-backend = "setuptools.build_meta"
 packages = ["kb"]
 
 [tool.setuptools.package-data]
-# templates/ 是 kb init 要复制到知识库目录的文件，随安装包发布；由 scripts/sync_templates.py 从项目根目录同步
+# templates/ 是 kb init 要复制到知识库目录的文件，随安装包发布；这里是唯一的一份
 kb = ["web/*", "templates/*", "templates/tools/*", "templates/.claude/skills/kb-contribute/*"]

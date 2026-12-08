@@ -19,7 +19,7 @@ npm install -g playwright && npx playwright install chromium   # 只有跑浏览
 |---|---|
 | `make test` | 全部测试，浏览器测试跳过。不联网，不调用真实模型 |
 | `make e2e` | 连浏览器测试一起跑；截图在 `tests/e2e/_out/` |
-| `make sync` | 同步模板和网页样式（见下） |
+| `make sync` | 同步样式、加密代码和代码块规则的各份副本（见下） |
 | `make build` | 打发版包并冒烟，产物在 `dist/` |
 | `make ext` | 打浏览器扩展的 Chromium、Firefox 两个包 |
 
@@ -27,17 +27,18 @@ npm install -g playwright && npx playwright install chromium   # 只有跑浏览
 
 | 路径 | 内容 |
 |---|---|
-| `kb/` | 程序本体；`kb/web/` 是网页，`kb/templates/` 是 `kb init` 复制出去的模板 |
+| `kb/` | 程序本体；`kb/web/` 是网页，`kb/templates/` 是 `kb init` 复制出去的模板（唯一的一份，直接改） |
 | `extension/` | 浏览器扩展 |
 | `design/` | 设计规范、样稿和样式的源文件 |
 | `docs/` | 规格、任务和部署文档 |
 | `tests/` | 测试；`tests/e2e/` 是浏览器流程，`tests/vectors/` 是规则的验收用例 |
-| `scripts/`、`tools/` | 打包、同步脚本；生成流程卡的工具 |
-| `kb.toml`、`AGENTS.md`、`raw_mds/`、`rag_ready_mds/`、`eval/` | 仓库根目录同时是一个示例知识库：这些是它的配置、给 Agent 的规则和两篇示例文档，也是模板的来源 |
+| `scripts/` | 打包、同步脚本；`kb_sync.sh`、`bench_gate.py` 是给知识库目录的定时任务用的 |
+| `examples/kb/` | 示例知识库：两篇示例文档和检索评测样例 |
+| `AGENTS.md`、`CLAUDE.md` | 给在这个仓库里写代码的 Agent 的规则（给知识库用的那份在 `kb/templates/`） |
 
 ## 几条容易踩的规矩
 
-- **有些文件是生成的，不要手改：** `kb/templates/` 下的文件来自根目录的同名文件；`kb/web/app.css` 来自 `design/tokens.css`、
+- **有些文件是生成的，不要手改：** `kb/web/app.css` 来自 `design/tokens.css`、
   `components.css`、`web.css`；`extension/manifest.json` 来自 `manifest.base.json`。改了来源之后跑 `make sync`（扩展是 `make ext`），
   CI 会检查两边一致。
 - 测试不能碰真实网络、本机的全局 QMD 索引和真实模型。

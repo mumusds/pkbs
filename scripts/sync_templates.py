@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""把项目根目录里的模板文件复制进 kb/templates/，这样打成安装包之后 kb init 仍然找得到它们。
+"""把几份有副本的文件同步一遍：design/ 的样式表 → kb/web/app.css 和 extension/ 的样式；kb/web/ 的 sodium.js、vault.js → extension/。
 
-改了 design/ 下的样式表、kb.toml、AGENTS.md、CLAUDE.md、tools/enrich_md_for_rag.py 或 kb-contribute 技能之后运行一次；
-测试 tests/test_tier3.py 的 PackagingTest 会检查两边是否一致。
+改了这些来源之后运行一次；测试 tests/test_tier3.py 的 PackagingTest 会检查两边是否一致。
+kb init 用的模板（kb.toml、AGENTS.md 等）只有 kb/templates/ 里那一份，不需要同步。
 
 另外把 kb/codeblocks.py 里的代码块规则写进 extension/lib.js（KB_CODE_RULES 两个标记之间）：改了站点规则、
 装饰表达式或语言别名之后也要运行一次；tests/test_codeblocks.py 的 test_extension_rules_in_sync 检查两边一致。
@@ -37,15 +37,7 @@ def sync_code_rules() -> bool:
         path.write_text(new, encoding="utf-8")
     return new != old
 
-FILES = ("kb.toml", "AGENTS.md", "CLAUDE.md", "tools/enrich_md_for_rag.py", ".claude/skills/kb-contribute/SKILL.md")
-
 if __name__ == "__main__":
-    for rel in FILES:
-        dest = ROOT / "kb" / "templates" / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.exists() or dest.read_bytes() != (ROOT / rel).read_bytes():
-            shutil.copy2(ROOT / rel, dest)
-            print("更新", dest.relative_to(ROOT))
     for name in ("sodium.js", "vault.js"):               # 扩展里的保险箱用和网页同一份加密代码
         src, dest = ROOT / "kb" / "web" / name, ROOT / "extension" / name
         if not dest.exists() or dest.read_bytes() != src.read_bytes():

@@ -11,7 +11,7 @@ jobs:
       - run: pip install trafilatura markdownify lxml pynacl
       - name: 全部测试
         run: python3 -m unittest discover -s tests
-      - name: 模板和根目录一致
+      - name: 生成的副本和来源一致
         run: python3 scripts/sync_templates.py && git diff --exit-code
       - name: 打包并在全新环境里冒烟
         run: python3 scripts/build_release.py --skip-tests --smoke

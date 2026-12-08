@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent / "templates"   # 模板随安装包一起发布（由 scripts/sync_templates.py 从项目根目录同步）
+SRC = Path(__file__).resolve().parent / "templates"   # 模板随安装包一起发布（这里是唯一的一份，直接改）
 DIRS = ("inbox", "raw_mds", "rag_ready_mds", "rag_ready_private", "review", "sources", "versions", ".kb")
 GITIGNORE = ".kb/\n.qmd/\nbackups/\n__pycache__/\n"
 CLIENT_TOML = '''# 这台机器是客户端：kb find / read / topics / add / status 都转发给中心机。

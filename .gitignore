@@ -1,5 +1,11 @@
-eval/bench_latest.json
-eval/enrich_report.json
+# 示例知识库里由 kb init、kb sync 生成的东西
+examples/kb/kb.toml
+examples/kb/AGENTS.md
+examples/kb/CLAUDE.md
+examples/kb/tools/
+examples/kb/inbox/
+examples/kb/eval/bench_latest.json
+examples/kb/eval/enrich_report.json
 *.tmp
 .kb/
 __pycache__/

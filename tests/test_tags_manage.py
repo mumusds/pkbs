@@ -468,11 +468,10 @@ class TagsCliTest(ManageCase):
 
     def test_agents_md_forbids_merge(self):
         root = Path(__file__).resolve().parent.parent
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+        text = (root / "kb" / "templates" / "AGENTS.md").read_text(encoding="utf-8")
         line = next(ln for ln in text.splitlines() if ln.startswith("- 不要运行"))
         self.assertIn("`kb tags merge`", line)
         self.assertIn("`kb tags alias`", line)
-        self.assertEqual((root / "kb" / "templates" / "AGENTS.md").read_text(encoding="utf-8"), text)
 
     def test_mirror_client_needs_hub(self):
         self.cfg.data["mirror"] = {"url": "x"}

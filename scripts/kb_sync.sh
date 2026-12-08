@@ -2,7 +2,8 @@
 # 知识库增量更新：拉取 → 生成流程卡 → 重建索引 → 向量 → 评测门禁
 set -euo pipefail
 
-KB_ROOT="${KB_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+KB_ROOT="${KB_ROOT:-$PWD}"                    # 知识库目录：默认是当前目录
+HERE="$(cd "$(dirname "$0")" && pwd)"
 MIN_RECALL_AT_3="${MIN_RECALL_AT_3:-0.85}"
 cd "$KB_ROOT"
 
@@ -22,5 +23,5 @@ qmd cleanup         # 清掉已删除文档的残留
 
 if [ -f eval/fixture.json ]; then
   qmd bench eval/fixture.json --json > eval/bench_latest.json
-  python3 scripts/bench_gate.py eval/bench_latest.json "$MIN_RECALL_AT_3"
+  python3 "$HERE/bench_gate.py" eval/bench_latest.json "$MIN_RECALL_AT_3"
 fi
