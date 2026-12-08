@@ -58,9 +58,16 @@ def same_page(target: dict[str, Any], cand: dict[str, Any]) -> Signal | None:
 def mentions(target: dict[str, Any], cand: dict[str, Any]) -> Signal | None:
     """目标文档的正文里有候选的网址，或者有 github.com/<候选的仓库名>。"""
     key, repo = _page(cand["key"]), str(cand.get("repo") or "").lower()
-    if (key and key in target["urls"]) or (repo and "/" in repo and re.search(
-            r"github\.com/" + re.escape(repo) + r"(?![\w.-])", target["body"])):
+    if key and key in target["urls"]:
         return W_MENTION, "这篇里提到了它"
+    if repo and "/" in repo:
+        # 先用普通的子串查找筛掉绝大多数（几百个仓库各编一条正则很慢），找到了再看后面是不是刚好断开
+        body, needle = target["body"], "github.com/" + repo
+        at = body.find(needle)
+        while at >= 0:
+            if not re.match(r"[\w.-]", body[at + len(needle):at + len(needle) + 1]):
+                return W_MENTION, "这篇里提到了它"
+            at = body.find(needle, at + 1)
     return None
 
 

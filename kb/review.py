@@ -9,7 +9,7 @@ import datetime as dt
 import hashlib
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from . import tags as tagmod
 from .config import Config
@@ -64,30 +64,34 @@ def _years_ago(n: int) -> str:
     return (YEARS_CN[n - 1] if 1 <= n <= len(YEARS_CN) else str(n) + " ") + "年前"
 
 
-def by_shared_tags(cands: list[dict[str, Any]], added: list[dict[str, Any]], days: int) -> list[tuple[dict[str, Any], str]]:
-    """① 和本期新增条目有共同标签的候选，带理由。"""
-    out = []
+def by_shared_tags(cands: list[dict[str, Any]], added: list[dict[str, Any]], days: int) -> Iterator[tuple[dict[str, Any], str]]:
+    """① 和本期新增条目有共同标签的候选，带理由。一篇一篇地给：调用方只要前两篇，后面的不用算。
+    先按标签把新增的条目归好（标签 → 哪几篇新增），每个候选只查自己那几个标签：
+    逐对比较在几千篇、看一整年的时候要十几秒（T27 量出来的）。"""
+    by_tag: dict[str, list[int]] = {}               # 标签（不分大小写）→ 带这个标签的新增条目的序号，从小到大
+    for i, a in enumerate(added):
+        for k in {t.casefold() for t in a["tags"]}:
+            by_tag.setdefault(k, []).append(i)
+    if not by_tag:
+        return
     for c in cands:
-        hits = []                                   # (这篇新增, 共同的标签——按这篇旧文档自己的标签顺序)
-        for a in added:
-            theirs = {t.casefold() for t in a["tags"]}
-            both = [t for t in dict.fromkeys(c["tags"]) if t.casefold() in theirs]
-            if both:
-                hits.append((a, both))
-        if not hits:
+        shared: dict[int, list[str]] = {}           # 新增条目的序号 → 共同的标签，按这篇旧文档自己的标签顺序
+        for t in dict.fromkeys(c["tags"]):
+            for i in by_tag.get(t.casefold(), ()):
+                shared.setdefault(i, []).append(t)
+        if not shared:
             continue
-        if len(hits) == 1:
-            a, both = hits[0]
-            why = f"和{_period(days)}存的《{_short(a['title'])}》同标签：{'、'.join(both[:3])}"
+        if len(shared) == 1:
+            (i, both), = shared.items()
+            why = f"和{_period(days)}存的《{_short(added[i]['title'])}》同标签：{'、'.join(both[:3])}"
         else:
             count: dict[str, int] = {}
-            for _, both in hits:
+            for both in shared.values():
                 for t in both:
                     count[t] = count.get(t, 0) + 1
             top = max(c["tags"], key=lambda t: count.get(t, 0))     # 出现在最多篇新增里的那个；一样多按这篇自己的标签顺序
-            why = f"和{_period(days)}存的 {len(hits)} 篇同标签：{top}"
-        out.append((c, why))
-    return out
+            why = f"和{_period(days)}存的 {len(shared)} 篇同标签：{top}"
+        yield c, why
 
 
 def by_anniversary(cands: list[dict[str, Any]], now: float) -> list[tuple[dict[str, Any], str]]:

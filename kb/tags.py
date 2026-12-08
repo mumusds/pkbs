@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
@@ -108,9 +109,14 @@ def alias_key(tag: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(tag))).strip().lower()
 
 
-def norm_key(tag: str) -> str:
+def norm_key(tag: Any) -> str:
     """比较两个标签是不是同一个用的键。不删 + 和 #：C++、C# 不能和 C 撞在一起。"""
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(tag)).casefold()).translate(_DROP)
+    return _norm_key(str(tag))
+
+
+@functools.lru_cache(maxsize=65536)      # 每次查询要对全库的标签各算一遍；标签的写法就那么几千种
+def _norm_key(tag: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", tag).casefold()).translate(_DROP)
 
 
 def clean(tag: Any) -> str:
@@ -214,6 +220,31 @@ def _alias_tables(cfg: Config, store: Any) -> tuple[dict[str, str], set[str]]:
     return merged, fixed
 
 
+def _walk_md(lib: Path) -> list[tuple[str, str, os.stat_result]]:
+    """raw_mds/ 下全部 .md：(相对路径, 路径, 文件信息)，按路径排好。
+    每次查询都要走一遍，所以用 os.scandir 自己走，不用 rglob 再逐个 relative_to、stat
+    （T27 量过：5000 篇时，连同 norm_key 的缓存，热的头部索引从 0.18 秒降到 0.09 秒）。"""
+    out: list[tuple[str, str, os.stat_result]] = []
+    stack = [("", str(lib))]
+    while stack:
+        prefix, folder = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for e in entries:
+            rel = prefix + e.name
+            try:
+                if e.is_dir(follow_symlinks=False):           # 不跟着符号链接进目录，和 rglob 一样
+                    stack.append((rel + "/", e.path))
+                elif e.name.endswith(".md"):
+                    out.append((rel, e.path, e.stat()))
+            except OSError:
+                continue
+    out.sort(key=lambda x: x[0].split("/"))                   # 和 sorted(rglob) 同一个顺序：按路径的各段比
+    return out
+
+
 def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
     """标签索引：标签 → 次数、写法、所在文档。范围是 raw_mds/ 下已入库的文档（不含清单和网址文档，含备忘）。
     顺带记下每篇文档的头部字段（index.heads，含清单和网址文档），见 head_index。
@@ -231,18 +262,13 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         files = {}
     now: dict[str, dict[str, Any]] = {}
     changed = False
-    for p in sorted(lib.rglob("*.md")) if lib.is_dir() else []:
-        rel = p.relative_to(lib).as_posix()
-        try:
-            st = p.stat()
-        except OSError:
-            continue
+    for rel, p, st in _walk_md(lib):
         old = files.get(rel)
         if isinstance(old, dict) and old.get("mtime_ns") == st.st_mtime_ns and old.get("size") == st.st_size and "tagged" in old:
             now[rel] = old
             continue
         try:
-            meta = read_frontmatter(p)[0]
+            meta = read_frontmatter(Path(p))[0]
         except (OSError, UnicodeDecodeError):
             continue
         changed = True
