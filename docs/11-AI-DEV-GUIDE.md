@@ -20,7 +20,7 @@
 | 测试 | `docs/09-TESTING.md`；规则的验收用例 `tests/vectors/` |
 | 部署和运维 | `docs/DEPLOY.md` |
 
-文档和代码不一致时：**已实现的功能以代码为准**（并顺手改正文档）；**待实现的功能以文档为准**。
+文档和代码不一致时：**已实现的功能以代码为准**（并顺手改正文档）；**还没做的任务以文档为准**。
 
 ## 2. 环境和常用命令
 
@@ -29,7 +29,7 @@ pip install -e ".[all,vault]"          # 开发安装
 ```
 
 ```bash
-python3 -m unittest discover -s tests  # 全部测试，约 1 分钟（现在是 182 项）
+python3 -m unittest discover -s tests  # 全部测试；耗时和项数见 README.md 的“测试”一节
 ```
 
 ```bash

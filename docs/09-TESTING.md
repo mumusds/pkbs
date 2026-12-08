@@ -1,10 +1,12 @@
 # 09 测试与验收
 
 > 读者：AI 开发者、测试者。总纲是 `docs/00-PLAN.md`，冲突时以它为准。
-> 本文分两种内容，逐节标明：
+> 本文里的测试**都已经写了并通过**。各节的来历不同：
 >
-> - **【0.3.0 已实现】**：仓库里现有的测试，事实来自 `tests/` 下的代码。
-> - **【0.4 待实现】**：要新写的测试和验收清单。用例名是建议的名字，可以直接照着建。**0.4.0 发版时的状态：T2–T6d 的测试都已经写了并通过（共 307 项，含浏览器测试 15 项），实际的文件名和用例名以 `tests/` 为准；T7–T10 的已写（`tests/test_tags.py` 44 项、`tests/test_tags_manage.py` 50 项、`tests/test_tags_suggest.py` 17 项、`tests/test_linkinfo.py` 39 项、`tests/test_e2e.py` 的 `ExtensionE2E` 15 项）；T11–T13 的也已写：`ExtensionE2E.test_open_input_window`、`HomeFlowE2E` 的 `mini_mode`（T11），`tests/test_extension_build.py` 12 项（T12），`tests/test_linktags.py`、`tests/test_t13_api.py`、`tests/test_frontend_static.py`、`AdminE2E`、`HomeFlowE2E`（T13）。0.5.0 发版时全部测试的项数见 `README.md` 的发版说明。**
+> - 第 1 节：测试怎么跑、公共部件怎么用、0.3.0 就有的用例覆盖了什么。事实来自 `tests/` 下的代码。
+> - 第 2、3 节：0.4、0.5 动手之前写的测试规格和清单。用例名是当时建议的名字，实际的文件名和用例名以 `tests/` 为准（不同的地方在各节开头列了）。
+> - 第 4、5 节：总验收清单，和这个开发环境测不了的事项。
+> - 第 6 节：0.6 的测试清单。第 7 节：几千篇时的耗时。
 >
 > 处理逻辑的规格在 `docs/04-PIPELINE.md`（下面简称“04”），接口在 `docs/05-API.md`，扩展在 `docs/07-EXTENSION.md`。本文只写“怎么证明做对了”，不重复规格。
 
@@ -12,14 +14,14 @@
 
 ---
 
-## 1. 现有测试【0.3.0 已实现】
+## 1. 现有测试
 
 ### 1.1 怎么跑
 
 在项目根目录：
 
 ```bash
-python3 -m unittest discover -s tests -v            # 全部，约 1 分钟
+python3 -m unittest discover -s tests -v            # 全部；要多久、有多少项见 README.md 的“测试”一节
 python3 -m unittest tests.test_pipeline -v          # 一个文件
 python3 -m unittest tests.test_pipeline.PipelineTest.test_low_confidence_goes_to_review -v   # 一个用例
 python3 -m unittest discover -s tests -k near_copy  # 按名字筛
@@ -38,7 +40,7 @@ python3 -m unittest discover -s tests -k near_copy  # 按名字筛
   | `node` | `test_vault.CryptoTest.test_same_format_as_the_browser_code`（用 `tests/vault_node.js` 在 Node 里跑网页端的加密代码，和 Python 端互相解密） |
 
   交付前要在这四样都装了的机器上跑一遍，输出里的 `skipped` 应为 0。
-- 当前结果：全部通过。0.3.0 是 98 项；现在是 182 项（T0、T1、审核修正，并把测试基类拆开、去掉了重复执行的用例）。数字以实际跑出来的为准。
+- 当前结果：全部通过。现在的项数和耗时只写在 `README.md` 的“测试”一节（每个任务做完更新那一处）；各版发版时的项数在 `docs/DEPLOY.md` 第 10 节。数字以实际跑出来的为准。
 
 ### 1.2 `tests/support.py` 的用法
 
@@ -95,9 +97,9 @@ class MyTest(KBCase):
 
 接口测试用 `tests/test_server.py` 的 `ServerCase`（它只有准备和工具方法；`ServerTest` 是继承它、放用例的类。**新的接口测试类继承 `ServerCase`，不要继承 `ServerTest`**，否则父类的用例会跟着再跑一遍。下文各表里写 `XxxTest(ServerTest)` 的，实现时都继承 `ServerCase`）：`setUp` 里建三个令牌（管理、可写、只读）并在随机端口起服务；`self.call(method, path, body, token=…)` 发请求并返回 `(状态码, JSON)`，`self.upload(name, text, **字段)` 走 `/v1/add` 上传。新的接口测试继承它或照它写。
 
-### 1.3 0.4 要给 `MockLLM` 加的东西【0.4 待实现】
+### 1.3 0.4、0.5 给 `MockLLM` 加的触发词〔已实现〕
 
-保持原有规则不变（现有用例靠它们），只加触发词。全部靠消息里的字样触发，不加构造参数，这样接口测试也能用。
+都在 `tests/support.py` 里。原有规则不变（老用例靠它们），只加了触发词。全部靠消息里的字样触发，不加构造参数，这样接口测试也能用。
 
 哪个任务加哪个触发词：`DROP-ME`、`CODE-RANGE-*` 归 T3，`TAGS=`（连同候选和示例）归 T7，`SUGGEST-CAT=` 归 T9，网址简介（`kind = "link"`）归 T10。
 
@@ -197,7 +199,9 @@ class MyTest(KBCase):
 
 ---
 
-## 2. 浏览器测试【0.4 待实现】
+## 2. 浏览器测试〔0.4、0.5 写的，已实现〕
+
+> 这一节是动手之前写的规格，留着说明做法。实际的名字有几处不同，以 `tests/test_e2e.py` 为准：公共基类叫 `HomeCase`（继承 `tests/test_server.py` 的 `ServerCase`），不叫 `E2ECase`；没有 `tests/e2e/pages/` 目录，测试页面在 Python 里拼出来，由脚本用路由拦截送给浏览器；`TagsPageTest` 的用例合在 `AdminE2E` 里；另有 `ext_popup.js` 和 0.6.0 加的几个类（第 6.3 节）。
 
 ### 2.1 现状
 
@@ -232,7 +236,7 @@ tests/e2e/
   class HomeE2E(E2ECase): ...
   ```
 
-  所以 `python3 -m unittest discover -s tests` 默认跳过它们（保持约 1 分钟、不依赖浏览器）；跑浏览器测试用 `KB_E2E=1 python3 -m unittest tests.test_e2e -v`。
+  所以 `python3 -m unittest discover -s tests` 默认跳过它们（不依赖浏览器）；跑浏览器测试用 `KB_E2E=1 python3 -m unittest tests.test_e2e -v`。
 - 每个 Python 用例对应脚本里的一个流程：`self.run_js("home.js", "add_text_note")` 执行 `node tests/e2e/home.js add_text_note`，中心机地址、令牌、测试页面地址、输出目录通过环境变量传进去（`KB_BASE`、`KB_TOKEN_ADMIN`、`KB_TOKEN_WRITE`、`KB_TOKEN_READ`、`KB_PAGES`、`KB_OUT`）。脚本退出码非 0 即失败（错误信息在标准错误里）；标准输出的最后一行是一个 JSON，交回 Python 做断言。
 - `tests/test_e2e.py` 里的类：`HomeE2E`（`home.js`）、`AdminE2E` 和 `TagsPageTest`（`admin.js`）、`ExtensionE2E`（`extension.js`）、`ExtCodeE2E`（`ext_code.js`）。`docs/10-WORKPACKAGES.md` 引用的就是这一套名字。
 
@@ -367,7 +371,9 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 
 ---
 
-## 3. 各工作包的测试清单【0.4 待实现】
+## 3. 各工作包的测试清单〔0.4、0.5 写的，已实现〕
+
+> 这一节是动手之前写的清单，用例名是当时建议的名字。测试都已写了并通过，实际的类名有几处不同，以 `tests/` 为准：`tests/test_codeblocks.py` 里 `NormalizeTest` 这一组实际是 `Structures`、`Sites`，`LangTest` 是 `Languages`，`ThawTest` 是 `Thaw` 和 `Fences`（`SplitBlocksTest` 的用例也在 `Fences` 里），`RecallRetryTest` 是 `Convert`；`tests/test_layers.py` 里 `LayersTest` 是 `ExtractLayerTest`；`TagsPageTest` 合在 `tests/test_e2e.py` 的 `AdminE2E` 里。
 
 约定：没写基类的都继承 `KBCase`；“入库”指 `pipeline.process_source`；模型的行为用 1.3 的触发词控制。每个工作包的用例在实现之前先写好并确认是红的。
 

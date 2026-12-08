@@ -1,6 +1,6 @@
 # 06 网页前端实现说明
 
-对象：要改 `kb/web/` 的 AI 开发者。本文描述代码现状（0.3.0 加上 T0 的改动；函数名都能在 `kb/web/app.js` 里搜到），第 8 节是 0.4 还要改的地方。
+对象：要改 `kb/web/` 的 AI 开发者。本文描述代码现状（到 0.6.0 之后的开发版；第 2 节点名的函数都能在 `kb/web/app.js` 或 `kb/web/rules.js` 里按名字搜到，`tests/test_docs.py` 会查）。第 8 节和第 10 节是 0.4–0.6 各版改了什么，都已实现，留着当记录。
 决定以 `docs/00-PLAN.md` 为准；界面规格以 `design/SPEC.md` 和样稿为准（`design/README.md` 是入口和改动清单，`design/tokens.css` 是变量和基础组件，样稿是 `design/home.html`、`design/mobile.html`、`design/admin.html`、`design/extension.html`，总览页 `design/index.html`）。
 
 文件一览（全部由 `kb/server.py` 的 `STATIC` 表按固定路径提供，没有目录遍历，没有其他静态文件）：
@@ -8,9 +8,9 @@
 | 路径 | 文件 | 作用 |
 |---|---|---|
 | `/` | `index.html` | 壳：`<div id="app">`、`<div id="toasts">`、两个脚本（`/rules.js` 在前、`/app.js` 在后，都带 `defer`）、一个样式表 |
-| `/rules.js` | `rules.js`（T15，约 70 行） | 规则函数：命令表和命令匹配、网址旁边文字分标签、短输入提示。纯函数，Node 里也能加载（第 10.1 节） |
-| `/app.js` | `app.js`（T13 后约 2090 行） | 全部界面逻辑 |
-| `/app.css` | `app.css`（T13 起是**生成的**，约 840 行） | 全部样式。由 `scripts/sync_templates.py` 把 `design/tokens.css` + `design/components.css` + `design/web.css` 接起来；不要直接改它，改 `design/` 里的三份再跑脚本（`PackagingTest` 会比对）。`design/web.css` 放只有网页用、样稿里没有的样式 |
+| `/rules.js` | `rules.js`（T15 加的，约 130 行） | 规则函数：命令表和命令匹配、网址旁边文字分标签、短输入提示。纯函数，Node 里也能加载（第 10.1 节） |
+| `/app.js` | `app.js`（约 2400 行） | 全部界面逻辑 |
+| `/app.css` | `app.css`（T13 起是**生成的**，约 900 行） | 全部样式。由 `scripts/sync_templates.py` 把 `design/tokens.css` + `design/components.css` + `design/web.css` 接起来；不要直接改它，改 `design/` 里的三份再跑脚本（`PackagingTest` 会比对）。`design/web.css` 放只有网页用、样稿里没有的样式 |
 | `/sw.js` | `sw.js` | 只接住分享菜单的 POST |
 | `/manifest.webmanifest` | 同名 | PWA 清单和分享目标 |
 | `/vault.js` | `vault.js` | 保险箱加解密，用到时才加载；`extension/vault.js` 是它的副本（`scripts/sync_templates.py` 同步） |
@@ -161,11 +161,11 @@ async function api(method, path, body)
 
 ## 2. 文件结构：`app.js` 逐函数
 
-> 各小节标题里的行号是 0.3.0 时的，只表示先后顺序；`app.js` 现在约 2400 行。0.6.0 加的函数列在 2.10，命令表和几个纯函数挪到了 `kb/web/rules.js`（10.1）。
+> 这一节不写行号，**按函数名找**（在 `app.js` 里搜 `function 名字` 或 `const 名字`）。小节大致按文件里的先后排。0.6.0 加的函数列在 2.10；命令表和几个纯函数在 `kb/web/rules.js`（10.1），表里注明了。
 
-按文件里的顺序。“接口”一栏只列该函数直接调用的。
+“接口”一栏只列该函数直接调用的。
 
-### 2.1 常量（第 1–24 行）
+### 2.1 常量
 
 | 名字 | 内容 |
 |---|---|
@@ -175,7 +175,7 @@ async function api(method, path, body)
 | `KIND` | 类型 → 中文：web/html 网页、pdf、image 图片、docx Word、txt 文本、md 笔记、repo 开源、collection 清单、memo 备忘、link 网址 |
 | `ICON` | 内联 SVG 字符串：search、plus、clip、go、down、up、edit、lock、check、x |
 
-### 2.2 基础工具（第 26–103 行）
+### 2.2 基础工具
 
 | 函数 | 职责 | 接口 |
 |---|---|---|
@@ -192,14 +192,14 @@ async function api(method, path, body)
 | `confirmBox(title, text, okLabel, danger)` | 确认框 | — |
 | `catSelect(value, firstLabel)` | 分类下拉框（排除 `_collections`，“仅本地”的分类名后加标注） | — |
 
-### 2.3 Markdown 渲染（第 105–161 行）
+### 2.3 Markdown 渲染
 
 | 函数 | 职责 |
 |---|---|
 | `inline(text)` | 行内：`` `代码` ``、`**粗体**`、`[文字](http…)`、裸 `http(s)://` 链接。链接一律 `target=_blank rel="noopener noreferrer"`，只认 http/https |
 | `md(text)` | 块级：开头的 `---` 元数据折叠进 `<details>`“文档信息”；围栏代码块（``` 或 ~~~）原样进 `<pre><code>`；标题（最多渲染到 h4）、分隔线、引用、表格、列表、段落；整行 HTML 注释跳过。**不解析 HTML**，原文里的标签按文本显示 |
 
-### 2.4 登录、主题、头像（第 163–241 行）
+### 2.4 登录、主题、头像
 
 | 函数 | 职责 | 主要状态 | 接口 |
 |---|---|---|---|
@@ -210,7 +210,7 @@ async function api(method, path, body)
 | `Avatar()` | 未登录时是“登录”按钮；登录后是头像 + 菜单（设备名和权限、外观、手机使用、快捷键和命令、进入管理/回到主页、退出登录）。有待处理内容时头像上出红点、菜单里写“N 条待处理” | 菜单开合 | `GET /v1/status`（write 以上）、`DELETE /v1/session` |
 | `Topbar(inAdmin)` | 顶栏。主页只有右侧头像 | — | — |
 
-### 2.5 手机使用（第 243–274 行）
+### 2.5 手机使用
 
 | 函数 | 职责 |
 |---|---|
@@ -218,21 +218,21 @@ async function api(method, path, body)
 | `mobileHelp()` | “在手机上使用”对话框：安卓安装、iOS 快捷指令和书签（第 7.4 节）、非 HTTPS 警告 |
 | `beforeinstallprompt` 监听 | 存下事件，供“安装到这台设备”按钮用 |
 
-### 2.6 主页（第 276–889 行）
+### 2.6 主页
 
 外层常量和保险箱辅助：
 
 | 名字 | 职责 | 接口 |
 |---|---|---|
 | `URL_RE`、`REPO_RE` | 取链接；判断是不是 GitHub 仓库地址 | — |
-| `CMDS` | 命令表，第 3.3 节 | — |
+| `CMDS` | 命令表，第 3.3 节。在 `rules.js` 里 | — |
 | `vaultLib`、`vaultKeys`、`vaultTimer` | 保险箱模块状态，第 4 节 | — |
 | `loadVault()` | 按需加载 `/sodium.js`、`/vault.js` | 静态文件 |
 | `lockVault()` | 丢掉内存里的密钥 | — |
 | `askSecret(title, help, fields, okLabel)` | 带若干输入框的对话框，返回各框的值或 `null` | — |
 | `unlockVault()` | 输主密码、解出密钥（仅 `web_unlock` 开时走到） | `GET /v1/vault?keys=1` |
 | `createVault()` | 设主密码、建保险箱、显示恢复码 | `POST /v1/vault/init` |
-| `findCmd(word)` | 按名字或别名找命令 | — |
+| `findCmd(word)` | 按名字或别名找命令。在 `rules.js` 里 | — |
 
 `Home()` 内部的函数（都是闭包，共享第 3.1 节的状态）：
 
@@ -262,9 +262,10 @@ async function api(method, path, body)
 | `Result(r, isPrivate)` | 一条结果，第 3.8 节 | `GET /v1/docs/<引用>`、`POST /v1/items/<id>/edit` |
 | `doAdd()` | 提交，第 3.6 节 | `/v1/add`、`/v1/vault*`、`/v1/reminders` |
 | `takeShare()` | 处理分享进来的内容，第 3.12 节 | Cache API |
-| `loadLaterCount()` | 待看未读数角标（50 封顶，显示 `50+`） | `GET /v1/recent?later=1&n=50` |
+| `drawQuick()` | 输入框下面的快捷按钮；“待看”的数字来自 `state.me.counts.later`，“提醒”的来自到期列表（`dueCount`） | — |
+| `refreshCounts()` | 重新取各种数量和分类，然后重画快捷按钮、回顾入口、分类下拉框。添加完成后调；别处改了数量时发 `kb-counts` 事件触发它 | `GET /v1/me` |
 
-### 2.7 编辑、任务进度（第 891–1011 行）
+### 2.7 编辑、任务进度
 
 | 函数 | 职责 | 接口 |
 |---|---|---|
@@ -274,11 +275,11 @@ async function api(method, path, body)
 | `heldActions(id, base, onDone)` | 被拦下内容的四个按钮：不外发仅本地处理（`local`）、打码后继续（`redact`）、是误报原样处理（`allow`，要二次确认）、丢弃（`reject`，要二次确认）。`base` 是 `/v1/items/` 或 `/v1/admin/items/` | `POST <base><id>/release` |
 | `watchJob(job, out)` | 每 1.2 秒轮询任务（出错后 4 秒重试），画进度条和结果；完成后按结果给出提示条；离开页面时停止 | `GET /v1/jobs/<job>` |
 
-### 2.8 管理后台（第 1013–1385 行）
+### 2.8 管理后台
 
 | 函数 | 职责 | 接口 |
 |---|---|---|
-| `TABS` | 侧栏：概览、待处理、全部内容、后台任务、查询统计、分类、访问令牌、系统 | — |
+| `TABS` | 侧栏：概览、待处理、全部内容、标签、分类、后台任务、查询统计、访问令牌、系统、回收站 | — |
 | `Admin(tab, param, query)` | 外壳：左侧导航 + 右侧内容；“待处理”旁的数字 | `GET /v1/admin/items?status=pending&limit=1` |
 | `qmdLine(q)`、`modelLine(m)`、`syncLine(o)` | 把状态对象写成一行文字/徽标 | — |
 | `dailyChart(daily)` | 最近 14 天入库/查找的柱状图（纯 div，高度用 `style`） | — |
@@ -288,10 +289,11 @@ async function api(method, path, body)
 | `Items(page, status, q)` | 待处理 / 全部内容，含内部的 `drawBulk`、`drawSeg`、`load`、`toggle`、`archivedActions` | `/v1/admin/items…` |
 | `cats0(name)` | 名字是不是一个已有分类 | — |
 | `Tokens(page)` | 访问令牌 | `GET/POST /v1/admin/tokens`、`DELETE /v1/admin/tokens/<name>` |
+| `Tags(page)` | 标签页（第 8 节 N1–N7） | `GET /v1/tags`、`/v1/admin/tags/…` |
 | `Categories(page)` | 分类表 | `GET/PUT /v1/admin/settings`、`GET /v1/admin/overview`、`GET /v1/me` |
 | `System(page)` | 系统 | `GET/PUT /v1/admin/settings`、`GET /v1/admin/overview`、`POST /v1/admin/actions/<name>` |
 
-### 2.9 路由和启动（第 1387–1415 行）
+### 2.9 路由和启动
 
 | 函数 | 职责 |
 |---|---|
@@ -314,7 +316,7 @@ async function api(method, path, body)
 | `goneToast(res, okMsg, after)` | 删除成功后的提示条。返回里有 `trashed` 时带“撤销”按钮，8 秒内点了就放回去并调 `after` | `POST /v1/items/<id>/restore` |
 | `hostOf(u)` | 网址的主机名，去掉开头的 `www.`；不是网址时是空字符串 | — |
 | `cnDate(s)` | 日期的中文写法：今年的“12 月 6 日”，别的年份“2025 年 3 月 14 日”。排行、网址列表、相关列表、回顾里的日期都用它 | — |
-| `fmtStars(n)` | 星标数：不到一千原样，往上写成 `1.2k`、`12k` | — |
+| `fmtStars(n)` | 星标数：不到一千原样，往上写成 `1.2k`、`12k`。在 `rules.js` 里 | — |
 | `relatedFor(id)` | 取一篇文档的相关列表，出错时当作没有 | `GET /v1/items/<id>/related` |
 | `relatedList(items)` | 把相关列表画成若干行：标题、分类、日期、理由 | — |
 | `Trash(page)` | 后台“回收站”页：筛选、放回去、彻底删除、清空（都要确认） | `GET /v1/admin/trash`、`POST /v1/items/<id>/restore`、`DELETE /v1/admin/trash[/<id>]` |
@@ -402,7 +404,7 @@ stage
 
 命令和分类可以叠加：`later`、`imp`、一个 `cmd`、一个 `cat` 可以同时存在，输入框里各显示一个小块，点小块上的叉或在空输入框里按退格逐个去掉（退格的顺序：分类 → 命令 → 待看 → 导入）。
 
-输入框下面的快捷按钮（`.quick`，登录后才有）：`CMDS` 里除“导入”外的每个命令一个。点“待看”置 `later`，其余置 `cmd`；然后“最近、待看、提醒、加密”走 `submit()`，其余五个类型走 `doRecent('', true)`。“待看”“提醒”按钮后面有数字角标（`laterCount`、`remindCount`）。
+输入框下面的快捷按钮（`.quick`，登录后才有）：`CMDS` 里除“导入”外的每个命令一个。点“待看”置 `later`，其余置 `cmd`；然后“最近、待看、提醒、加密”走 `submit()`，其余五个类型走 `doRecent('', true)`。“待看”“提醒”按钮后面有数字角标（`state.me.counts.later`、`dueCount`），由 `drawQuick()` 画。
 
 ### 3.4 内容识别 `detect(p)`
 
@@ -506,7 +508,7 @@ base = { async: true, job, note: 备注, category: cat, tags: 标签框原文, p
 - 全部失败：输出区显示“提交失败：…”，**不清空输入**。
 - 有同步结果（`direct`）：用 `taskRows()` 直接画出来；其中有 `archived` 的再加一条“已保存。索引会在约 N 秒后自动更新…”。
 - 有排队的：`watchJob(job, jobBox)` 轮询。所有请求共用同一个 `job`，所以一个进度区能看到这次提交的全部任务。
-- 最后 `reset()`、收起大框、`loadLaterCount()`。
+- 最后 `reset()`、收起大框、`refreshCounts()`。
 
 `watchJob` 完成后的提示条：有入库的 → 索引稍后更新；有待确认的 → “去处理”（管理员给链接 `#/admin/pending`）；有被拦下的 → 在上面每行的按钮里选处理方式（`heldActions` 调 `/v1/items/<id>/release`）；有私密未处理的 → 本地模型不可用的说明。
 
@@ -828,13 +830,13 @@ POST /v1/find {
 
 ### 6.3 亮暗主题怎么生成
 
-三层，后面的覆盖前面的：
+三段，都在 `design/tokens.css` 里（`app.css` 是生成的，不直接改）：
 
-1. `:root { … }`：浅色值（默认）。
-2. `@media (prefers-color-scheme: dark) { :root { … } }`：系统是深色时换成深色值。
-3. `:root[data-theme=light] { … }` 和 `:root[data-theme=dark] { … }`：用户手动选的，优先级高于媒体查询（属性选择器的特异性更高）。
+1. `:root, [data-theme=light] { … }`：浅色值（默认，也是手动选浅色时的值）。
+2. `@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { … } }`：系统是深色、又没有手动选浅色时换成深色值。
+3. `[data-theme=dark] { … }`：手动选深色。`data-theme` 也可以写在任意容器上，样稿用它在同一页里并排放亮色和暗色。
 
-所以颜色值在文件里写了**两遍浅色、两遍深色**（第 2–7 行与 23–28 行相同，第 14–19 行与 31–36 行相同）。**改一个颜色要同时改两处**，新增变量也要四处都加。
+所以浅色值只写一遍，**深色值写了两遍**（第 2 段和第 3 段）。**改一个深色的颜色要同时改两处**，新增变量三段都要加；改完运行 `make sync`。
 `index.html` 里的 `<meta name="color-scheme" content="light dark">` 让表单控件和滚动条跟随系统；`<meta name="theme-color" content="#3451d1">` 和清单里的 `theme_color` 是固定值，不随主题变。
 
 少数地方没走变量：`.toast.bad` 的白字、`.remind .tick` 的白色对勾、遮罩的 `rgba(0,0,0,.45)`、`.remind.overdue` 用的 `color-mix()`。
@@ -954,11 +956,11 @@ service worker 没生效时（刚安装、被系统清掉）由服务器的 `Han
 
 ---
 
-## 8. 0.4 要改的地方
+## 8. 0.4、0.5 改的地方〔已实现〕
 
 > **0.5.0 发版时的状态：本节全部已实现**（M6 的 `?mini=1` 小窗口在 T11 里做了：`state.mini`、`html.mini` 的样式、窗口得到焦点时全选、输入框空着时 Esc 关窗口）。 逐条的完成情况见 `docs/10-WORKPACKAGES.md` 里 T13 的状态块。和本节原文不同的两处：N6 里“网址的标签由模型打”改成了“用户也能给标签，旁边的短词自动认成标签”（04 的 7.3，F5 就此修掉）；样式不再手写在 `app.css`，改为从 `design/` 生成（第 1 节的表）。
 
-> **0.4.0 发版时的状态：N3 的折叠区（T6）和 N8–N10（T6a、T6c、T6d）已经实现，其余属于 0.5.0，尚未实现。** 依据是 `docs/00-PLAN.md` 的 WP4（标签治理）、WP6（界面收口），以及受 WP2、WP5、WP7 影响的界面。发版分两次（总纲 7.2）：N3 的折叠区（T6）和 N8–N10（T6a、T6c、T6d）属于 0.4.0，其余属于 0.5.0。
+> 这一节的依据是 `docs/00-PLAN.md` 的 WP4（标签治理）、WP6（界面收口），以及受 WP2、WP5、WP7 影响的界面。发版分两次（总纲 7.2）：N3 的折叠区（T6）和 N8–N10（T6a、T6c、T6d）属于 0.4.0，其余属于 0.5.0。
 > 视觉和交互细节**以 `design/SPEC.md` 和 `design/` 里的样稿为准**：主页看 `design/home.html`，手机看 `design/mobile.html`，后台（含“标签”页、分类建议）看 `design/admin.html`，扩展看 `design/extension.html`；变量在 `design/tokens.css`，改动清单在 `design/README.md`，从 `design/index.html` 进。本节只列前端要新增、修改的组件和它们依赖的数据；接口的形状以 `docs/05-API.md` 为准。样子和文案以 `design/SPEC.md` 为准，数据和行为以 `docs/` 为准；设计稿里用到而 `docs/` 没有定义数据来源的元素不显示（总纲 7.1）。
 
 约束不变：不引入框架和构建；继续用 `h()`；遵守第 1.3 节的 CSP 写法；新样式用现有的设计变量。
@@ -1080,7 +1082,7 @@ service worker 没生效时（刚安装、被系统清掉）由服务器的 `Han
 
 ---
 
-## 10. 0.6 要改的地方〔T15–T22，已实现〕
+## 10. 0.6 改的地方〔T15–T22，已实现〕
 
 > 样子和文案以 `design/SPEC.md` 的 3.14–3.19、4.5 和样稿 `design/home.html` 的 I 区、`design/admin.html` 的 K 区为准；数据以 `docs/05-API.md` 第 7 节为准。新样式已经写在 `design/components.css` 末尾的“0.6”一段里（随 `scripts/sync_templates.py` 进了 `app.css`），实现时直接用这些类名，不另写。
 > 约束不变：不引入框架和构建；继续用 `h()`；遵守 1.3 的 CSP 写法。
