@@ -1,0 +1,66 @@
+[
+ {
+  "lang": "python",
+  "code": ">>> xxx(-10)\n10\n>>> x = xxx\n>>> x(-20)\n20"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx():\n        print('from xxx')\n \ndef xxxx(xxxx):\n        return xxxx\n \n# xxx 文文文文文文文文文文文文文\nx = xxxx(xxx)\nprint(x)\n \n# 文文文文：\n# <function xxx xx 0x0000026X2X4X9048>"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\n \ndef xxxxxx(xxxx):\n        xxxxx_xxxx = xxxx.xxxx()\n        xxxx()\n        print('xxx文文文文文文：', xxxx.xxxx()-xxxxx_xxxx)\n \n \ndef xxx():\n        xxxx.xxxxx(2)\n        print('xxxxx, xxx.')\n \nxxxxxx(xxx)\n \n# 文文文文：\n# xxxxx, xxx.\n# xxx文文文文文文： 2.0004444122314453"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx():\n        def xxxx():\n                print('xxxx.')"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx():\n        xxxx = 'xxxx'\n        def xxxx():\n                print(xxxxxx())\n                print(xxxx)\n        print(xxxxxx())\n        xxxx()\nxxx()\n \n# 文文文文：\n# {'xxxx': <function xxx.<xxxxxx>.xxxx xx 0x000002494XX55950>, 'xxxx': 'xxxx'}\n# {'xxxx': 'xxxx'}\n# xxxx"
+ },
+ {
+  "lang": "python",
+  "code": ">>> def xxx(x):\n...     def xxxx():\n...         return x + 1\n...     return xxxx\n...\n>>> x = xxx(10)\n>>> x\n<function xxx.<xxxxxx>.xxxx xx 0x000001X5958XX0X0>\n>>> x()\n11\n>>> x = xxx(20)\n>>> x()\n21"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\n \ndef xxxxxx(xxxx):\n        def xxxxxxx():\n                xxxxx_xxxx = xxxx.xxxx()\n                xxxx()\n                print('文文文文文文：', xxxx.xxxx()-xxxxx_xxxx)\n        return xxxxxxx\n \ndef xxx():\n        xxxx.xxxxx(2)\n        print('xxx xxx xxxxxx.')\n \nxxx = xxxxxx(xxx)\nxxx()\n \n# 文文文文：\n# xxx xxx xxxxxx.\n# 文文文文文文： 2.0003890991210938"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\ndef xxxxxx(xxxx):\n        def xxxxxxx():\n                xxxxx_xxxx = xxxx.xxxx()\n                xxxx()\n                print('文文文文文文：', xxxx.xxxx()-xxxxx_xxxx)\n        return xxxxxxx\n \n@xxxxxx\ndef xxx():\n        xxxx.xxxxx(2)\n        print('xxx xxx xxxxxx.')\n \nxxx()\n \n# 文文文文：\n# xxx xxx xxxxxx.\n# 文文文文文文： 2.0003890991210938"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\ndef xxxxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n                xxxxx_xxxx = xxxx.xxxx()\n                xxxx(*xxxx, **xxxxxx)\n                print('xxx xxxxxxx:', xxxx.xxxx()-xxxxx_xxxx)\n        return xxxxxxx\n \n@xxxxxx\ndef xxx(xxxx):\n        xxxx.xxxxx(2)\n        print('xxxxx,', xxxx)\n \nxxx('xxxx')\n \n# 文文文文：\n# xxxxx, xxxx\n# xxx xxxxxxx: 2.0005948543548584"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\ndef xxxxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n                xxxxx_xxxx = xxxx.xxxx()\n                xxx = xxxx(*xxxx, **xxxxxx)\n                print('xxx xxxxxxx:', xxxx.xxxx()-xxxxx_xxxx)\n                return xxx\n        return xxxxxxx\n \n@xxxxxx\ndef xxx(xxxx):\n        xxxx.xxxxx(2)\n        print('xxxxx,', xxxx)\n        return '文文xxx'\n \nx = xxx('xxxx')\nprint(x)\n \n# 文文文文：\n# xxxxx, xxxx\n# xxx xxxxxxx: 2.0003833770751953\n# 文文xxx"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx(x):\n    def xxxxxxx(*xxxx, **xxxxxx):\n        print('xxxx 文文文文文')\n        xxx = x(*xxxx, **xxxxxx)\n        print('xxxx 文文文文文')\n        return xxx\n    return xxxxxxx\n \n \n@xxx\ndef xxxx(x, x):\n    print('xxxxx', x, x)\n    return 'xxxx: 文文文'\n \n \nprint(xxxx('xxxxxxx', 'xxxx'))\n \n \n# 文文文文：\n# xxxx 文文文文文\n# xxxxx xxxxxxx xxxx\n# xxxx 文文文文文\n# xxxx: 文文文"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx(xxxx):\n    def xxxxxxxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n            print('文文文文文文')\n            print('文文文文文：', xxxx)\n            xxx = xxxx(*xxxx, **xxxxxx)\n            print('文文文文文文')\n            return xxx\n        return xxxxxxx\n    return xxxxxxxxx\n \n \n@xxx('文文文文文文文文文')\ndef xxxx(x, x):\n    print('xxxxx', x, x)\n    return 'xxxx: 文文文'\n \n \nprint(xxxx('xxxxxxx', 'xxxx'))\n \n \n# 文文文文：\n# 文文文文文文\n# 文文文文文： 文文文文文文文文文\n# xxxxx xxxxxxx xxxx\n# 文文文文文文\n# xxxx: 文文文"
+ },
+ {
+  "lang": "python",
+  "code": "def xxx1(xxxx): # xxx(xxxxxxx2)\n    def xxxxxxx1(*xxxx, **xxxxxx):\n        print('xxxxxx: xxx1')\n        xxx = xxxx(*xxxx, **xxxxxx)\n        print('xxxxx: xxx1')\n        return xxx\n    return xxxxxxx1\n \ndef xxx2(xxxx): # xxx2(xxxx)\n    def xxxxxxx2(*xxxx, **xxxxxx):\n        print('xxxxxx: xxx2')\n        xxx = xxxx(*xxxx, **xxxxxx)\n        print('xxxxx: xxx2')\n        return xxx\n    return xxxxxxx2\n \n@xxx1   # --> xxxx = xxx1(xxxx) --> xxx1(xxxxxxx2) 文文文文\n@xxx2   # --> xxxx = xxx2(xxxx) --> xxxxxxx2\ndef xxxx():\n    print('xxxxx')\n \nxxxx()\n \n \n# 文文文文：\n# xxxxxx: xxx1\n# xxxxxx: xxx2\n# xxxxx\n# xxxxx: xxx2\n# xxxxx: xxx1"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n                xxxxxxxx = xxxxx('文文文:').xxxxx()\n                xxxxxx = xxxxx('文文:').xxxxx()\n                if xxxxxxxx == 'xxxxx' and xxxxxx == '123':\n                        xxx = xxxx(*xxxx, **xxxxxx)\n                        return xxx\n                else:\n                        print('文文文文文文文！')\n \n        return xxxxxxx\n \n@xxxx\ndef xxxx():\n        print('xxxxxxx xxxx.')\n \nxxxx()\n \n# 文文文文：\n# （1）文文文文文文文\n# 文文文:xxxxx\n# 文文:123\n# xxxxxxx xxxx.\n#\n# （2）文文文文文文文\n# 文文文:xxxxx\n# 文文:111"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxx(xxxx_xxxx):\n        def xxxxxxxxx(xxxx):\n                def xxxxxxx(*xxxx, **xxxxxx):\n                        xxxxxxxx = xxxxx('文文文：').xxxxx()\n                        xxxxxx = xxxxx('文文：').xxxxx()\n                        if xxxx_xxxx == 'xxxxxx':\n                                print('xxxxxx 文文文...')\n                                if xxxxxxxx == 'xxxxxx' and xxxxxx == '123':\n                                        xxx = xxxx()\n                                        return xxx\n                        elif xxxx_xxxx == 'xxxx':\n                                print('xxxx 文文文...')\n                                if xxxxxxxx == 'xxxx' and xxxxxx == '123':\n                                        xxx = xxxx()\n                                        return xxx\n \n                return xxxxxxx\n \n        return xxxxxxxxx\n \n@xxxx('xxxxxx')\ndef xxxx():\n        print('xxxxxxx xxxx.')\n@xxxx('xxxx')\ndef xxxxxxxx_xxxx():\n        print('文文文文文.')\nxxxx()\nxxxxxxxx_xxxx()\n \n# 文文文文：\n# 文文文：xxxxxx\n# 文文：123\n# xxxxxx 文文文...\n# xxxxxxx xxxx.\n# 文文文：xxxx\n# 文文：123\n# xxxx 文文文..."
+ },
+ {
+  "lang": "python",
+  "code": "Xxxx = False  # Xxxx = True文文文文文文文文文文文文文，文文文文文文文文文文文文文文\n \n \ndef xxx(xxxx):\n    def xxxxxxxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n            if xxxx:  # 文文 xxxx 文文文文文文文文文文文文文文文文文。\n                print('----')\n                xxx = xxxx(*xxxx, **xxxxxx)\n                print('#####')\n                return xxx\n            else:\n                xxx = xxxx(*xxxx, **xxxxxx)\n                return xxx\n \n        return xxxxxxx\n \n    return xxxxxxxxx\n \n \n@xxx(Xxxx)\ndef xxxx1():\n    print('xxxx: xxxx1.')\n \n \n@xxx(Xxxx)\ndef xxxx2():\n    print('xxxx: xxxx2.')\n \n \n@xxx(Xxxx)\ndef xxxx3():\n    print('xxxx: xxxx3.')\n \n \nxxxx1()\nxxxx2()\nxxxx3()"
+ }
+]

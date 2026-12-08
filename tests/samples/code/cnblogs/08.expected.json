@@ -1,0 +1,26 @@
+[
+ {
+  "lang": "python",
+  "code": "def xx_xxxxxxxxx(xxxx):\n    def xxxxxxx():\n        print(\"Xxxxxx xxx function is xxxxxx.\")\n        xxx = xxxx()\n        print(\"Xxxxx xxx function is xxxxxx.\")\n        return xxx\n    return xxxxxxx\n\n@xx_xxxxxxxxx\ndef xxx_xxxxx():\n    print(\"Xxxxx!\")\n\n# 文文文文文文文文\nxxx_xxxxx()"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxxx(xxxx):\n    xxxxxx_xxxxxxx = {}\n    def xxxxxxx(*xxxx):\n        if xxxx in xxxxxx_xxxxxxx:\n            return xxxxxx_xxxxxxx[xxxx]\n        xxxxxx = xxxx(*xxxx)\n        xxxxxx_xxxxxxx[xxxx] = xxxxxx\n        return xxxxxx\n    return xxxxxxx\n\n@xxxxx\ndef xxxxxxxxx(x):\n    if x <= 1:\n        return x    \n    return xxxxxxxxx(x-1) + xxxxxxxxx(x-2)\n\nprint(xxxxxxxxx(10))"
+ },
+ {
+  "lang": "python",
+  "code": "import xxxx\n# 文文：文文文文文文文文文文\ndef xxxxxxxxx_xxxxxxxxx_xxxx(xxxx='x'):\n    def xxxxxxxxx(xxxx):\n        def xxxxxxx(*xxxx, **xxxxxx):\n            xxxxx_xxxx = xxxx.xxxx()\n            xxxxxx = xxxx(*xxxx, **xxxxxx)\n            xxx_xxxx = xxxx.xxxx()\n            xxxxxxxxx_xxxx = xxx_xxxx - xxxxx_xxxx\n            if xxxx == 'xx':\n                xxxxxxxxx_xxxx *= 1000\n                print(x\"文文 {xxxx.__xxxx__} 文文文文文文: {xxxxxxxxx_xxxx:.2x} 文文\")\n            else:\n                print(x\"文文 {xxxx.__xxxx__} 文文文文文文: {xxxxxxxxx_xxxx:.2x} 文\")\n            return xxxxxx\n        return xxxxxxx\n    return xxxxxxxxx\n\n@xxxxxxxxx_xxxxxxxxx_xxxx(xxxx='xx')\ndef xx_xxxxxxxx(x, x):\n    # 文文文文文文文文文文文文\n    xxxx.xxxxx(1)\n    # 文文文文文文文文文文\n    print(\"{0} + {1} = \".xxxxxx(x, x), x+x)\n\nxx_xxxxxxxx(1, 2)"
+ },
+ {
+  "lang": "python",
+  "code": "from xxxxxxxxx import xxxxx\ndef xxxxxx(xxx):\n    def xxxxxxxxx(xxxx):\n        @xxxxx(xxxx)\n        def xxxxxxx(*xxxx, **xxxxxx):\n            for x in xxxxx(xxx):\n                print(x\"Xxxxxxx function {xxxx.__xxxx__} for xxx {x+1} xxxx\")\n                xxxx(*xxxx, **xxxxxx)\n        return xxxxxxx\n    return xxxxxxxxx\n\n@xxxxxx(3)\ndef xxxxx(xxxx):\n    print(x\"Xxxxx, {xxxx}!\")\n\nxxxxx(\"Xxxx\")"
+ },
+ {
+  "lang": "python",
+  "code": "@xxxxxx(3)\ndef xxxxx(xxxx):\n    print(x\"Xxxxx, {xxxx}!\")"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxxxxxxx_x(xxxx):\n    print('Xxx in xxxxxxxxx_x')\n    def xxxxx_x(*xxxx, **xxxxxx):\n        print('Xxx in xxxxx_x')\n        return xxxx(*xxxx, **xxxxxx)\n    return xxxxx_x\n\ndef xxxxxxxxx_x(xxxx):\n    print('Xxx in xxxxxxxxx_x')\n    def xxxxx_x(*xxxx, **xxxxxx):\n        print('Xxx in xxxxx_x')\n        return xxxx(*xxxx, **xxxxxx)\n    return xxxxx_x\n\n@xxxxxxxxx_x\n@xxxxxxxxx_x\ndef x(x):\n    print('Xxx in x')\n    return x * 2\n\nx(1)"
+ }
+]

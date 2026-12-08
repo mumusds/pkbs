@@ -1,0 +1,98 @@
+[
+ {
+  "lang": "python",
+  "code": "def _xxx_xxxxx_xxxxxxxxxx(self, xxxxxxxx, xxx_xxxx, xxx_xxxx):\n    if self._xxxxxxxxx and xxxxxxxx - xxx_xxxx < self._xxxxxx:\n        yield self._xxxxxxxxx\n    if self._xxxxxxxxxx and xxxxxxxx + xxx_xxxx >= self._xxxxxx:\n        yield self._xxxxxxxxxx  "
+ },
+ {
+  "lang": "python",
+  "code": "xxxxxx, xxxxxxxxxx = [], [self]\nwhile xxxxxxxxxx:\n    node = xxxxxxxxxx.xxx()\n    xxxxxxxx = node._xxx_xxxx(xxx)\n    if xxxxxxxx <= xxx_xxxx and xxxxxxxx >= xxx_xxxx:\n        xxxxxx.xxxxxx(node._xxxxxx)\n    xxxxxxxxxx.xxxxxx(node._xxx_xxxxx_xxxxxxxxxx(xxxxxxxx, xxx_xxxx, xxx_xxxx))\nreturn xxxxxx"
+ },
+ {
+  "lang": "python",
+  "code": ">>> xxxxxx = [1, 2, 3]\n>>> for x in xxxxxx:\n...    print(x)\n1\n2\n3"
+ },
+ {
+  "lang": "python",
+  "code": ">>> xxxxxx = [x*x for x in xxxxx(3)]\n>>> for x in xxxxxx:\n...    print(x)\n0\n1\n4"
+ },
+ {
+  "lang": "python",
+  "code": ">>> xxxxxxxxxxx = (x*x for x in xxxxx(3))\n>>> for x in xxxxxxxxxxx:\n...    print(x)\n0\n1\n4"
+ },
+ {
+  "lang": "python",
+  "code": ">>> def xxxxxx_xxxxxxxxx():\n...    xxxxxx = xxxxx(3)\n...    for x in xxxxxx:\n...        yield x*x\n...\n>>> xxxxxxxxxxx = xxxxxx_xxxxxxxxx() # xxxxxx x xxxxxxxxx\n>>> print(xxxxxxxxxxx) # xxxxxxxxxxx is xx xxxxxx!\n<xxxxxxxxx xxxxxx xxxxxx_xxxxxxxxx xx 0xx7555x34>\n>>> for x in xxxxxxxxxxx:\n...     print(x)\n0\n1\n4"
+ },
+ {
+  "lang": "python",
+  "code": "# Xxxx xxx xxxxxx xxx xxxxxx xx xxx node xxxxxx xxxx xxxx return xxx xxxxxxxxx\ndef _xxx_xxxxx_xxxxxxxxxx(self, xxxxxxxx, xxx_xxxx, xxx_xxxx):\n\n    # Xxxx is xxx xxxx xxxx xxxx xx xxxxxx xxxx xxxx xxx xxx xxx xxxxxxxxx xxxxxx:\n\n    # Xx xxxxx is xxxxx x xxxxx xx xxx node xxxxxx xx xxx xxxx\n    # XXX if xxx xxxxxxxx is xx, return xxx xxxx xxxxx\n    if self._xxxxxxxxx and xxxxxxxx - xxx_xxxx < self._xxxxxx:\n        yield self._xxxxxxxxx\n\n    # Xx xxxxx is xxxxx x xxxxx xx xxx node xxxxxx xx xxx xxxxx\n    # XXX if xxx xxxxxxxx is xx, return xxx xxxx xxxxx\n    if self._xxxxxxxxxx and xxxxxxxx + xxx_xxxx >= self._xxxxxx:\n        yield self._xxxxxxxxxx\n\n    # Xx xxx function xxxxxxx xxxx, xxx xxxxxxxxx xxxx xx xxxxxxxxxx xxxxx\n    # Xxxxx xxx xx xxxx xxxx xxx xxxxxx: xxx xxxx and xxx xxxxx xxxxxxxx"
+ },
+ {
+  "lang": "python",
+  "code": "# Xxxxxx xx xxxxx xxxx and x xxxx with xxx xxxxxxx xxxxxx xxxxxxxxx\nxxxxxx, xxxxxxxxxx = xxxx(), [self]\n\n# Xxxx xx xxxxxxxxxx (xxxx xxxxxxx xxxx xxx xxxxxxx xx xxx xxxxxxxxx)\nwhile xxxxxxxxxx:\n\n    # Xxx xxx xxxx xxxxxxxxx and xxxxxx xx from xxx xxxx\n    node = xxxxxxxxxx.xxx()\n\n    # Xxx xxx xxxxxxxx xxxxxxx xxx and xxx xxxxxxxxx\n    xxxxxxxx = node._xxx_xxxx(xxx)\n\n    # Xx xxx xxxxxxxx is xx, then xxx xxx xxxx in xxx xxxxxx\n    if xxxxxxxx <= xxx_xxxx and xxxxxxxx >= xxx_xxxx:\n        xxxxxx.xxxxxx(node._xxxxxx)\n\n    # Xxx xxx xxxxxxxx xx xxx xxxxxxxxx xx xxx xxxxxxxxx'x xxxx\n    # xx xxx xxxx xxxx xxxx xxxxxxx xxxxx xx xxx xxxxxx\n    # xx xxx xxx xxxxxxxx xx xxx xxxxxxxx xx xxx xxxxxxxx, xxx. xx xxx xxxxxxxxx\n    xxxxxxxxxx.xxxxxx(node._xxx_xxxxx_xxxxxxxxxx(xxxxxxxx, xxx_xxxx, xxx_xxxx))\n\nreturn xxxxxx"
+ },
+ {
+  "lang": "python",
+  "code": ">>> x = [1, 2]\n>>> x = [3, 4]\n>>> x.xxxxxx(x)\n>>> print(x)\n[1, 2, 3, 4]"
+ },
+ {
+  "lang": "python",
+  "code": ">>> class Xxxx(): # Xxx'x xxxxxx x xxxx, xxxxxxxx XXXx\n...    xxxxxx = False\n...    def xxxxxx_xxx(self):\n...        while not self.xxxxxx:\n...            yield \"$100\"\n>>> xxxx = Xxxx() # Xxxx xxxxxxxxxx'x xx xxx XXX xxxxx xxx as xxxx as xxx xxxx\n>>> xxxxxx_xxxxxx_xxx = xxxx.xxxxxx_xxx()\n>>> print(xxxxxx_xxxxxx_xxx.xxxx())\n$100\n>>> print(xxxxxx_xxxxxx_xxx.xxxx())\n$100\n>>> print([xxxxxx_xxxxxx_xxx.xxxx() for xxxx in xxxxx(5)])\n['$100', '$100', '$100', '$100', '$100']\n>>> xxxx.xxxxxx = True # Xxxxxx is xxxxxx, xx xxxx xxxxx!\n>>> print(xxxxxx_xxxxxx_xxx.xxxx())\n<xxxx 'xxxxxxxxxx.XxxxXxxxxxxxx'>\n>>> xxxx_xxxxxx_xxx = xxxx.xxxxxx_xxx() # Xx'x xxxx true for new XXXx\n>>> print(xxxx_xxxxxx_xxx.xxxx())\n<xxxx 'xxxxxxxxxx.XxxxXxxxxxxxx'>\n>>> xxxx.xxxxxx = False # Xxx xxxxxxx is, xxxx xxxx-xxxxxx xxx XXX xxxxxxx xxxxx\n>>> print(xxxxxx_xxxxxx_xxx.xxxx())\n<xxxx 'xxxxxxxxxx.XxxxXxxxxxxxx'>\n>>> xxxxx_xxx_xxx = xxxx.xxxxxx_xxx() # Xxxxx x new xxx xx xxx xxxx in xxxxxxxx\n>>> for xxxx in xxxxx_xxx_xxx:\n...    print xxxx\n$100\n$100\n$100\n$100\n$100\n$100\n$100\n$100\n$100\n..."
+ },
+ {
+  "lang": "python",
+  "code": ">>> xxxxxx = [1, 2, 3, 4]\n>>> xxxxx = xxxxxxxxx.xxxxxxxxxxxx(xxxxxx)\n>>> print(xxxxx)\n<xxxxxxxxx.xxxxxxxxxxxx xxxxxx xx 0xx754x1xx>\n>>> print(xxxx(xxxxxxxxx.xxxxxxxxxxxx(xxxxxx)))\n[(1, 2, 3, 4),\n (1, 2, 4, 3),\n (1, 3, 2, 4),\n (1, 3, 4, 2),\n (1, 4, 2, 3),\n (1, 4, 3, 2),\n (2, 1, 3, 4),\n (2, 1, 4, 3),\n (2, 3, 1, 4),\n (2, 3, 4, 1),\n (2, 4, 1, 3),\n (2, 4, 3, 1),\n (3, 1, 2, 4),\n (3, 1, 4, 2),\n (3, 2, 1, 4),\n (3, 2, 4, 1),\n (3, 4, 1, 2),\n (3, 4, 2, 1),\n (4, 1, 2, 3),\n (4, 1, 3, 2),\n (4, 2, 1, 3),\n (4, 2, 3, 1),\n (4, 3, 1, 2),\n (4, 3, 2, 1)]"
+ },
+ {
+  "lang": "python",
+  "code": "for x in xxxxxx:\n    ...xxxx xxxx..."
+ },
+ {
+  "lang": "python",
+  "code": "def x123():\n    yield 1\n    yield 2\n    yield 3\n\nfor xxxx in x123():\n    print xxxx"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxx_xxxxxxxx():\n    for x in xxxxxx(4):\n        yield x\n\nfor x in xxxx_xxxxxxxx():\n    print x"
+ },
+ {
+  "lang": "python",
+  "code": "class xx:\n    def __xxxx__(self):\n        # Xxxxx xx -1 xx xxxx xx xxx 0 xxxx xx xxx 1 xxxxx.\n        self.xxxxx = -1\n\n    # Xxx __xxxx__ xxxxxx xxxx xx xxxxxx xxxx xx xxx 'for' xxxx.\n    # Xxx xxxx xx xxx xxxxx xxxxxxx xx xxx xxxxxx xxxxxxxx xx this xxxxxx.\n    # Xx this case xx is xxx xxxxxx xxxxxx.\n    def __xxxx__(self):\n        return self\n\n    # Xxx xxxx xxxxxx xxxx xx xxxxxx xxxxxxxxxx xx xxx 'for' xxxx\n    # xxxxx xx xxxxxx XxxxXxxxxxxxx.\n    def xxxx(self):\n        self.xxxxx += 1\n        if self.xxxxx < 4:\n            return self.xxxxx\n        else:\n            # X XxxxXxxxxxxxx xxxxxxxxx is xxxxxx\n            # xx xxxxxx xxxx xxx xxxxxxxx is done.\n            # Xxxx is xxxxxx xxxxxxxxxx xx xxx 'for' xxxx.\n            raise XxxxXxxxxxxxx\n\ndef xxxx_xxxx():\n    return xx()\n\nfor x in xxxx_xxxx():\n    print x"
+ },
+ {
+  "lang": "python",
+  "code": "xxxxxxxx = xxxx_xxxx()\ntry:\n    while 1:\n        print xxxxxxxx.xxxx()\nexcept XxxxXxxxxxxxx:\n    pass"
+ },
+ {
+  "lang": "python",
+  "code": "xxxxxxxxx = xxXxxxxxxxXxxxxxxx(...)  # xxxxxxxxx x xxxx (xxx xxxx)\nx = xxxx(xxxxxxxxx)  # xxxxxxxx xxxxx xxxxxxx xxxx x xxxx\n\n   xxxxxxxxx\n       x\n[x[0], ..., ???]\n\n         xxxxxxxxx\n             x\n[x[0], x[1], ..., ???]\n\n               xxxxxxxxx\n                   x\n[x[0], x[1], x[2], ..., ???]\n\n                       XxxxXxxxxxxxx xxxxxxxxx\n[x[0], x[1], x[2]]     done"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxxXxxxx(x):\n    # return 0,1,2,...,x-1\n    x = 0\n    while x < x:\n        yield x\n        x += 1\n\n>>> xxxxXxxxx(5)\n<xxxxxxxxx xxxxxx xxxxXxxxx xx 0x19x4xx0>"
+ },
+ {
+  "lang": "python",
+  "code": ">>> xxxx(xxxxXxxxx(5))\n[0, 1, 2, 3, 4]"
+ },
+ {
+  "lang": "python",
+  "code": "# return x xxxx                  #  # return x xxxxxxxxx\ndef xxxxXxxxx(x):                #  def xxxxXxxxx(x):\n    \"\"\"return [0,1,2,...,x-1]\"\"\" #      \"\"\"return 0,1,2,...,x-1\"\"\"\n    XX_XXXXXX = []               # \n    x = 0                        #      x = 0\n    while x < x:                 #      while x < x:\n        XX_XXXXXX += [x]         #          yield x\n        x += 1                   #          x += 1\n    return XX_XXXXXX             # \n\n>>> xxxxXxxxx(5)\n[0, 1, 2, 3, 4]"
+ },
+ {
+  "lang": "python",
+  "code": "#                  < XXXXXXXX >\n>>> [x+10 for x in xxxxXxxxx(5)]\n[10, 11, 12, 13, 14]"
+ },
+ {
+  "lang": "python",
+  "code": ">>> x=xxxx(xxxxx(5))\n>>> xxxx(x)  # xxxxx x.__xxxx__(); x.xxxx() is xxxxxxxxxx\n0\n>>> xxxx(x)\n1\n>>> xxxx(x)\n2\n>>> xxxx(x)\n3\n>>> xxxx(x)\n4\n>>> xxxx(x)\nXxxxxxxxx (xxxx xxxxxx xxxx xxxx):\n  Xxxx \"<xxxxx>\", xxxx 1, in <xxxxxx>\nXxxxXxxxxxxxx"
+ },
+ {
+  "lang": "python",
+  "code": "def xxxxxxxxxxxXxxxxxxxx():\n    xxxxXxxxxxxx = yield xxxxXxxxxxxxXxxxxxx()\n    print('xxxx xxxxxxxx:', xxxxXxxxxxxx)\n    yield 'xxxxxxx'\n\nxxxxxxxxx = xxxxxxxxxxxXxxxxxxxx()\nxxxXxxxXxxx = xxxx(xxxxxxxxx)  # xxxx as .xxxx(None)\nxxxxXxxxxxxx = xxxxxXxxXxxx(xxxXxxxXxxx)\n\n# ...xx xxxx xxxxx xxxxx xx xxx xxxx xxxxxx...\n\nxxxxxxxXxxxxx = xxxxxxxxx.xxxx(xxxxXxxxxxxx)"
+ },
+ {
+  "lang": "python",
+  "code": "> x = xxXxxxx(5)\n> xxxx(x)\n[0, 1, 2, 3, 4]\n> xxxx(x)\n[]"
+ }
+]

@@ -14,5 +14,41 @@
     "origin": "handwritten",
     "saved": "2026-12-07",
     "extension": true
+  },
+  "03": {
+    "url": "https://github.com/mumusds/pkbs",
+    "kind": "raw",
+    "structure": "说明页（README，2026 年的界面）：article.markdown-body 里 div.highlight-source-xxx > pre，没声明语言的是 div.snippet-clipboard-content > pre；复制按钮在 pre 外面",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "原文"
+  },
+  "04": {
+    "url": "https://github.com/mumusds/pkbs",
+    "kind": "rendered",
+    "structure": "说明页（README，2026 年的界面）：article.markdown-body 里 div.highlight-source-xxx > pre，没声明语言的是 div.snippet-clipboard-content > pre；复制按钮在 pre 外面",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "原文"
+  },
+  "05": {
+    "url": "https://github.com/mumusds/pkbs/blob/main/scripts/bench_gate.py",
+    "kind": "raw",
+    "structure": "文件页（2023 年起的界面）：页面上只画出看得见的几十行（div.react-file-line），整份文件在内嵌 JSON 的 rawLines 里",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "原文"
+  },
+  "06": {
+    "url": "https://github.com/mumusds/pkbs/blob/main/scripts/bench_gate.py",
+    "kind": "rendered",
+    "structure": "文件页（2023 年起的界面）：页面上只画出看得见的几十行（div.react-file-line），整份文件在内嵌 JSON 的 rawLines 里",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "原文"
   }
 }

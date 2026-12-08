@@ -14,5 +14,25 @@
     "origin": "handwritten",
     "saved": "2026-12-07",
     "extension": true
+  },
+  "03": {
+    "url": "https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python",
+    "kind": "rendered",
+    "structure": "一问多答：每个 .s-prose 一个回答，pre.lang-xx.s-code-block，pre 里第一个子元素是带“Copy”按钮的 div，code 上有 highlight.js 加的类",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "已换掉（reduce.py）",
+    "raw_unavailable": "直接取源代码被站点的验证页挡住（403），只有浏览器渲染后的一份"
+  },
+  "04": {
+    "url": "https://superuser.com/questions/149329/how-do-i-make-a-post-request-using-curl",
+    "kind": "rendered",
+    "structure": "superuser.com：声明了 lang-bsh 的 pre.s-code-block 和没声明语言的 pre > code 混在一起",
+    "origin": "real",
+    "saved": "2026-12-08",
+    "extension": false,
+    "text": "已换掉（reduce.py）",
+    "raw_unavailable": "直接取源代码被站点的验证页挡住（403），只有浏览器渲染后的一份"
   }
 }

@@ -1,7 +1,9 @@
 """代码块保真（0.4 的 T1）：每种网页结构一个最小的 HTML，还原出的代码要和原文逐字符相等。"""
 import importlib
+import html as html_mod
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 import unittest
@@ -581,8 +583,14 @@ class ExtensionRules(unittest.TestCase):
             self.assertEqual([b.text for b in cb.fenced(conv.markdown)], [want])
 
 
+_spec = importlib.util.spec_from_file_location("reduce_sample", SAMPLES / "reduce.py")
+_reduce = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_reduce)
+REDUCE_KEYWORDS = _reduce.KEYWORDS
+
+
 def samples():
-    for d in sorted(p for p in SAMPLES.iterdir() if p.is_dir()):
+    for d in sorted(p for p in SAMPLES.iterdir() if (p / "index.json").is_file()):
         index = json.loads((d / "index.json").read_text(encoding="utf-8"))
         for num, info in sorted(index.items()):
             yield d.name, num, info, d / f"{num}.html", d / f"{num}.expected.json"
@@ -601,13 +609,33 @@ class SamplesTest(KBCase):
                 self.assertIn(info["kind"], ("raw", "rendered"), (site, num))
                 self.assertIn(info["origin"], ("real", "handwritten"), (site, num))
                 self.assertIsNotNone(cb.site_rule(cb._host_of(None, info["url"])), (site, num, "网址要能匹配到站点规则"))
-            # 真实样本：每种结构要原始页和渲染后各一份
-            real = {}
+            # 真实样本：每种结构要原始页和渲染后各一份；原始页拿不到的（被验证页挡住）要写明原因
+            real, excused = {}, set()
             for info in index.values():
                 if info["origin"] == "real":
                     real.setdefault(info["structure"], set()).add(info["kind"])
+                    self.assertIn(info.get("text"), ("原文", "已换掉（reduce.py）"), (site, "真实样本要写明文字是不是换过"))
+                    if info.get("raw_unavailable"):
+                        excused.add(info["structure"])
             for structure, kinds in real.items():
-                self.assertEqual(kinds, {"raw", "rendered"}, (site, structure))
+                self.assertEqual(kinds, {"rendered"} if structure in excused else {"raw", "rendered"}, (site, structure))
+
+    def test_which_sites_are_checked_against_real_pages(self):
+        """哪几个站点用真实页面核对过（T26）。这张表变了，kb/codeblocks.py 里 SITE_RULES 上面的说明和样本的 README 要跟着改。"""
+        real = {site for site in SITES
+                if any(i["origin"] == "real" for i in json.loads((SAMPLES / site / "index.json").read_text(encoding="utf-8")).values())}
+        self.assertEqual(real, {"github", "stackoverflow", "cnblogs"})
+        self.assertEqual(set(cb.UNVERIFIED_SITES), set(SITES) - real)
+
+    def test_foreign_samples_carry_no_original_text(self):
+        """别人的页面进仓库前文字都换掉了：正文区域里不该再有汉字以外的原文（只剩 x、文、关键字、数字和标点）。"""
+        for site, num, info, html, exp in samples():
+            if info["origin"] == "real" and info.get("text") != "原文":
+                text = re.sub(r"<[^>]+>", " ", html.read_text(encoding="utf-8").split("<body>", 1)[1])
+                words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", html_mod.unescape(text)))
+                left = {w for w in words if re.search(r"[A-WYZa-wyz]", w) and w not in REDUCE_KEYWORDS}
+                self.assertEqual(left, set(), (site, num))
+                self.assertIsNone(re.search(r"[\u3400-\u9fff]", text.replace("文", "")), (site, num))
 
     @unittest.skipUnless(importlib.util.find_spec("trafilatura"), "没有安装 trafilatura")
     def test_convert(self):

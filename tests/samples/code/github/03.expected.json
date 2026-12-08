@@ -1,0 +1,70 @@
+[
+ {
+  "lang": "bash",
+  "code": "npm install -g @tobilu/qmd          # 需要 Node 22 以上\npip install \".[all]\"                # 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库"
+ },
+ {
+  "lang": "bash",
+  "code": "kb init ~/kb --admin-token web        # 建目录、kb.toml、QMD 索引，并生成一个登录网页用的管理令牌\ncd ~/kb && kb doctor                  # 逐项检查，每一项失败都给出处理办法"
+ },
+ {
+  "lang": "bash",
+  "code": "kb add https://example.com/post            # 网页\nkb add note.md report.pdf shot.png         # 文件\nkb add ~/Documents/notes                   # 目录（递归）\nkb add tax.pdf --private                   # 私密：只用本地模型\nkb add ~/links/ai编程.txt                   # 链接清单：逐条入库，并生成清单索引页\nkb add https://github.com/owner/repo       # GitHub 项目：生成项目卡片\nkb refresh                                 # 更新 GitHub 项目的星标数、最近提交、归档状态\nkb refresh --type web                      # 检查已入库的网页有没有更新、原链接是否还在\nkb reprocess --all --dry-run               # 升级后：看老文档的代码块能不能用留存的原件重新整理（去掉 --dry-run 才真的改；默认不调用模型）\nkb backup                                  # 备份；kb restore <文件> <目录> 恢复\nkb stats [--days 30]                       # 查询统计：哪些词搜不到、哪些文档常用、哪些没人碰\nkb eval                                    # 检索评测；kb eval add \"问题\" <id>、kb eval suggest 加样例\nkb mcp                                     # MCP 入口（给支持 MCP 的 Agent 用）\nkb watch ~/kb-inbox --sync                 # 监视文件夹；子目录名就是分类\nkb find \"关键词\" [--category X] [--type repo] [--deep]   # 查找\nkb read <引用>[:起始行:行数]                 # 读流程卡或原文片段\nkb status                                  # 入库状态与待确认队列\nkb approve <id> [--category X] [--reject]  # 处理待确认的文档\nkb topics                                  # 分类与篇数\nkb sync                                    # 生成流程卡并更新 QMD 索引\nkb doctor                                  # 检查配置和本地模型\nkb retry                                   # 重新处理停在“私密未处理”的来源\nkb release <id> --local|--redact|--allow|--reject   # 处理因含敏感信息被拦下的文档\nkb move <id> <分类>                         # 已入库的文档换分类\nkb edit <id> [--title X] [--note X] [--tags a,b]    # 改标题、备注、标签\nkb tags [--category <分类>] [-n N] [--json]         # 列出标签和使用次数（0.5.0）\nkb tags check                                      # 体检：疑似重复的、只用过一次的标签，不改任何东西\nkb tags merge <旧> [<旧>…] --to <新> [--dry-run]   # 合并标签：改现有文档，并记下别名，以后入库自动归一\nkb tags alias <别名> <标签>                         # 只记一条别名，不改现有文档\nkb remove <id> [--purge]                   # 删除文档；--purge 连留存的原件一起删"
+ },
+ {
+  "lang": "bash",
+  "code": "kb refresh --type web                      # 检查 30 天没检查过的网页，一次最多 50 个，最久没查的优先\nkb refresh --type web --older-than 7 --limit 0     # 7 天没查过的全部检查"
+ },
+ {
+  "lang": "bash",
+  "code": "kb backup                                  # 打包到 backups/kb-backup-<时间>.tar.gz，只留最近 7 份\nkb backup --out /mnt/nas/kb --no-sources   # 放到别处；不含原件（小很多，但恢复后无法重新处理）\nkb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建索引"
+ },
+ {
+  "lang": "bash",
+  "code": "python3 -m unittest discover -s tests        # 约 5 分钟（698 项，其中 54 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型\nKB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium"
+ },
+ {
+  "lang": "bash",
+  "code": "curl -fsSL https://ollama.com/install.sh | sh      # macOS 和 Windows 从 ollama.com 下载安装包\nollama pull qwen3.5:9b                              # 机器较弱时用 qwen3.5:4b"
+ },
+ {
+  "lang": "toml",
+  "code": "api          = \"ollama\"\nbase_url     = \"http://127.0.0.1:11434\"\nmodel        = \"qwen3.5:9b\"\nvision_model = \"qwen3.5:9b\""
+ },
+ {
+  "lang": "bash",
+  "code": "kb token add laptop                        # 为每台设备生成令牌；只读\nkb token add browser --scope write         # 需要提交入库的设备给写权限\nkb serve --host <Tailscale 地址>            # 启动服务；默认只监听 127.0.0.1"
+ },
+ {
+  "lang": "toml",
+  "code": "[remote]\nurl       = \"http://<中心机地址>:8765\"\ntoken_env = \"KB_TOKEN\""
+ },
+ {
+  "lang": "toml",
+  "code": "# 中心机的 kb.toml\n[git]\nremote = \"~/kb-mirror.git\"     # 中心机上的一个路径（不存在会自动建），或一个只给自己用的私有仓库地址"
+ },
+ {
+  "lang": "bash",
+  "code": "kb publish                     # 中心机：导出并推送。配置好以后每次 kb sync 结束会自动做\nkb init --mirror ssh://me@hub/~/kb-mirror.git ~/kb          # 其他机器：克隆并建索引\nkb init --mirror <仓库地址> --client http://hub:8765 ~/kb    # 同时配上中心机：查询走本机，入库交给中心机\nkb pull                        # 其他机器：更新副本和索引（查找时超过 6 小时没更新会自动拉一次）"
+ },
+ {
+  "lang": "bash",
+  "code": "kb daemon start     # 也可以 stop、status"
+ },
+ {
+  "lang": "toml",
+  "code": "[qmd]\ndaemon      = true    # kb serve 是否自动带起常驻 QMD\ndaemon_port = 8182\nrerank      = \"auto\"  # 重排序更准但可能很慢。auto：实测一次，够快才用；true 总是；false 从不"
+ },
+ {
+  "lang": "bash",
+  "code": "kb eval add \"缓存重启后数据还在吗\" 1fc517f3ab     # 手动加样例：问题 + 应该搜到的文档 ID\nkb eval suggest                 # 从查询日志里挑：查了某个问题、随后读了某篇文档，就是一条样例\nkb eval suggest --write         # 确认后全部写进评测集\nkb eval                         # 运行：比较“关键词 / 默认 / 语义”三种方式\nkb eval --rerank                # 加测“语义 + 重排序”（没有显卡时很慢）\nkb eval --min-mrr 0.8           # 低于这个数就以失败退出，放进定时任务里当门禁"
+ },
+ {
+  "lang": "bash",
+  "code": "# 接法一：Agent 在本机把 kb 当子进程启动（单机、镜像客户端、在线客户端都可以）\nclaude mcp add kb -- kb --config ~/kb/kb.toml mcp\n\n# 接法二：Agent 直接连中心机的 kb serve，用访问令牌认证；那台机器上不用装 kb\nclaude mcp add --transport http kb http://<中心机地址>:8765/mcp --header \"Authorization: Bearer <令牌>\""
+ },
+ {
+  "lang": "bash",
+  "code": "kb token add web --scope admin --allow-private   # admin 能进后台；只想添加和查找用 --scope write\nkb serve"
+ }
+]

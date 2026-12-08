@@ -1,0 +1,46 @@
+[
+ {
+  "lang": "bash",
+  "code": "curl --xxxx \"xxxxx1=xxxxx1&xxxxx2=xxxxx2\" xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "curl --xxxx \"xxxxx1=xxxxx1\" --xxxx \"xxxxx2=xxxxx2\" xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "curl --xxxx \"xxxxxxxxxx=@xx-xxxx.xxx\" xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "curl --xxxx \"xxxxxxxxxx=@xx-xxxx.xxx;xxxxxxxx=xxxxxxx-xxxxxxxx.xxx\" --xxxx xxxxx1=xxxxx1 --xxxx xxxxx2=xxxxx2 xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "curl --xxxx '' xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx\n    \ncurl -X XXXX xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx\n\ncurl --xxxxxxx XXXX xxxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "curl --xx-xxxxxxxx -X XXXX -x -# -x xxxxxx -X xxxxxxxx.xxx \\\n      xxxx://xxxxxxx.xxx/xxxxxxxx.xxx"
+ },
+ {
+  "lang": "bash",
+  "code": "echo '{\"xxxx\": \"Xxxxx **xxxxx**!\"}' | curl -x @- xxxxx://xxx.xxxxxx.xxx/xxxxxxxx"
+ },
+ {
+  "lang": "",
+  "code": "<x>Xxxxx <xxxxxx>xxxxx</xxxxxx>!</x>"
+ },
+ {
+  "lang": "bash",
+  "code": "curl -x \"xxxx=Xxxxxx%20Xxxxxx&xxxxx=3320780\" xxxx://xxx.xxxxx.xxx/xxxxx.xxx "
+ },
+ {
+  "lang": "bash",
+  "code": "curl -x \"xxxx=Xxxxxx%20Xxxxxx%26xxxxx=3320780\" xxxx://xxx.xxxxx.xxx/xxxxx.xxx "
+ },
+ {
+  "lang": "bash",
+  "code": "curl -x \"xxxxxxxx=xxxxx&xxxxxxxx=xxxxx&xxxxxx=Xxxxx\" --xxxx-xxxxxx xxxxxxx xxxx://xxxxxxxxx/Xxxxx\ncurl -X -x xxxxxxx xxxx://xxxxxxxxx/"
+ }
+]

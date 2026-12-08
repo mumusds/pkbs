@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import html as _html
 import json
 import re
 import urllib.parse
@@ -98,7 +99,7 @@ def fence(block: CodeBlock) -> str:
 
 _ALIAS_GROUPS = {
     "javascript": "js node nodejs mjs cjs ecmascript", "typescript": "ts", "python": "py py3 python3 python2",
-    "bash": "sh shell zsh shellscript ksh", "console": "terminal shell-session shellsession", "yaml": "yml",
+    "bash": "sh shell zsh shellscript ksh bsh", "console": "terminal shell-session shellsession", "yaml": "yml",
     "cpp": "c++ cxx cc hpp", "csharp": "c# cs", "go": "golang", "rust": "rs", "ruby": "rb", "kotlin": "kt kts",
     "objectivec": "objc objective-c obj-c", "markdown": "md mdown", "html": "htm xhtml html-basic html5", "php": "html-php",
     "dockerfile": "docker", "makefile": "make mk", "powershell": "ps ps1 pwsh", "batch": "bat cmd batchfile dos",
@@ -319,7 +320,11 @@ class SiteRule:
     sample: str = ""                  # 对应的样本目录（tests/samples/code/<站点>/）
 
 
-# 这些结构是凭对各站点的了解写的，还没有用真实页面逐一核对过（样本在 T2 里补）。
+# 2026-12-08 用真实页面核对过的（T26，样本在 tests/samples/code/ 下 origin 为 real 的）：
+#   github.com（说明页、文件页）、stackoverflow.com 和 superuser.com（只有渲染后的）、cnblogs.com（Markdown 编辑器和 SyntaxHighlighter）。
+# 下面这几站的页面被登录或验证挡住，没拿到真实页面，规则仍然是凭对结构的了解写的，只有手写样本：
+UNVERIFIED_SITES = ("wechat", "csdn", "juejin", "zhihu")
+# 博客园“插入代码”带行号的那种（div.cnblogs_code）在抓到的三篇里没有出现，也还只有手写样本。
 SITE_RULES: tuple[SiteRule, ...] = (
     SiteRule(hosts=("mp.weixin.qq.com",), scope="#js_content",
              containers=("section.code-snippet__fix", "pre[data-lang]", "pre.code-snippet__js"),
@@ -571,7 +576,8 @@ def _lang_of(el: Any, rule: SiteRule | None) -> str:
     ignore = re.compile(rule.lang_ignore) if rule and rule.lang_ignore else None
     codes, pres = list(el.iter("code")), list(el.iter("pre"))
     parent = el.getparent()
-    chain = [codes[0] if codes else None, pres[0] if pres else None, el, parent, parent.getparent() if parent is not None else None]
+    sh = next((d for d in el.iter("div") if "syntaxhighlighter" in _classes(d)), None)   # 可能包在站点自己的容器里面
+    chain = [codes[0] if codes else None, pres[0] if pres else None, sh, el, parent, parent.getparent() if parent is not None else None]
     for node in chain:
         if node is None or not _is_el(node):
             continue
@@ -579,7 +585,10 @@ def _lang_of(el: Any, rule: SiteRule | None) -> str:
         if node.tag in ("code", "pre"):
             cands.append(node.get("lang"))
         cls = [c for c in _classes(node) if not (ignore and ignore.search(c))]
-        for c in cls:
+        # highlight.js 高亮时先加 hljs、再把它自己猜的语言加成 language-xxx：排在 hljs 后面的不是作者声明的，不采用
+        # （博客园上没写语言的输出块会被猜成 markdown；原始页里没有这个类，两边要一致）
+        declared = cls[:cls.index("hljs")] if "hljs" in cls else cls
+        for c in declared:
             m = re.fullmatch(r"(?:language|lang)-(.+)", c)
             if m:
                 cands.append(m.group(1))
@@ -590,7 +599,9 @@ def _lang_of(el: Any, rule: SiteRule | None) -> str:
         m = re.search(r"brush:\s*([\w+#-]+)", (node.get("class") or "") + " " + (node.get("data-brush") or ""))
         if m:
             cands.append(m.group(1))
-        if "hljs" in cls or (node.tag in ("figure", "div") and "highlight" in cls) or (node.tag == "pre" and node.get("name") == "code"):
+        # SyntaxHighlighter 渲染后是 div.syntaxhighlighter.<语言>，原来 pre 上的 brush: 已经没有了
+        if ("hljs" in cls or "syntaxhighlighter" in cls or (node.tag in ("figure", "div") and "highlight" in cls)
+                or (node.tag == "pre" and node.get("name") == "code")):
             cands += [c for c in cls if c.lower() in KNOWN_LANGS]
         for c in cands:
             lang = norm_lang(c)
@@ -624,12 +635,60 @@ def _host_of(doc: Any, url: str) -> str:
     return ""
 
 
+def _find_key(obj: Any, key: str, depth: int = 0) -> Any:
+    if depth > 12:
+        return None
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        obj = list(obj.values())
+    if isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                found = _find_key(v, key, depth + 1)
+                if found is not None:
+                    return found
+    return None
+
+
+def _github_blob(doc: Any, url: str) -> None:
+    """GitHub 文件页（2023 年起的界面）：页面上只画出看得见的那几十行，整份文件在内嵌的 JSON（rawLines）里。
+    找到就把代码区换成一个完整的 pre，后面按普通代码块处理；找不到时什么都不动，由通用规则照旧处理。"""
+    areas = _select(doc, ".react-code-lines")
+    if not areas:
+        return
+    lines = None
+    for sc in doc.iter("script"):
+        if sc.get("type") == "application/json" and '"rawLines"' in (sc.text or ""):
+            try:
+                lines = _find_key(json.loads(sc.text), "rawLines")
+            except ValueError:
+                lines = None
+            if lines:
+                break
+    if not (isinstance(lines, list) and lines and all(isinstance(x, str) for x in lines)):
+        return
+    area = areas[0]
+    name = urllib.parse.unquote(urllib.parse.urlsplit(url or "").path.rsplit("/", 1)[-1])
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else name.lower()
+    for kid in list(area):
+        area.remove(kid)
+    area.text = None
+    pre = area.makeelement("pre")
+    code = area.makeelement("code")
+    if norm_lang(ext):
+        code.set("class", f"language-{ext}")
+    code.text = "\n".join(lines)
+    pre.append(code)
+    area.append(pre)
+
+
 def freeze(html: str, url: str = "", normalized: bool = False) -> tuple[str, list[CodeBlock], list[str]]:
     """找出代码容器，换成占位段落。返回 (带占位符的 HTML, 代码块列表, 说明)。
     normalized：页面是新版扩展送来的，pre[data-kb-code] 里已经是在浏览器里归一化好的代码，直接采用。"""
     if "KBCODEBLOCK" in html:
         return html, [], ["页面里已有占位符字样，跳过了代码块归一化"]
-    if not re.search(r"<(?:pre|code)\b|syntaxhighlighter|CodeMirror|cm-editor|blob-code|react-file-line", html, re.I):
+    if not re.search(r"<(?:pre|code)\b|syntaxhighlighter|CodeMirror|cm-editor|blob-code|react-file-line|react-code-lines", html, re.I):
         return html, [], []
     try:
         from lxml import html as LH
@@ -640,6 +699,8 @@ def freeze(html: str, url: str = "", normalized: bool = False) -> tuple[str, lis
     except Exception:
         return html, [], ["页面解析失败，跳过了代码块归一化"]
     rule = site_rule(_host_of(doc, url))
+    if rule and rule.sample == "github":
+        _github_blob(doc, url)
     scopes = set(_select(doc, rule.scope)) if rule and rule.scope else set()
 
     def in_scope(el: Any) -> bool:
@@ -757,6 +818,30 @@ def freeze(html: str, url: str = "", normalized: bool = False) -> tuple[str, lis
     if not blocks:
         return html, [], notes
     return LH.tostring(doc, encoding="unicode"), blocks, notes
+
+
+def scope_only(html: str, url: str = "") -> str:
+    """只留站点规则划定的正文区域（多个时按原来的先后，用分隔线隔开），其余全部去掉。没有规则、找不到区域时返回空串。
+    用在提取器丢了代码占位符的时候：问答页的每个回答都是正文，提取器却常常只留前几个。"""
+    try:
+        from lxml import html as LH
+        doc = LH.document_fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", html))
+    except Exception:
+        return ""
+    rule = site_rule(_host_of(doc, url))
+    if not (rule and rule.scope):
+        return ""
+    found = _select(doc, rule.scope)
+    scopes = [el for el in found if not any(a in found for a in el.iterancestors())]
+    if not scopes:
+        return ""
+    title = (doc.findtext(".//title") or "").strip()
+    parts = []
+    for el in scopes:
+        el.tail = None
+        parts.append(LH.tostring(el, encoding="unicode"))
+    return ("<html><head><title>" + _html.escape(title) + "</title></head><body><article>"
+            + "\n<hr>\n".join(parts) + "</article></body></html>")
 
 
 # ---------------------------------------------------------------- 解冻

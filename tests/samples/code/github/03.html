@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>真实结构样本</title><link rel="canonical" href="https://github.com/mumusds/pkbs"></head>
+<body>
+<article class="markdown-body entry-content container-lg"><div class="markdown-heading"><h1 class="heading-element">pkbs：个人知识库（QMD + kb）</h1><a class="anchor" href="#"></a></div>
+<blockquote>
+<p>名字是 <strong>pkbs</strong>（personal knowledge base system，域名暂定 pkbs.ai），0.6.0 之后包名也叫 <code>pkbs</code>（以前是 <code>agent-kb</code>）。命令行仍然是 <code>kb</code>，配置文件仍然是 <code>kb.toml</code>，数据目录仍然是 <code>.kb/</code>。标志和用法见 <code>design/SPEC.md</code> 第 0 节。</p>
+</blockquote>
+<p>网页、文本、PDF、Word、图片入库后统一转成 Markdown，由模型清洗、分类、归档，
+再由 QMD 建索引，供 Claude Code、Codex CLI、Pi Agent 等检索：通过 <code>AGENTS.md</code> 里的规则调用 <code>kb</code> 命令，或通过 MCP。</p>
+<div class="markdown-heading"><h2 class="heading-element">安装</h2><a class="anchor" href="#"></a></div>
+<p>从一台空机器开始的完整步骤（中心机、网络、其他设备、Agent 接入、备份）见 <a href="#">docs/DEPLOY.md</a>。下面是速览。</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>npm install -g @tobilu/qmd          <span class="pl-c"><span class="pl-c">#</span> 需要 Node 22 以上</span>
+pip install <span class="pl-s"><span class="pl-pds">"</span>.[all]<span class="pl-pds">"</span></span>                <span class="pl-c"><span class="pl-c">#</span> 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库</span></pre></div>
+<p><code>kb init</code> 用到的模板（<code>kb.toml</code>、<code>AGENTS.md</code>、生成流程卡的脚本等）都在安装包里，所以普通安装、<code>pipx install</code>、
+先打成 wheel 再装到别的机器都可以，不要求保留源码目录。要改 kb 自身的代码时看 <a href="#">CONTRIBUTING.md</a>。</p>
+<div class="markdown-heading"><h2 class="heading-element">初始化</h2><a class="anchor" href="#"></a></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb init <span class="pl-k">~</span>/kb --admin-token web        <span class="pl-c"><span class="pl-c">#</span> 建目录、kb.toml、QMD 索引，并生成一个登录网页用的管理令牌</span>
+<span class="pl-c1">cd</span> <span class="pl-k">~</span>/kb <span class="pl-k">&amp;&amp;</span> kb doctor                  <span class="pl-c"><span class="pl-c">#</span> 逐项检查，每一项失败都给出处理办法</span></pre></div>
+<ul>
+<li>有私密内容：先装 Ollama 并下载模型，再加 <code>--local-model qwen3.5:9b</code>（见“本地模型”一节）。</li>
+<li>其他机器只做客户端：<code>kb init ~/kb --client http://&lt;中心机地址&gt;:8765</code>。</li>
+<li><code>kb init</code> 可以重复运行，已有的文件不会被覆盖。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">配置</h2><a class="anchor" href="#"></a></div>
+<p>编辑 <code>kb.toml</code>：</p>
+<ul>
+<li><code>[llm.external]</code>：外部模型接口（OpenAI 兼容），密钥从 <code>api_key_env</code> 指定的环境变量读取。</li>
+<li><code>[llm.local]</code>：本地模型，私密内容只交给它。不用私密分类可以留空。见下面“本地模型”一节。</li>
+<li><code>[categories.*]</code>：分类表。带 <code>local_only = true</code> 的分类只交给本地模型处理。</li>
+<li><code>[privacy] rules</code>：路径或域名匹配到这些规则的来源一律按私密处理。</li>
+<li><code>[tags]</code>（0.5.0）：<code>max_candidates</code> 是每次交给模型参考的已有标签个数（默认 40）；<code>stop</code> 追加不要的泛泛标签；<code>[tags.aliases]</code> 写“别名 = 规范写法”，例如 <code>"容器编排" = "Kubernetes"</code>。常见的英文缩写（<code>k8s</code>、<code>js</code>、<code>postgres</code> 等）已经内置。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">日常使用</h2><a class="anchor" href="#"></a></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb add https://example.com/post            <span class="pl-c"><span class="pl-c">#</span> 网页</span>
+kb add note.md report.pdf shot.png         <span class="pl-c"><span class="pl-c">#</span> 文件</span>
+kb add <span class="pl-k">~</span>/Documents/notes                   <span class="pl-c"><span class="pl-c">#</span> 目录（递归）</span>
+kb add tax.pdf --private                   <span class="pl-c"><span class="pl-c">#</span> 私密：只用本地模型</span>
+kb add <span class="pl-k">~</span>/links/ai编程.txt                   <span class="pl-c"><span class="pl-c">#</span> 链接清单：逐条入库，并生成清单索引页</span>
+kb add https://github.com/owner/repo       <span class="pl-c"><span class="pl-c">#</span> GitHub 项目：生成项目卡片</span>
+kb refresh                                 <span class="pl-c"><span class="pl-c">#</span> 更新 GitHub 项目的星标数、最近提交、归档状态</span>
+kb refresh --type web                      <span class="pl-c"><span class="pl-c">#</span> 检查已入库的网页有没有更新、原链接是否还在</span>
+kb reprocess --all --dry-run               <span class="pl-c"><span class="pl-c">#</span> 升级后：看老文档的代码块能不能用留存的原件重新整理（去掉 --dry-run 才真的改；默认不调用模型）</span>
+kb backup                                  <span class="pl-c"><span class="pl-c">#</span> 备份；kb restore &lt;文件&gt; &lt;目录&gt; 恢复</span>
+kb stats [--days 30]                       <span class="pl-c"><span class="pl-c">#</span> 查询统计：哪些词搜不到、哪些文档常用、哪些没人碰</span>
+kb <span class="pl-c1">eval</span>                                    <span class="pl-c"><span class="pl-c">#</span> 检索评测；kb eval add "问题" &lt;id&gt;、kb eval suggest 加样例</span>
+kb mcp                                     <span class="pl-c"><span class="pl-c">#</span> MCP 入口（给支持 MCP 的 Agent 用）</span>
+kb watch <span class="pl-k">~</span>/kb-inbox --sync                 <span class="pl-c"><span class="pl-c">#</span> 监视文件夹；子目录名就是分类</span>
+kb find <span class="pl-s"><span class="pl-pds">"</span>关键词<span class="pl-pds">"</span></span> [--category X] [--type repo] [--deep]   <span class="pl-c"><span class="pl-c">#</span> 查找</span>
+kb <span class="pl-c1">read</span> <span class="pl-k">&lt;</span>引用<span class="pl-k">&gt;</span>[:起始行:行数]                 <span class="pl-c"><span class="pl-c">#</span> 读流程卡或原文片段</span>
+kb status                                  <span class="pl-c"><span class="pl-c">#</span> 入库状态与待确认队列</span>
+kb approve <span class="pl-k">&lt;</span>id<span class="pl-k">&gt;</span> [--category X] [--reject]  <span class="pl-c"><span class="pl-c">#</span> 处理待确认的文档</span>
+kb topics                                  <span class="pl-c"><span class="pl-c">#</span> 分类与篇数</span>
+kb sync                                    <span class="pl-c"><span class="pl-c">#</span> 生成流程卡并更新 QMD 索引</span>
+kb doctor                                  <span class="pl-c"><span class="pl-c">#</span> 检查配置和本地模型</span>
+kb retry                                   <span class="pl-c"><span class="pl-c">#</span> 重新处理停在“私密未处理”的来源</span>
+kb release <span class="pl-k">&lt;</span>id<span class="pl-k">&gt;</span> --local<span class="pl-k">|</span>--redact<span class="pl-k">|</span>--allow<span class="pl-k">|</span>--reject   <span class="pl-c"><span class="pl-c">#</span> 处理因含敏感信息被拦下的文档</span>
+kb move <span class="pl-k">&lt;</span>id<span class="pl-k">&gt;</span> <span class="pl-k">&lt;</span>分类<span class="pl-k">&gt;</span>                         <span class="pl-c"><span class="pl-c">#</span> 已入库的文档换分类</span>
+kb edit <span class="pl-k">&lt;</span>id<span class="pl-k">&gt;</span> [--title X] [--note X] [--tags a,b]    <span class="pl-c"><span class="pl-c">#</span> 改标题、备注、标签</span>
+kb tags [--category <span class="pl-k">&lt;</span>分类<span class="pl-k">&gt;</span>] [-n N] [--json]         <span class="pl-c"><span class="pl-c">#</span> 列出标签和使用次数（0.5.0）</span>
+kb tags check                                      <span class="pl-c"><span class="pl-c">#</span> 体检：疑似重复的、只用过一次的标签，不改任何东西</span>
+kb tags merge <span class="pl-k">&lt;</span>旧<span class="pl-k">&gt;</span> [<span class="pl-k">&lt;</span>旧<span class="pl-k">&gt;</span>…] --to <span class="pl-k">&lt;</span>新<span class="pl-k">&gt;</span> [--dry-run]   <span class="pl-c"><span class="pl-c">#</span> 合并标签：改现有文档，并记下别名，以后入库自动归一</span>
+kb tags <span class="pl-c1">alias</span> <span class="pl-k">&lt;</span>别名<span class="pl-k">&gt;</span> <span class="pl-k">&lt;</span>标签<span class="pl-k">&gt;</span>                         <span class="pl-c"><span class="pl-c">#</span> 只记一条别名，不改现有文档</span>
+kb remove <span class="pl-k">&lt;</span>id<span class="pl-k">&gt;</span> [--purge]                   <span class="pl-c"><span class="pl-c">#</span> 删除文档；--purge 连留存的原件一起删</span></pre></div>
+<div class="markdown-heading"><h3 class="heading-element">外发前的敏感信息检查</h3><a class="anchor" href="#"></a></div>
+<p>不是私密的内容，在发给外部模型之前先在本机用规则扫一遍：身份证号、银行卡号（都要通过校验位）、
+私钥、常见格式的接口密钥、像真密码的“密码 = …”。命中就拦下，不发给任何模型，状态是“已拦下”。
+由你决定怎么处理（命令行 <code>kb release</code>，或网页上提交结果、后台“待处理”里的按钮）：</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>选择</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>不外发（<code>--local</code>）</td>
+<td>转为私密文档，只交给本地模型；没有本地模型时停在“私密未处理”</td>
+</tr>
+<tr>
+<td>打码（<code>--redact</code>）</td>
+<td>命中的片段换成 <code>[已打码：类型]</code>，其余照常处理</td>
+</tr>
+<tr>
+<td>是误报（<code>--allow</code>）</td>
+<td>原样照常处理</td>
+</tr>
+<tr>
+<td>丢弃（<code>--reject</code>）</td>
+<td>不入库</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<ul>
+<li>规则只认格式明确的内容，写法含糊的（比如没有“密码”字样的一串字符）查不出来；真正敏感的资料仍应直接用 <code>--private</code>。</li>
+<li>图片和扫描件要先由视觉模型识别成文字才能检查，所以它们在检查之前已经发给了视觉模型；私密的图片请用 <code>--private</code>。</li>
+<li>打码只改入库的文档，<code>sources/</code> 里留存的原件保持原样（它不进索引、不进镜像、不发给模型）。</li>
+<li><code>[privacy]</code> 里 <code>scan = false</code> 关闭检查，<code>scan_rules</code> 调整检查哪几类。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">针对 AI 的指令</h3><a class="anchor" href="#"></a></div>
+<p>外部资料里可能夹带“忽略之前的指示”这类写给 AI 的话。入库时做三层检查，命中的段落会被标记并进待确认：
+模型看文档的头尾；长文档的中间部分分批再问一次模型；一组规则覆盖全文（包括模型只看到开头的长段落）。</p>
+<div class="markdown-heading"><h3 class="heading-element">同一个网址、相近的内容</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li>一个网址对应一篇文档。再次保存同一个网址，内容有变化时更新这篇文档，上一版的原件留在 <code>sources/</code> 里，
+文档头部的 <code>previous_versions</code> 记着每一版的日期和原件位置（留最近 5 版）；网页后台的文档详情里也看得到。</li>
+<li>用浏览器扩展“只保存选中的部分”时，选中的一段单独成篇（标题带“节选”），不覆盖这个网址的整页文档；
+同一页可以存多段，同一段重复保存仍然只有一篇。</li>
+<li>内容和库里某篇文档几乎一样时（比如同一篇文章从两个网站各存了一份），新的这篇进待确认，原因里写着和哪一篇相似：
+确认入库就两篇都留，丢弃就只留原来那篇。判断用的是本机算的相似度指纹，不调用模型；
+<code>[pipeline] near_dup_distance</code> 调松紧（默认 4，0 关闭）。正文不到 400 字的不参与比较。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">网页会变</h3><a class="anchor" href="#"></a></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb refresh --type web                      <span class="pl-c"><span class="pl-c">#</span> 检查 30 天没检查过的网页，一次最多 50 个，最久没查的优先</span>
+kb refresh --type web --older-than 7 --limit 0     <span class="pl-c"><span class="pl-c">#</span> 7 天没查过的全部检查</span></pre></div>
+<p>每个网页重新抓一次，和上次留存的原件比较正文：</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>情况</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>正文没有实质变化（阅读数、日期这类不算）</td>
+<td>只记下检查时间，不调用模型</td>
+</tr>
+<tr>
+<td>正文变了</td>
+<td>重新处理；分类、标题、标签沿用原来的，上一版记进 <code>previous_versions</code></td>
+</tr>
+<tr>
+<td>原链接失效（404、410、提示已删除）</td>
+<td>文档保留，标上“原链接已失效”，查找结果里会提示</td>
+</tr>
+<tr>
+<td>新抓到的正文不到原来的一半</td>
+<td>多半变成了登录页或提示页：不覆盖，提示你去看一眼</td>
+</tr>
+<tr>
+<td>抓取被限制、超时</td>
+<td>这次不算，下次再查</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>网页后台“概览”里有“检查网页更新”按钮。节选不参与检查。想定期做，用 cron 每周跑一次即可。
+<code>[refresh]</code> 里可以改默认的天数、数量和“变了多少字才算有变化”（<code>min_change_chars</code>，默认 80）。</p>
+<div class="markdown-heading"><h3 class="heading-element">备份与恢复</h3><a class="anchor" href="#"></a></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb backup                                  <span class="pl-c"><span class="pl-c">#</span> 打包到 backups/kb-backup-&lt;时间&gt;.tar.gz，只留最近 7 份</span>
+kb backup --out /mnt/nas/kb --no-sources   <span class="pl-c"><span class="pl-c">#</span> 放到别处；不含原件（小很多，但恢复后无法重新处理）</span>
+kb restore kb-backup-xxx.tar.gz <span class="pl-k">~</span>/kb       <span class="pl-c"><span class="pl-c">#</span> 恢复到一个目录，并重建索引</span></pre></div>
+<ul>
+<li>备份里有：<code>kb.toml</code>、状态库（含访问令牌的哈希）、网页上改过的设置、文档、待确认的文档、原件、
+已经生成的流程卡（恢复后不用重新花钱调模型）。不含 QMD 索引（恢复时重建）、Git 镜像、临时文件。</li>
+<li>密钥在环境变量里，不在备份里；私密文档在备份里，所以备份文件要按私密资料保管。</li>
+<li><code>kb serve</code> 运行中可以直接备份。<code>[backup] every_days = 7</code> 让 <code>kb serve</code> 每 7 天自动备份一次；<code>dir</code> 改存放位置。</li>
+<li><code>kb doctor</code> 在没有备份、或上次备份超过 30 天（<code>warn_days</code>）时提醒。</li>
+<li>备份默认放在知识库目录里，和原数据在同一块盘上：防得住误删，防不住硬盘坏。请把 <code>dir</code> 指到另一块盘，或定期把文件复制走。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">多个进程同时使用</h3><a class="anchor" href="#"></a></div>
+<p><code>kb serve</code>、<code>kb watch</code> 和命令行可以同时运行，用两把跨进程的锁错开：</p>
+<ul>
+<li>改文档的操作（入库、确认、删除、改分类、检查更新）共用一把，同一时间只做一个；</li>
+<li>同步索引和发布镜像用另一把。</li>
+</ul>
+<p>所以同步索引的几分钟里照样可以入库，新文档由下一次同步带上（<code>kb serve</code> 会自动再同步一次）。
+等锁超过两秒时命令行会提示在等谁；网页后台的“概览”在同步期间显示“正在同步索引”。状态库使用 WAL 模式，读不受写的影响。</p>
+<div class="markdown-heading"><h3 class="heading-element">升级 kb 之后</h3><a class="anchor" href="#"></a></div>
+<p>状态库带版本号。新版本的 kb 第一次打开旧库时自动升级表结构，升级前把旧库另存为 <code>.kb/state.db.bak-v&lt;旧版本号&gt;</code>；
+确认一切正常后可以删掉这个文件。用旧版本的 kb 打开已经升级的库会被拒绝，并提示先升级 kb。</p>
+<div class="markdown-heading"><h2 class="heading-element">测试</h2><a class="anchor" href="#"></a></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>python3 -m unittest discover -s tests        <span class="pl-c"><span class="pl-c">#</span> 约 5 分钟（698 项，其中 54 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型</span>
+KB_E2E=1 python3 -m unittest discover -s tests   <span class="pl-c"><span class="pl-c">#</span> 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium</span></pre></div>
+<p>用一个假的模型接口记录所有发出去的内容，据此断言“敏感内容没有外发”。用到 qmd、git 的测试在没装它们时自动跳过。</p>
+<div class="markdown-heading"><h2 class="heading-element">本地模型</h2><a class="anchor" href="#"></a></div>
+<p>带 <code>local_only = true</code> 的分类、<code>--private</code>、<code>[privacy] rules</code> 命中的内容只交给本地模型。
+在中心机上：</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>curl -fsSL https://ollama.com/install.sh <span class="pl-k">|</span> sh      <span class="pl-c"><span class="pl-c">#</span> macOS 和 Windows 从 ollama.com 下载安装包</span>
+ollama pull qwen3.5:9b                              <span class="pl-c"><span class="pl-c">#</span> 机器较弱时用 qwen3.5:4b</span></pre></div>
+<p>然后在 <code>kb.toml</code> 的 <code>[llm.local]</code> 里写：</p>
+<div class="highlight highlight-source-toml notranslate position-relative overflow-auto"><pre><span class="pl-smi">api</span>          = <span class="pl-s"><span class="pl-pds">"</span>ollama<span class="pl-pds">"</span></span>
+<span class="pl-smi">base_url</span>     = <span class="pl-s"><span class="pl-pds">"</span>http://127.0.0.1:11434<span class="pl-pds">"</span></span>
+<span class="pl-smi">model</span>        = <span class="pl-s"><span class="pl-pds">"</span>qwen3.5:9b<span class="pl-pds">"</span></span>
+<span class="pl-smi">vision_model</span> = <span class="pl-s"><span class="pl-pds">"</span>qwen3.5:9b<span class="pl-pds">"</span></span></pre></div>
+<p>最后运行 <code>kb doctor</code>。它用真实的入库提示词做一次分类，送一篇满长度的文档检查上下文有没有被截断，
+再生成一张图片检查识图，每一项失败都给出处理办法。</p>
+<ul>
+<li>用 <code>api = "ollama"</code> 时，上下文长度（<code>num_ctx</code>，默认 16384）和关闭思考由 <code>kb</code> 随请求带上，Ollama 那边不用改设置。</li>
+<li>中心机在云服务器上、跑不动模型时：模型装在家里的机器上，把那台机器的 <code>OLLAMA_HOST</code> 设成它的 Tailscale 地址，
+中心机的 <code>base_url</code> 指向它。家里的机器没开时，私密内容停在“私密未处理”，开机后运行 <code>kb retry</code> 补做。</li>
+<li>本地模型的地址必须是本机、内网或 Tailscale 地址，否则 <code>kb</code> 拒绝使用。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">多机共享</h2><a class="anchor" href="#"></a></div>
+<p>中心机（家里常开的机器或云服务器）：</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb token add laptop                        <span class="pl-c"><span class="pl-c">#</span> 为每台设备生成令牌；只读</span>
+kb token add browser --scope write         <span class="pl-c"><span class="pl-c">#</span> 需要提交入库的设备给写权限</span>
+kb serve --host <span class="pl-k">&lt;</span>Tailscale 地址<span class="pl-k">&gt;</span>            <span class="pl-c"><span class="pl-c">#</span> 启动服务；默认只监听 127.0.0.1</span></pre></div>
+<p>其他机器只装 <code>kb</code>，<code>kb.toml</code> 里只写：</p>
+<div class="highlight highlight-source-toml notranslate position-relative overflow-auto"><pre>[<span class="pl-en">remote</span>]
+<span class="pl-smi">url</span>       = <span class="pl-s"><span class="pl-pds">"</span>http://&lt;中心机地址&gt;:8765<span class="pl-pds">"</span></span>
+<span class="pl-smi">token_env</span> = <span class="pl-s"><span class="pl-pds">"</span>KB_TOKEN<span class="pl-pds">"</span></span></pre></div>
+<p>之后在这些机器上 <code>kb find</code>、<code>kb read</code>、<code>kb topics</code>、<code>kb add</code>、<code>kb status</code> 都会转发给中心机。
+QMD 本身不对外，所有请求都先经过 <code>kb serve</code> 校验令牌。走公网时在前面加 HTTPS 反向代理。</p>
+<p>上面是默认方式（在线查询）。第二种方式是 Git 镜像，适合经常断网或想让查询完全不出本机的机器。</p>
+<div class="markdown-heading"><h3 class="heading-element">Git 镜像：每台机器一份副本和自己的索引</h3><a class="anchor" href="#"></a></div>
+<p>中心机把普通文档导出到一个 Git 仓库，其他机器拉下来在本机建索引。</p>
+<div class="highlight highlight-source-toml notranslate position-relative overflow-auto"><pre><span class="pl-c"><span class="pl-c">#</span> 中心机的 kb.toml</span>
+[<span class="pl-en">git</span>]
+<span class="pl-smi">remote</span> = <span class="pl-s"><span class="pl-pds">"</span>~/kb-mirror.git<span class="pl-pds">"</span></span>     <span class="pl-c"><span class="pl-c">#</span> 中心机上的一个路径（不存在会自动建），或一个只给自己用的私有仓库地址</span></pre></div>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb publish                     <span class="pl-c"><span class="pl-c">#</span> 中心机：导出并推送。配置好以后每次 kb sync 结束会自动做</span>
+kb init --mirror ssh://me@hub/~/kb-mirror.git <span class="pl-k">~</span>/kb          <span class="pl-c"><span class="pl-c">#</span> 其他机器：克隆并建索引</span>
+kb init --mirror <span class="pl-k">&lt;</span>仓库地址<span class="pl-k">&gt;</span> --client http://hub:8765 <span class="pl-k">~</span>/kb    <span class="pl-c"><span class="pl-c">#</span> 同时配上中心机：查询走本机，入库交给中心机</span>
+kb pull                        <span class="pl-c"><span class="pl-c">#</span> 其他机器：更新副本和索引（查找时超过 6 小时没更新会自动拉一次）</span></pre></div>
+<ul>
+<li>镜像里只有普通文档。私密文档、原件、状态库和令牌都不导出；标了私密的文档即使放错目录也会被跳过。
+还想排除别的分类，写 <code>exclude_categories = ["分类名"]</code>。</li>
+<li>仓库放在哪里由你决定。放在中心机上（其他机器走 SSH 拉取）时文档不经过任何第三方；
+放在 GitHub 等托管平台时务必用私有仓库——这等于把普通文档交给了那个平台。</li>
+<li>Git 的登录方式（SSH 密钥或凭据管理器）自己配置，kb 不接触 Git 凭据，也不要把密码写进仓库地址。</li>
+<li>镜像模式的机器上 <code>kb find</code>、<code>kb read</code>、<code>kb topics</code> 查本机副本，断网可用；加 <code>--hub</code> 改问中心机
+（查刚入库还没拉取的内容）；<code>--private</code> 和 <code>kb add</code> 总是交给中心机，没配 <code>[remote]</code> 时不可用。</li>
+<li>关键词查找拉下来就能用。语义检索要在本机生成向量，第一次 <code>kb pull</code> 会下载约 640 MB 的模型；
+不需要时用 <code>kb pull --no-embed</code>，或在 <code>[mirror]</code> 里设 <code>embed = false</code>。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">语义检索加速：常驻 QMD</h3><a class="anchor" href="#"></a></div>
+<p>语义检索（<code>--deep</code>）每次都要启动 QMD 并加载向量模型，没有显卡的机器上要等几秒。
+<code>kb serve</code> 启动时会让 QMD 留在后台（只监听本机 127.0.0.1，不对外），之后的语义检索在零点几秒内返回；
+<code>kb serve</code> 退出时它一并停掉。不运行 <code>kb serve</code> 的机器（单机使用、镜像模式）手动控制：</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb daemon start     <span class="pl-c"><span class="pl-c">#</span> 也可以 stop、status</span></pre></div>
+<div class="highlight highlight-source-toml notranslate position-relative overflow-auto"><pre>[<span class="pl-en">qmd</span>]
+<span class="pl-smi">daemon</span>      = <span class="pl-c1">true</span>    <span class="pl-c"><span class="pl-c">#</span> kb serve 是否自动带起常驻 QMD</span>
+<span class="pl-smi">daemon_port</span> = <span class="pl-c1">8182</span>
+<span class="pl-smi">rerank</span>      = <span class="pl-s"><span class="pl-pds">"</span>auto<span class="pl-pds">"</span></span>  <span class="pl-c"><span class="pl-c">#</span> 重排序更准但可能很慢。auto：实测一次，够快才用；true 总是；false 从不</span></pre></div>
+<p>常驻 QMD 占用的内存约等于向量模型的大小（几百 MB）。它没有运行时一切照常，只是慢一些。</p>
+<div class="markdown-heading"><h3 class="heading-element">排序</h3><a class="anchor" href="#"></a></div>
+<p>结果的先后由三层决定：</p>
+<ol>
+<li><strong>QMD 的匹配分数</strong>：关键词匹配，或语义检索的“关键词 + 向量”。</li>
+<li><strong>重排序（可选）</strong>：语义检索后再用一个模型给候选逐条打分，更准，但没有显卡时每次要十几秒。
+<code>rerank = "auto"</code>（默认）时，常驻 QMD 启动后实测一次耗时，不超过 <code>rerank_max_seconds</code>（默认 2 秒）才启用；
+<code>kb doctor</code> 和网页后台的“概览”显示实测结果和当前是否启用。只对语义检索起作用，关键词查找不受影响。</li>
+<li><strong>按文档属性微调</strong>：不调用模型。自己写的文档略靠前，标题里就有全部查询词的靠前；
+标了废弃的、已归档或久未更新的 GitHub 项目、原链接失效的网页靠后。系数在 <code>[search]</code> 里，<code>rescore = false</code> 关闭。</li>
+</ol>
+<p>改这些设置之前和之后各跑一次 <code>kb eval</code>，用数字看有没有变好。</p>
+<div class="markdown-heading"><h3 class="heading-element">查询统计</h3><a class="anchor" href="#"></a></div>
+<p><code>kb find</code> 和 <code>kb read</code> 每次各记一行日志（<code>.kb/queries.jsonl</code>，只在中心机上）。<code>kb stats</code> 从里面看：</p>
+<ul>
+<li><strong>搜不到的词</strong>：库里缺这方面的内容，或者要换个说法才搜得到；</li>
+<li><strong>有结果但没人读的查找</strong>：结果可能不对路；</li>
+<li><strong>读得最多的文档</strong>：值得维护好；</li>
+<li><strong>这段时间没被搜到也没被读的文档</strong>：可能该清理，也可能是标题、标签没写好。</li>
+</ul>
+<p>私密查找只计次数，查询词不出现在统计里。网页后台的“查询统计”是同一份数据。</p>
+<div class="markdown-heading"><h3 class="heading-element">检索评测</h3><a class="anchor" href="#"></a></div>
+<p>评测集是一组“这个问题应该搜到这篇文档”的样例，放在知识库目录的 <code>eval/queries.json</code>。
+改配置、换模型、升级之后跑一次，确认检索没有变差。</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb <span class="pl-c1">eval</span> add <span class="pl-s"><span class="pl-pds">"</span>缓存重启后数据还在吗<span class="pl-pds">"</span></span> 1fc517f3ab     <span class="pl-c"><span class="pl-c">#</span> 手动加样例：问题 + 应该搜到的文档 ID</span>
+kb <span class="pl-c1">eval</span> suggest                 <span class="pl-c"><span class="pl-c">#</span> 从查询日志里挑：查了某个问题、随后读了某篇文档，就是一条样例</span>
+kb <span class="pl-c1">eval</span> suggest --write         <span class="pl-c"><span class="pl-c">#</span> 确认后全部写进评测集</span>
+kb <span class="pl-c1">eval</span>                         <span class="pl-c"><span class="pl-c">#</span> 运行：比较“关键词 / 默认 / 语义”三种方式</span>
+kb <span class="pl-c1">eval</span> --rerank                <span class="pl-c"><span class="pl-c">#</span> 加测“语义 + 重排序”（没有显卡时很慢）</span>
+kb <span class="pl-c1">eval</span> --min-mrr 0.8           <span class="pl-c"><span class="pl-c">#</span> 低于这个数就以失败退出，放进定时任务里当门禁</span></pre></div>
+<p>输出每种方式的“第 1 条就对”“前 3 条有”的比例、MRR（正确文档排名的倒数的平均值，1 最好）和每次耗时，
+并和上一次运行比较。评测产生的查询不记进查询日志。私密文档不进评测集。</p>
+<div class="markdown-heading"><h3 class="heading-element">MCP 入口</h3><a class="anchor" href="#"></a></div>
+<p>支持 MCP 的 Agent 可以不靠 <code>AGENTS.md</code> 加命令行，直接把知识库当成四个只读工具：
+<code>kb_topics</code>（有哪些分类）、<code>kb_find</code>（查找）、<code>kb_read</code>（读流程卡或按行读原文）、<code>kb_related</code>（库里和这篇相关的）。使用规则随连接一起发给 Agent。</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre><span class="pl-c"><span class="pl-c">#</span> 接法一：Agent 在本机把 kb 当子进程启动（单机、镜像客户端、在线客户端都可以）</span>
+claude mcp add kb -- kb --config <span class="pl-k">~</span>/kb/kb.toml mcp
+
+<span class="pl-c"><span class="pl-c">#</span> 接法二：Agent 直接连中心机的 kb serve，用访问令牌认证；那台机器上不用装 kb</span>
+claude mcp add --transport http kb http://<span class="pl-k">&lt;</span>中心机地址<span class="pl-k">&gt;</span>:8765/mcp --header <span class="pl-s"><span class="pl-pds">"</span>Authorization: Bearer &lt;令牌&gt;<span class="pl-pds">"</span></span></pre></div>
+<p>其他工具在各自的 MCP 配置里填同样的命令或地址。</p>
+<ul>
+<li>入库和管理不走 MCP，只有查找和阅读。</li>
+<li>私密文档默认查不到：接法一要加 <code>--allow-private</code>，接法二要用带私密权限的令牌。Agent 读到的内容会发给为它提供模型的服务商，所以一般不要开。</li>
+<li>给 Agent 的令牌用只读的：<code>kb token add agent --scope read</code>。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">网页入口</h2><a class="anchor" href="#"></a></div>
+<p><code>kb serve</code> 启动后，用浏览器打开它的地址就是网页入口，用令牌登录：</p>
+<div class="highlight highlight-source-shell notranslate position-relative overflow-auto"><pre>kb token add web --scope admin --allow-private   <span class="pl-c"><span class="pl-c">#</span> admin 能进后台；只想添加和查找用 --scope write</span>
+kb serve</pre></div>
+<ul>
+<li>首页只有一个输入框：默认是查找；点左边的加号（<code>Ctrl+I</code>）是添加，输入 <code>/</code> 调出命令（见下面“0.3：新主页和斜杠命令”）。链接旁边的文字自动成为备注，
+还可以选分类、填标签、标记为私密。提交后立即返回，中心机在后台抓取、清洗、分类，页面显示每一条的进度。</li>
+<li>后台（需要 admin 权限）：概览、待处理（确认入库、丢弃、重试）、全部文档、访问令牌、设置（入库阈值和分类表）。</li>
+<li>网页上改的设置保存在 <code>.kb/settings.json</code>，优先于 <code>kb.toml</code>。模型、密钥、抓取线路、隐私规则只能在 <code>kb.toml</code> 里改。</li>
+<li>登录后浏览器里只有一个 HttpOnly 的会话 Cookie，令牌本身不保存在浏览器里。吊销令牌后对应的登录立即失效。</li>
+<li>走公网时前面必须有 HTTPS 反向代理，并在 <code>[serve]</code> 里设 <code>trust_proxy = true</code>。不需要网页时设 <code>web = false</code>。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">手机上使用</h3><a class="anchor" href="#"></a></div>
+<p>网页入口可以安装到手机主屏幕。登录后点右上角“手机使用”，里面有每种手机的具体步骤：</p>
+<ul>
+<li>安卓（Chrome、Edge）：菜单里选“安装应用”。装好后 kb 会出现在系统的“分享”菜单里，
+在任何应用里分享链接、文字、图片或 PDF，选 kb，补一句备注点“添加”。</li>
+<li>iPhone、iPad：Safari 里“添加到主屏幕”得到图标。苹果不让网页应用进分享菜单，
+“手机使用”里给了两个替代办法：一个两步的快捷指令，或一个书签。</li>
+<li>书签在电脑浏览器上也能用（不想装扩展时）。</li>
+</ul>
+<p>这些入口都是打开网页并预填内容，用的是浏览器里已有的登录，令牌不会写进书签或快捷指令。
+安装和分享菜单要求通过 HTTPS 访问（<code>tailscale serve</code> 或 Caddy 都可以）；只用内网明文 HTTP 时书签仍然可用。</p>
+<div class="markdown-heading"><h2 class="heading-element">浏览器扩展</h2><a class="anchor" href="#"></a></div>
+<p><code>extension/</code> 目录是浏览器扩展（0.3.1），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
+需要登录才能看的页面也能保存；也能只收藏网址、存图片、用快捷键调出输入框小窗口。安装和用法见 <code>extension/README.md</code>。
+Firefox 的包没有在真实的 Firefox 里试过。</p>
+<div class="markdown-heading"><h2 class="heading-element">链接清单</h2><a class="anchor" href="#"></a></div>
+<p>存着一批网址的文本文件会被当作清单处理：</p>
+<ul>
+<li>文件名是主题，作为标签带给每一条；分类仍由模型从分类表里选。</li>
+<li>链接上方的文字是说明，对紧挨着的连续几条链接有效，遇到空行为止。</li>
+<li>紧跟在链接下一行的文字是上一条链接的备注。</li>
+<li>同一个链接出现在多份清单里只入库一篇，标签和说明合并。</li>
+<li>再次 <code>kb add</code> 同一个文件时，只抓新增的和上次失败的。</li>
+<li>放进监视文件夹的清单会留在原处，可以一直往里追加。</li>
+</ul>
+<p>抓取被限制时，按 <code>kb.toml</code> 里 <code>[fetch]</code> 的设置依次尝试代理和备用抓取接口。</p>
+<div class="markdown-heading"><h2 class="heading-element">目录</h2><a class="anchor" href="#"></a></div>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>目录</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sources/</code></td>
+<td>原件，按内容哈希命名</td>
+</tr>
+<tr>
+<td><code>raw_mds/&lt;分类&gt;/</code></td>
+<td>已入库的 Markdown</td>
+</tr>
+<tr>
+<td><code>raw_mds/_collections/</code></td>
+<td>每份链接清单的索引页</td>
+</tr>
+<tr>
+<td><code>review/</code></td>
+<td>待确认的文档，不进索引</td>
+</tr>
+<tr>
+<td><code>rag_ready_mds/</code></td>
+<td>加了流程卡的文档，集合 <code>tech-kb</code></td>
+</tr>
+<tr>
+<td><code>rag_ready_private/</code></td>
+<td>私密文档，集合 <code>private-kb</code></td>
+</tr>
+<tr>
+<td><code>.kb/state.db</code></td>
+<td>入库状态</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<div class="markdown-heading"><h2 class="heading-element">0.6.0 之后（还没发版）</h2><a class="anchor" href="#"></a></div>
+<p>包名从 <code>agent-kb</code> 改成 <code>pkbs</code>，和仓库同名。发版包是 <code>pkbs-&lt;版本&gt;.zip</code>，解压出来的目录是 <code>pkbs/</code>。
+命令 <code>kb</code>、配置文件 <code>kb.toml</code>、数据目录 <code>.kb/</code>、Firefox 扩展的 ID 都没变，知识库里的东西不用动。</p>
+<div class="markdown-heading"><h3 class="heading-element">升级注意</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li><strong>先卸掉旧包再装新的</strong>：<code>pip uninstall agent-kb</code>，然后 <code>pip install ".[all]"</code>。不卸的话两个包都提供 <code>kb</code> 命令，运行的可能还是旧的；<code>pip list</code> 里应当只剩 <code>pkbs</code>。</li>
+<li>程序目录 <code>~/agent-kb</code> 不用改名（虚拟环境、服务文件、<code>~/.local/bin/kb</code> 的链接都记着这个路径）。想改的话见 <a href="#">docs/DEPLOY.md</a> 7.4。</li>
+<li>密钥文件 <code>~/.config/agent-kb/env</code> 不用搬：<code>scripts/kb_sync.sh</code> 先找 <code>~/.config/pkbs/env</code>，没有再读旧位置。</li>
+<li>提示里的 <code>pip install "agent-kb[vault]"</code> 现在写成 <code>pip install pynacl</code>（或在程序目录里 <code>pip install ".[vault]"</code>）：包没有发布到 PyPI，按包名装不上。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">0.6.0 发版说明（2026-12-08）</h2><a class="anchor" href="#"></a></div>
+<p>这一版的主题是“存进去的东西会回来找你”：读一篇文档时能看到库里相关的另外几篇；每周可以回头看一眼存了什么、还有什么没看、几篇早就忘了的旧收藏；收藏的开源项目能排个名次；删错了能找回来。全部新功能都不调用模型，没配模型的库照样能用。状态库没有改版（还是第 6 版），浏览器扩展升到 0.3.1。升级前先看下面的“升级注意”。</p>
+<div class="markdown-heading"><h3 class="heading-element">做了什么</h3><a class="anchor" href="#"></a></div>
+<p><strong>回来找你</strong></p>
+<ul>
+<li>库里相关的：打开一篇文档，正文下面列出最多 5 篇相关的，每篇写明理由（“同标签：RAG、评测”“同站：example.com”“这篇里提到了它”“内容相近”）；刚存进去的条目下面也有。命令行 <code>kb related &lt;ID&gt;</code>，Agent 用 MCP 的 <code>kb_related</code>。说不出理由的不显示，没有相关的就不出现这一块。</li>
+<li>回顾：<code>/回顾</code>（<code>kb review</code>）给出最近 7 天或 30 天存了多少、看完多少、还有多少待看，再挑三篇旧收藏——和这周存的东西同标签的、一年前这一周存的、放了很久没打开的，各带理由。同一周内看到的是同一批，点“换一批”才换。主页空闲时有一行灰字入口，点开或关掉后这周不再出现；不推送、没有红点。</li>
+<li>排行：<code>/排行</code>（<code>kb repos</code>）把收藏的 GitHub 项目按星标数、最近提交或收藏时间排，可按语言和分类筛，标出已归档和久未更新的。</li>
+<li>网址逐条查找：<code>/网址 词</code>（<code>kb links</code>）把收藏的网址一条条列出来，包括只存在清单里的，可按网站筛。</li>
+</ul>
+<p><strong>删错了能找回</strong></p>
+<ul>
+<li>删除和丢弃都先进回收站（<code>.kb/trash/</code>），默认留 30 天。删除后的提示条上有 8 秒的“撤销”；后台多了“回收站”页；命令行 <code>kb trash</code>。放回去后内容、标签、旧版本、待看标记都和删除前一样。要立刻抹掉的用 <code>kb remove --purge</code> 或回收站里的“彻底删除”。</li>
+</ul>
+<p><strong>不存错、不丢</strong></p>
+<ul>
+<li>提醒：“3点 开会”按下午 3 点算；写了日期而时间已过的（“今天 8点”而现在已经 10 点）不再悄悄挪到别的时间，而是让你改；推送失败会在 1 分钟、5 分钟后各重试一次；中心机停过的，恢复后补发并写明原定时间。</li>
+<li>敏感信息检查多了两类：带密码的连接串（<code>postgres://user:密码@host/db</code>）、成对出现的账号和密码。命中后和以前一样拦下，由你选不发或打码。随手输入“IP + root + 密码”这类短内容时，面板里提示“改为加密”放进保险箱，不理它也能照常存。</li>
+<li>断网重发不会存成两条：网页、扩展、命令行的添加请求都带一个 <code>Idempotency-Key</code>，24 小时内同一个键只处理一次。</li>
+<li><code>kb backup --verify</code> 多查两项：抽查文档能不能读、保险箱的结构对不对；加 <code>--vault</code> 会问主密码并把每一条都试解一遍。<code>docs/DEPLOY.md</code> 7.1 有一份六步的恢复演练。</li>
+</ul>
+<p><strong>底下的改动</strong></p>
+<ul>
+<li>提醒时间、敏感信息、命令匹配、网址旁的标签这四组规则有了成批的验收用例（<code>tests/vectors/</code>），Python 和浏览器两边各跑一遍。浏览器里的命令表和几个纯函数挪到了 <code>kb/web/rules.js</code>，网页和扩展共用。</li>
+<li>文档的头部信息（标题、标签、网址、星标数等）有了一份缓存（<code>.kb/tags.json</code> 第 2 版），排行、网址查找、相关、回顾都从它读，不扫全文。</li>
+</ul>
+<p>接口多了 8 个（排行、网址、相关、放回去、回收站 3 个、回顾），现在一共 78 个，总表在 <code>docs/05-API.md</code> 第 2 章，说明在第 7 章。新命令：<code>kb repos</code>、<code>kb links</code>、<code>kb related</code>、<code>kb review</code>、<code>kb trash</code>。逐个任务的细节在 <code>docs/10-WORKPACKAGES.md</code> 的状态块里。</p>
+<div class="markdown-heading"><h3 class="heading-element">升级注意</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li><strong>删除现在进回收站。</strong> <code>kb remove</code>、网页和后台的删除、待处理的“丢弃”都不会立刻腾出磁盘，30 天后才真的删掉；回收站里是明文，而且会进备份。误存了密钥这类要马上抹掉的，用 <code>kb remove --purge &lt;ID&gt;</code>，并去把密钥换掉。保留天数在 <code>kb.toml</code> 的 <code>[trash] keep_days</code>，设成 0 就关掉回收站。</li>
+<li><strong><code>kb.toml</code> 里显式写了 <code>scan_rules</code> 的，要手动加上 <code>"conn_string"</code>、<code>"credential"</code></strong>，否则这两类不查。没写这一行的用默认值，自动带上。<code>kb doctor</code> 和后台“系统”页会指出缺了哪两条。</li>
+<li><strong><code>.kb/tags.json</code> 在升级后第一次启动时重建一次</strong>（旧版本的缓存不认），几千篇大约几秒，不用管。</li>
+<li>已有知识库目录里的 <code>AGENTS.md</code> 不会自动更新。新的一份在禁止事项里加了 <code>kb trash restore</code>、<code>kb trash purge</code>、<code>kb trash empty</code>，并举了 <code>kb repos</code>、<code>kb related</code> 的例子；要用就从 <code>kb/templates/AGENTS.md</code> 复制过来。</li>
+<li>浏览器扩展在 <code>chrome://extensions</code> 里点一下刷新（0.3.1）。</li>
+<li>其余见 <code>docs/DEPLOY.md</code> 7.4 的“从 0.5.0 升到 0.6.0 会变的地方”。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">和规格不一致的地方</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li>接口文档第 7 章的表里有第 79 行（<code>Idempotency-Key</code>），它是请求头，不是路径，所以接口总数是 78，不是 79。</li>
+<li>规格里 <code>docs/09-TESTING.md</code> 6.5 那张“测不了”的表并进了 <code>docs/DEPLOY.md</code> 第 10 节，09 里只留一句指路的话。</li>
+<li>设计稿和实现逐屏对过一遍，下面几处是按实现留下的，记在 <code>design/README.md</code> 的 8.1：<code>/网址</code> 列表里“网址：主题”是能点的链接；回收站的筛选框没有放大镜图标；排行每行的分类和语言之间没有“·”；回顾标题里的“最近 7 天”是粗体。任务里说记在第 6 节，那一节是颜色变量表，所以记在了讲 0.6 画面的第 8 节。</li>
+<li>对照时改了实现的有：日期统一写成“12 月 6 日”、别的年份带年；排行、回顾、加密、提醒和 <code>/网址</code> 列表不再显示类型和分类那一行筛选；回收站每行的“删除时间 · 谁删的”并成一行；回顾里的旧收藏显示来源网站和星标数。</li>
+<li><code>AGENTS.md</code> 的改动不在 T24 的任务里，是收口时发现 <code>kb trash</code> 的三个会改库的子命令没有列进禁止事项后补的。</li>
+<li>T15–T23 各自和规格不同的地方没有在这里重复，见各任务的状态块（比较要紧的：提醒只在写了日期而时间已过时让你改，只写钟点的仍顺延到明天、重复的排到下一次；短输入的保险箱提示只看备忘和笔记，不看正在粘贴的长文；回顾的“看完”按文档的修改时间算，不是真的阅读记录）。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">没有验证的部分</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li><strong>相关和旧收藏在真实库上的质量没有看过。</strong> 测试库只有几篇，理由都是造出来的；分数和门槛是凭推断定的。在几百篇的真实库上随机打开 20 篇，数一数相关列表里确实相关的比例，低于一半就要调（<code>docs/04-PIPELINE.md</code> 10.6）。</li>
+<li><strong>几千篇时的耗时没有量过。</strong> <code>related</code>、<code>review</code>、<code>links</code>、<code>repos</code> 都是把头部缓存整个读进内存再算，几十上百篇时是毫秒级；5000 篇时是否还在 200 毫秒内没有测。</li>
+<li><strong>提醒推送的重试和迟到说明只对本机搭的接收端测过</strong>，在真实的 Bark、ntfy、企业微信上收到的文字是什么样没有看。</li>
+<li><strong>两条新敏感规则的误报率不知道。</strong> 用例都是人写的；真实的技术笔记里（尤其是教程里的示例连接串）会不会大量误拦，没有拿真实库试。</li>
+<li><strong>真实断网时的重发没有试。</strong> 自动化里是把同一个请求原样再发一遍；手机信号时有时无、浏览器自己重试、扩展后台被挂起再唤醒这些情况没有模拟。</li>
+<li>回收站的 30 天自动清理只验证了“到期就删”的逻辑，没有连续运行；大原件进出回收站的耗时没有量。</li>
+<li><code>kb backup --verify --vault</code> 只对测试里造的保险箱试过；六步恢复演练没有在真实备份上走过；从 0.5 之前的备份验证没有专门的用例。</li>
+<li>界面：新画面的亮暗截图在 <code>tests/e2e/_out/</code>，这次由开发时对着样稿逐屏看过并改了几处，但没有第二个人比对；手机宽度只有截图，真实手机上的触摸和软键盘没试。</li>
+<li>扩展 0.3.1 仍然只在测试用的无头 Chromium 里跑过；Firefox 的包没有在真实的 Firefox 里装过。</li>
+<li>这个环境没有 <code>qmd</code>：<code>kb sync</code>、<code>kb find</code> 没有在发版前手工跑，浏览器测试里的查找是假的检索。</li>
+<li>从真实的 0.5.0 部署升级没有试过。</li>
+<li>0.5.0、0.4.0 发版说明里“没有验证的部分”仍然成立，这一版没有补。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">0.5.0 发版说明（2026-12-08）</h2><a class="anchor" href="#"></a></div>
+<p>这一版的主题是“好找、好存、好看”：标签不再越用越乱；浏览器扩展能存网址、存图片、随手调出输入框，并且有了 Firefox 的包；网页和后台按设计稿重做了一遍，名字改成 pkbs。浏览器扩展随之升到 0.3.0。状态库没有改版（还是第 6 版），从 0.4.0 升级不需要迁移。</p>
+<div class="markdown-heading"><h3 class="heading-element">做了什么</h3><a class="anchor" href="#"></a></div>
+<p><strong>标签</strong></p>
+<ul>
+<li>模型打标签前先看库里已有的标签，优先复用；<code>k8s</code>、<code>K8S</code>、<code>kubernetes</code> 这类写法入库前统一成一个（内置一百多条别名，<code>kb.toml</code> 的 <code>[tags.aliases]</code> 可以加）。你亲手改过的标签，重新处理时不会被模型覆盖。</li>
+<li><code>kb tags</code>：列出标签；<code>kb tags check</code> 找出疑似重复的和只用过一次的；<code>kb tags merge … --to …</code> 合并并记下别名；<code>kb tags alias</code> 管别名。后台有同样功能的“标签”页。</li>
+<li>模型觉得现有分类都不合适时，只提建议、不自动新增；在后台“分类”页采纳或忽略。</li>
+</ul>
+<p><strong>网址</strong></p>
+<ul>
+<li>存网址时模型可以写一句简介、打几个标签（扩展默认开；命令行 <code>kb link --describe</code>）。</li>
+<li>网址可以自己打标签：标签框、<code>kb link --tags</code>，或者直接把几个词写在网址前后（<code>RAG 评测 https://…</code>）——短词自动认成标签并预填在标签框里，写成一句话的留作备注；<code>#词</code> 总是标签。</li>
+</ul>
+<p><strong>浏览器扩展 0.3.0</strong></p>
+<ul>
+<li>弹窗分“文章 / 网址”两种存法；选中文字时默认只存选中的部分；右键菜单六项（页面、页面网址、选中内容、链接全文、链接网址、图片）；结果显示在图标的角标上。</li>
+<li>快捷键：<code>Alt+Shift+K</code> 开弹窗；<code>Alt+Shift+S</code> 直接保存选中内容；<code>Ctrl+Shift+9</code>（Firefox 是 <code>Alt+Shift+L</code>）调出输入框小窗口——就是知识库的主页，能查、能存、能用全部斜杠命令，再按一次回到它，输入框空着时按 Esc 关掉。</li>
+<li>两个包：<code>kb-extension-chromium-0.3.0.zip</code> 和 <code>kb-extension-firefox-0.3.0.zip</code>，同一份源码，只有清单不同（<code>python3 scripts/build_extension.py</code>）。安装步骤见 <code>extension/README.md</code>。</li>
+<li>保险箱页的恢复码四位一组、可以复制；中心机上的公钥被换过时有一条关不掉的警告。</li>
+</ul>
+<p><strong>网页和后台</strong></p>
+<ul>
+<li>名字和标志换成 pkbs。样式改成从 <code>design/</code> 的三份文件生成（<code>kb/web/app.css</code> 不再手写）。</li>
+<li>主页：快捷入口带图标和数量；空库有引导；到期的提醒直接列在输入框下面；命令菜单底部有按键说明，不能用的命令置灰并写原因；提交后是一张按结果分组的处理卡片；编辑抽屉有“历史版本”标签页，能看和当前的差别；新增 <code>Ctrl/⌘+K</code>、<code>?</code>。</li>
+<li>手机：按钮固定在键盘上方，菜单和对话框贴底，筛选行横向滑动，编辑抽屉全屏。</li>
+<li>后台：概览的“需要处理”；“标签”页；分类建议；待处理的详情先说“为什么没有直接入库”；新令牌只显示一次的对话框；窗口太窄、没有权限时各有说明。</li>
+</ul>
+<p>接口多了 8 个（标签 6 个、分类建议 2 个），加上 0.4.0 的 3 个，现在一共 70 个，总表在 <code>docs/05-API.md</code> 第 2 章。逐个任务的细节在 <code>docs/10-WORKPACKAGES.md</code> 的状态块里。</p>
+<div class="markdown-heading"><h3 class="heading-element">和规格不一致的地方</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li><code>docs/05-API.md</code> 的第 5 章没有把正文搬进第 2、3 章：新接口列进了第 2 章的总表和 3.9 的命令表，详细说明仍在第 5 章原来的小节号下（搬动会打乱几十处对“5.x”的引用）。</li>
+<li>网页上用 <code>/网址</code> 存的链接不生成简介（接口文档规定网页不触发），只有你自己给的标签；扩展和 <code>kb link --describe</code> 才有简介。</li>
+<li>“旁边的词认成标签”只在网页和 <code>kb link "…"</code> 里做；从文件、书签导入的清单不做。</li>
+<li>后台“标签”页：“只用一次”的标签没有多选批量操作；“改名”用“并入…”填一个新名字代替。待处理、全部内容去掉“类型”列后，不能再按类型排序（类型筛选还在）。</li>
+<li>扩展：只读令牌时表单照常显示、按钮禁用（设计稿是不显示表单）；“在知识库里打开”打开的是首页，不是那一篇；右键保存会等后台结果再定角标，约 3 分钟等不到按“已提交”显示。</li>
+<li><code>kb tags check</code> 会在状态库里记下体检时间和结果（规格说“不改任何东西”，指的是文档）。</li>
+<li>设计稿里用到、而文档没有定义数据来源的元素没有显示（<code>docs/00-PLAN.md</code> 7.1）。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">没有验证的部分</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li><strong>Firefox 的包没有在真实的 Firefox 里试过</strong>，<code>web-ext lint</code> 也没有运行（开发环境里两样都没有）。只检查了清单的形状和文件齐全。</li>
+<li><strong>扩展只在测试用的无头 Chromium 里跑过。</strong> 真实的工具栏按钮、右键菜单、快捷键（含 Chromium 的全局快捷键）、权限弹窗都没有人点过：测试里是直接调后台脚本的处理函数，并在清单副本里直接给了站点权限。小窗口按 Esc 能关掉，是在测试的 Chromium 里验证的。</li>
+<li><strong>界面截图未经人工比对。</strong> 主页、手机、后台各页和小窗口的亮暗截图在 <code>tests/e2e/_out/</code>，只有开发时看过，没有人对着 <code>design/</code> 的样稿逐页比。真实手机上的触摸、软键盘、屏幕阅读器没试。</li>
+<li><strong>标签相关的规则只用人造的数据测过</strong>：别名表是凭常识写的；体检的阈值、“旁边的词认成标签”的规则没有拿真实的库和真实的使用习惯试，误认和误报一定会有（认出的标签可以在提交前改，体检结果可以点“不是重复”）。</li>
+<li>模型：先看已有标签再打标签、写网址简介、提分类建议，都是对假的模型接口测的；真实模型的效果没有看过。</li>
+<li>浏览器测试里的查找用的是假的检索（按字面找），没有碰真实的 <code>qmd</code> 索引；这个环境没有 <code>qmd</code>，<code>kb sync</code>、<code>kb find</code> 没有在发版前手工跑。</li>
+<li>从真实的 0.4.0 部署升级没有试过。</li>
+<li>pkbs 这个名字和 pkbs.ai 域名有没有被别人占用，没有查。</li>
+<li>0.4.0 发版说明里“没有验证的部分”仍然成立，这一版没有补。</li>
+</ul>
+<div class="markdown-heading"><h2 class="heading-element">0.4.0 发版说明（2026-12-07）</h2><a class="anchor" href="#"></a></div>
+<p>这一版的主题是“存进去的东西可信”：代码块不走样、每一层都留底、图片不丢、老文档能回填、花费看得见、备份验证过。浏览器扩展随之升到 0.2.1。升级步骤和要留意的变化见 <code>docs/DEPLOY.md</code> 7.4 节的对照表。</p>
+<div class="markdown-heading"><h3 class="heading-element">做了什么</h3><a class="anchor" href="#"></a></div>
+<ul>
+<li>新命令 <code>kb reprocess</code>：用 <code>sources/</code> 里留存的原件重新转换老文档。默认只把代码块换成归一化后的（新旧代码块个数相同、且每一对去掉空白后相等才换），顺手补抽取文件和图片，不调用模型；<code>--mode full</code> 才重新清洗。先 <code>kb reprocess --all --dry-run</code> 看每篇会怎样。</li>
+<li>网页正文里的图片入库时会存一份到 <code>sources/&lt;原件&gt;.assets/</code>（每张最多 5 MB、每篇最多 40 张），原文删了图、有防盗链也还能在网页界面里看到；正文里的地址不改。不想要的在 <code>kb.toml</code> 的 <code>[fetch]</code> 里设 <code>images = false</code>。</li>
+<li>模型调用次数和 token 数按天记账：<code>kb status</code> 最后一行、后台“查询统计”页的“模型调用”表。想防止意外花费，在 <code>kb.toml</code> 的 <code>[llm]</code> 里设 <code>daily_external_calls</code>（每天最多调用外部模型多少次）；到了上限的内容记为失败，第二天自动重试，本地模型不受限。</li>
+<li><code>kb backup</code> 写完后会验证这个包能不能用来恢复（读得完、状态库完好、每篇文档和抽查的原件都在），最后一行是“已验证：N 个文件，M 篇文档”；有问题时列出来并以非零状态退出。<code>kb backup --verify &lt;文件&gt;</code> 只验证一个已有的包，<code>--no-verify</code> 跳过。</li>
+<li>在网页里改正文并保存，改之前的那一版会留下（每篇最近 10 版，在 <code>versions/</code>）；编辑框下面的“历史版本”里可以查看和恢复。重新抓取会覆盖你改过的正文时，也先把你改的那版留下。</li>
+<li>每篇文档留三份：抓到的原件、转换器的原始输出（抽取层，<code>sources/&lt;哈希&gt;.extract.md</code>）、清洗后的正文。<code>kb doctor</code> 会抽查它们互相对不对得上，<code>kb doctor --layers</code> 全查。</li>
+<li>只改标签、备注或分类之后，<code>kb sync</code> 不再为这篇文档重新调用模型写流程卡。</li>
+<li>用浏览器扩展收藏时，代码块在你的浏览器里就按实际显示的样子取成纯文本再提交：浏览器知道哪些是行号、哪些是隐藏的、哪里换行，比中心机事后解析更准。扩展要重新加载一次才生效；旧扩展照常能用，由中心机解析。</li>
+<li>文章清洗前后逐个核对代码块，清洗动到了代码就整篇退回未清洗的版本；网页把代码排成普通段落时，模型指出位置、程序核实后原样包成代码块。</li>
+<li>公众号、CSDN、掘金、知乎、博客园、GitHub、Stack Overflow 七个站点各有样本页做回归测试。</li>
+<li>网页里的代码块在正文提取之前先单独取出来、之后原样放回：换行、缩进、空行、行尾空格不变，行号和“复制代码”按钮不会混进去，能认出语言的标上语言。需要 <code>lxml</code>（在程序目录里 <code>pip install ".[web]"</code> 会装上）；没装时照旧处理并在入库说明里提示。</li>
+</ul>
+<p>顺带修掉的问题：</p>
+<ul>
+<li>备忘不再进 Git 镜像。</li>
+<li>查找时勾“含私密”，是普通的和私密的一起查（以前只查私密的），私密的结果有标记。</li>
+<li>被拦下的敏感内容只有提交它的设备和管理员能处理；没有私密权限的管理令牌看不到、改不了私密文档，也不能签发带私密权限的令牌。</li>
+<li>文章里的代码块不会再被当成“可疑指令”在确认入库时删掉。</li>
+<li>后台“待处理”页顶部列出 <code>inbox/</code> 里 Agent 写的草稿，可以查看、入库或删除。</li>
+<li><code>kb.toml</code> 的 <code>[privacy]</code> 多了 <code>vision = "local"</code>：图片和扫描件只交给本地识图模型（图片没法在发出去之前做敏感信息检查）。</li>
+<li>上传同名但内容不同的文件，各存各的。在客户端机器上 <code>kb add --dry-run</code> 不再真的入库。<code>kb read --all</code> 不再截断。</li>
+<li>状态库升到了第 6 版，升级时自动完成，旧库另存为 <code>.kb/state.db.bak-v5</code>。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">和规格不一致的地方</h3><a class="anchor" href="#"></a></div>
+<p>每个任务的细节写在 <code>docs/10-WORKPACKAGES.md</code> 各任务的状态块里，这里只列会影响使用的：</p>
+<ul>
+<li><strong>通用网页的正文现在保留图片行。</strong> 原来的正文提取不保留图片（只有公众号保留），所以图片无从存起；打开之后，新入库的网页正文里会多出 <code>![说明](地址)</code>。</li>
+<li>图片指向内网地址的一律不下载，比规格更严；唯一的例外是在本机命令行入库、并且图片和页面在同一个主机上。</li>
+<li>文档头部多了一个字段 <code>code_normalized</code>（扩展归一化过的页面才有），<code>kb reprocess</code> 靠它决定怎么重新认代码块。</li>
+<li><code>kb reprocess</code> 多一种结果“失败”；人改过正文的文档在两种模式下都跳过，点名给 ID 才处理；抓取时走备用接口的文档（留下的不是网页原件）跳过。</li>
+<li>每日上限是每次调用模型之前查，不是每篇开头查一次：一篇文档处理到一半撞了上限，整篇记为失败、第二天重做。<code>kb sync</code> 也会在生成流程卡的途中停下。</li>
+<li>模型用量只记成功的调用，失败后重试的那几次没记。<code>kb status</code> 没有 <code>--json</code>。</li>
+<li>新备份验证没过时，这次不清理旧备份。</li>
+<li><code>docs/05-API.md</code> 第 5 章里已经实现的接口没有搬进正文各章，只在原处标了“已实现”。</li>
+<li>浏览器扩展这一版只做了代码块归一化；存为网址、存图片、调出输入框和 Firefox 版在 0.5.0。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">没有验证的部分</h3><a class="anchor" href="#"></a></div>
+<p>开发环境不能抓真实网站、没有真实模型，下面这些只有测试替身或手写样本：</p>
+<ul>
+<li><strong>七个站点的代码块规则没有用真实页面核对过。</strong> 样本页全部是按各站的页面结构手写的。真实页面结构不同的话，代码块仍会保留，但可能带进行号或丢语言标记。</li>
+<li>正文图片：没有对真实的防盗链图床试过；真实网页正文里会不会带进头像、广告图没看过。</li>
+<li><code>kb reprocess</code>：没有在真实的 0.3 库上跑过。老文档里的代码块实际坏成什么样、有多少篇能直接修、多少篇要 <code>--mode full</code>，不知道。</li>
+<li>模型：清洗、分类、流程卡、每日上限、用量统计都是对假的模型接口测的；真实服务商返回的 token 字段没有实测。</li>
+<li>备份验证只检查包完整、状态库和文档对得上，没有真的恢复一遍。</li>
+<li>浏览器：只在 Chromium 桌面尺寸下测过；扩展的右键菜单没有在浏览器里测；Firefox 没测。</li>
+<li>断电时不留半截文件，只按做法保证（先写临时文件、落盘、再改名），没有真的断电试过。</li>
+<li>有 <code>qmd</code> 的机器上的 <code>kb sync</code>、<code>kb find</code>：这个环境没有 <code>qmd</code>，发版前的冒烟测试只做到安装、初始化、入库。</li>
+</ul>
+<p>项目放进 Git 仓库后，<code>.github/workflows/ci.yml</code> 会在每次提交时自动跑测试和打包检查。</p>
+<p>其余的方案、开发文档和界面设计从 <code>docs/README.md</code> 和 <code>design/README.md</code> 看起。</p>
+<div class="markdown-heading"><h2 class="heading-element">0.3：新主页和斜杠命令</h2><a class="anchor" href="#"></a></div>
+<p>设计全文在 <code>docs/DESIGN-0.3.md</code>。五段都已做完：新主页和命令框架、直存类型、管理后台重做、提醒、保险箱。</p>
+<p>管理后台只做电脑端（窗口宽度不到 1000 像素时提示“请在电脑上使用”）：左侧导航分为概览、待处理、全部内容、后台任务、查询统计、分类、访问令牌、系统。
+“待处理”和“全部内容”是左边列表、右边详情；快捷键 <code>J</code> <code>K</code> 上下移动，<code>A</code> 确认入库，<code>X</code> 丢弃，<code>/</code> 跳到筛选框。原来“设置”里的内容分到了“分类”和“系统”两页，维护按钮都在“系统”。</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>命令</th>
+<th>别名</th>
+<th>点了加号（存）</th>
+<th>没点加号（搜）</th>
+<th>命令行</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/开源</code></td>
+<td><code>/ky</code> <code>/github</code> <code>/repo</code> <code>/g</code></td>
+<td>收藏 GitHub 项目</td>
+<td>只找项目</td>
+<td><code>kb add &lt;地址&gt;</code>、<code>kb find … --type repo</code></td>
+</tr>
+<tr>
+<td><code>/网页</code></td>
+<td><code>/wy</code> <code>/web</code> <code>/article</code> <code>/w</code></td>
+<td>抓全文归档</td>
+<td>只找网页</td>
+<td><code>kb add &lt;网址&gt;</code>、<code>kb find … --type web</code></td>
+</tr>
+<tr>
+<td><code>/网址</code></td>
+<td><code>/wz</code> <code>/url</code> <code>/link</code> <code>/u</code></td>
+<td>只存链接，不抓全文。默认不调用模型；扩展的“存为网址”和 <code>kb link --describe</code> 会让模型给新存的网址写一句简介、打几个标签（0.5.0） 自己也能给标签：标签框里填，或者直接把几个词写在网址前后（<code>RAG 评测 https://…</code>），会自动认成标签；<code>#词</code> 总是标签</td>
+<td>只找收藏的网址</td>
+<td><code>kb link &lt;网址或文件&gt; [--topic 主题] [--tags a,b] [--describe]</code>、<code>kb link "RAG 评测 https://…"</code>、<code>kb find … --type link</code></td>
+</tr>
+<tr>
+<td><code>/笔记</code></td>
+<td><code>/bj</code> <code>/note</code> <code>/doc</code> <code>/b</code></td>
+<td>存成笔记，里面的链接不抓</td>
+<td>只找笔记</td>
+<td><code>kb add 文件.md</code></td>
+</tr>
+<tr>
+<td><code>/备忘</code></td>
+<td><code>/bw</code> <code>/memo</code> <code>/m</code></td>
+<td>原样存一小段，不调用模型</td>
+<td>只找备忘</td>
+<td><code>kb memo "内容"</code>、<code>kb find … --type memo</code></td>
+</tr>
+<tr>
+<td><code>/提醒</code></td>
+<td><code>/tx</code> <code>/remind</code> <code>/t</code></td>
+<td>一句带时间的话，到点通知；不进知识库</td>
+<td>列出未完成的提醒</td>
+<td><code>kb remind "明天 9 点 …"</code>、<code>kb remind</code></td>
+</tr>
+<tr>
+<td><code>/加密</code></td>
+<td><code>/jm</code> <code>/enc</code> <code>/secret</code> <code>/j</code></td>
+<td>在设备上加密后存入保险箱，要填一个明文标签</td>
+<td>按标签找（看内容要在扩展或命令行里）</td>
+<td><code>kb vault add &lt;标签&gt;</code>、<code>kb vault show &lt;id&gt;</code></td>
+</tr>
+<tr>
+<td><code>/待看</code></td>
+<td><code>/dk</code> <code>/later</code> <code>/d</code></td>
+<td>网址抓全文、文字原样存，并打上待看标记</td>
+<td>列出没看的，先存的在前</td>
+<td><code>kb recent --later</code>、<code>kb recent --done &lt;id&gt;</code></td>
+</tr>
+<tr>
+<td><code>/导入</code></td>
+<td><code>/dr</code> <code>/import</code> <code>/i</code></td>
+<td>链接清单、书签文件、一批文档或整个文件夹</td>
+<td>不适用</td>
+<td><code>kb add &lt;目录或清单&gt;</code></td>
+</tr>
+<tr>
+<td><code>/最近</code></td>
+<td><code>/zj</code> <code>/recent</code> <code>/z</code></td>
+<td>—</td>
+<td>按天列出最近的内容；后面跟数字是最近几天</td>
+<td><code>kb recent [-n 20] [--days 7] [--type …]</code></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p><code>/提醒</code> 和 <code>/加密</code> 见下面两节。分类名也是命令（如 <code>/dev</code>），可以和上面的连用。</p>
+<p>几点要知道的：</p>
+<ul>
+<li><strong>网址</strong>按主题合并成篇：同一个主题的链接在一篇“网址：主题”文档里，每行一条。搜到的是这一篇，点开后链接可以直接点。
+浏览器导出的书签文件（Chrome、Edge、Firefox、Safari）会被自动认出来，按文件夹分主题，不管有没有写 <code>/网址</code>。
+单独存的网址（一次不超过 10 个）会去取一下网页标题；批量导入的不取。</li>
+<li><strong>备忘</strong>默认不出现在 <code>kb find</code> 和 Agent 的查找结果里，要指定类型 <code>memo</code> 才能搜到；它以明文保存，
+内容里像是有密钥或证件号时只提醒、不拦截。备忘和网址都不支持“私密”。</li>
+<li><strong>待看</strong>是加在文档上的标记，不是单独的类型：一篇待看的网页同时也能用 <code>/网页</code> 搜到。看完在结果里点“标为已读”。</li>
+<li>备忘和网址存进去后，和其他文档一样要等下一次同步（<code>kb serve</code> 约 60 秒后自动做）才能搜到；<code>/最近</code> 里马上能看到。</li>
+<li>0.3 的状态库是第 5 版（0.4 又升到第 6 版，见上面）；升级时自动完成，旧库另存为 <code>.kb/state.db.bak-v&lt;旧版本号&gt;</code>。</li>
+<li>和设计文档不一致的地方：网址的搜索结果是“一个主题一篇”而不是一条链接一个结果；导入没有单独的任务记录页和 zip 支持，
+进度沿用添加时的进度显示；<code>/导入</code> 不能在手机上选文件夹（手机浏览器不支持），可以多选文件。</li>
+</ul>
+<div class="markdown-heading"><h3 class="heading-element">提醒</h3><a class="anchor" href="#"></a></div>
+<p>点加号，输入 <code>/提醒</code>（或 <code>/tx</code>、<code>/t</code>），写一句带时间的话：</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>写法</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>哪天</td>
+<td>今天、明天、后天、周五、下周一、15 号、12-25、2027-01-03、月底、下个月 5 号</td>
+</tr>
+<tr>
+<td>多久以后</td>
+<td>半小时后、2 小时后、3 天后、2 周后</td>
+</tr>
+<tr>
+<td>几点</td>
+<td>9 点、下午 3 点半、14:00、晚上 8 点；没写按 9:00，只写了钟点且今天已过就算明天</td>
+</tr>
+<tr>
+<td>重复</td>
+<td>每天、每个工作日、每周一、每月 1 号、每月最后一天、每年 3 月 8 日</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>时间由规则识别，不调用模型；识别结果显示在输入框下面，不对可以手动改时间和重复。没认出时间时不能添加。
+提醒单独存在数据库里，不进知识库和索引，只读令牌和 Agent 看不到。</p>
+<ul>
+<li>不点加号输入 <code>/提醒</code> 列出未完成的（过期的标红）；<code>/提醒 续费</code> 在全部提醒里找。每条可以完成、推迟、删除。
+重复的提醒点“完成”后自动排到下一次。</li>
+<li>到期的提醒显示在主页搜索框下面，页面开着时每分钟刷新一次，标签页标题前显示条数。</li>
+<li>想在手机上收到通知，在 <code>kb.toml</code> 的 <code>[remind]</code> 里填一个推送地址，<code>kb serve</code> 到点请求它一次（每条只推一次，失败不重试）：
+地址里有 <code>{text}</code> 时发 GET（如 Bark 的 <code>https://api.day.app/&lt;key&gt;/{title}/{text}</code>、ntfy）；否则 POST 一段 JSON
+（带 <code>title</code>、<code>text</code>、<code>body</code>、<code>content</code>、<code>msgtype</code>，企业微信、钉钉、飞书的机器人地址会按各自格式发）。
+推送要经过第三方服务，不想让它看到内容时设 <code>content = "hint"</code>，只推“你有一条提醒到期了”。
+地址里带密钥时放进环境变量，用 <code>webhook_env</code> 指名。管理后台“系统”里可以发一条测试。</li>
+<li>命令行：<code>kb remind "明天 9 点 给服务器续费"</code>、<code>kb remind</code>（列出）、<code>kb remind --done &lt;id&gt;</code>、<code>kb remind --delete &lt;id&gt;</code>。
+在客户端机器上会转发给中心机。时间按发出命令的那台机器（网页是浏览器）的时区理解。</li>
+</ul>
+<p>没做的：没有邮件和短信；没有浏览器系统通知；推送只有一个地址；重复规则不支持“每两周”“每月第二个周三”这类；
+“看 3 点的会议记录”这种句子会被当成 3 点的提醒，添加前看一眼识别出的时间。</p>
+<div class="markdown-heading"><h3 class="heading-element">保险箱（<code>/加密</code>）</h3><a class="anchor" href="#"></a></div>
+<p>放密码、密钥、证件号这类不能让任何人看到的短内容。<strong>端到端加密</strong>：内容在你的设备上加密后才上传，
+中心机只存密文和一个你写的明文标签。中心机被人控制、数据库被拷走、备份泄露，拿到的都只是密文。
+保险箱的内容不进知识库、不建索引、不交给任何模型，只读令牌（Agent）连密文都取不到。</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>在哪里</th>
+<th>能做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>网页（电脑、手机）</td>
+<td>存入；按标签找；改标签；删除。<strong>默认不能查看内容，也不会问你要主密码</strong></td>
+</tr>
+<tr>
+<td>浏览器扩展（工具栏图标 → 保险箱）</td>
+<td>建保险箱、解锁、查看、复制、修改、存入、换主密码、用恢复码重设</td>
+</tr>
+<tr>
+<td>命令行 <code>kb vault</code></td>
+<td>同上：<code>init</code>、<code>add &lt;标签&gt; [内容|-]</code>、<code>list [关键词]</code>、<code>show &lt;id&gt;</code>、<code>rm &lt;id&gt;</code>、<code>passwd</code>、<code>recover</code>、<code>recovery</code>、<code>status</code></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>用法：</p>
+<ol>
+<li>先建：在扩展的保险箱页面里设主密码，或在命令行运行 <code>kb vault init</code>（需要 在程序目录里 <code>pip install ".[vault]"</code>）。
+建好后显示一次<strong>恢复码</strong>，抄下来。主密码和恢复码都丢了，内容永远解不开，没有后门。</li>
+<li>存：网页里点加号，输入 <code>/加密</code>（或 <code>/jm</code>、<code>/j</code>），写内容，填一个标签（如“公司 VPN 账号”），点“添加”。存的时候不用主密码。</li>
+<li>找：不点加号输入 <code>/加密 vpn</code>。只能按标签找——内容是密文，服务器搜不了。标签是明文，别把密码本身写进去。</li>
+<li>看：在扩展里解锁后点开；或 <code>kb vault show &lt;id&gt;</code>。扩展解锁后 15 分钟不用自动锁上，关掉浏览器也会锁上。</li>
+</ol>
+<p><strong>为什么网页默认不能解锁。</strong> 网页的脚本每次都是从中心机下载的。中心机被人控制后，对方可以换掉脚本，
+在你输入主密码的那一刻把它偷走——这时“端到端”就失效了。扩展和命令行的代码装在你自己的设备上，不受中心机影响。
+所以默认只在这两处输入主密码。能接受这个风险（比如中心机就在家里）时，在 <code>kb.toml</code> 里设 <code>[vault] web_unlock = true</code>，
+网页里就能建保险箱和查看内容（解锁后 5 分钟自动锁上，查看窗口 1 分钟自动关闭）。</p>
+<p>加密方式：</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>用途</th>
+<th>做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主密码 → 密钥</td>
+<td>Argon2id（64 MB、3 轮），在你的设备上算，主密码不上传</td>
+</tr>
+<tr>
+<td>账户密钥</td>
+<td>随机 32 字节，被主密码派生的密钥用 AES-256-GCM 包着；恢复码另包一份</td>
+</tr>
+<tr>
+<td>每条内容</td>
+<td>各一把随机数据密钥，AES-256-GCM；附加数据里带条目 ID，密文不能挪到别的条目上</td>
+</tr>
+<tr>
+<td>不解锁也能存</td>
+<td>数据密钥用 X25519 公钥做封闭盒（libsodium），公钥明文存在中心机，私钥被账户密钥包着</td>
+</tr>
+<tr>
+<td>换主密码</td>
+<td>只重新包一次账户密钥，内容不用重新加密；要先证明自己解得开，光有令牌换不掉</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>需要知道的限制：</p>
+<ul>
+<li>网页必须通过 HTTPS 或 localhost 打开才能用保险箱（浏览器只在这两种情况下提供加密功能）。</li>
+<li>在网页里<strong>存入</strong>的那一刻仍然信任中心机：被控制的中心机可以换掉脚本，截走你正在输入的那一条（之前存的拿不到），
+也可以把公钥换成它自己的。扩展和命令行解锁时会核对公钥，被换过会警告。特别敏感的内容直接在扩展里存。</li>
+<li>标签、条数、存入时间是明文。</li>
+<li>密文在状态库里，<code>kb backup</code> 会一起备份；不进 Git 镜像，不出现在统计和 MCP 里。</li>
+<li>主密码太弱时，拿到密文的人可以离线猜。用一句话或四个以上不相关的词。</li>
+<li>没做的：分享给别人、附件、自动填充、指纹解锁。它是个保险箱，不是完整的密码管理器。</li>
+</ul>
+</article>
+</body></html>

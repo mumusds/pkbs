@@ -236,9 +236,9 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
     except ImportError:
         trafilatura = None
     if trafilatura is not None:
-        def extract(**kw) -> str:
+        def extract(page: str = frozen, **kw) -> str:
             # trafilatura 会转义下划线，破坏参数名和变量名。这时代码还是占位符，改不到代码里的字符
-            return (trafilatura.extract(frozen, url=url or None, output_format="markdown", include_links=True, include_images=True,     # 图片留在正文里（T6a 把它们存到本地）
+            return (trafilatura.extract(page, url=url or None, output_format="markdown", include_links=True, include_images=True,     # 图片留在正文里（T6a 把它们存到本地）
                                         include_tables=True, include_comments=False, **kw) or "").replace("\\_", "_")
 
         def lost(md: str) -> int:
@@ -250,6 +250,18 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
             if wide.strip() and lost(wide) < lost(md):
                 md = wide
                 notes.append("为保住代码块的位置，正文提取改用了偏召回的参数")
+        if blocks and lost(md):                    # 还是丢：问答页的回答、文件页的代码区常被整段丢掉。只拿站点规则划定的正文区域再提一次
+            narrowed = codeblocks.scope_only(frozen, url)
+            only = extract(narrowed, favor_recall=True) if narrowed else ""
+            if narrowed and lost(only):            # 划定的区域本身就是正文，提取器仍然会整段地丢（很长的问答页）：直接转，不再筛
+                try:
+                    from markdownify import markdownify
+                    only = markdownify(re.sub(r"(?s)<head>.*?</head>", "", narrowed, count=1), heading_style="ATX", bullets="-").strip()
+                except ImportError:
+                    pass
+            if only.strip() and lost(only) < lost(md):
+                md = only
+                notes.append("为保住代码块的位置，正文只取了站点规则划定的区域")
         meta = trafilatura.extract_metadata(text, default_url=url or None)
         if md.strip():
             md = _thaw(md, blocks, notes)
