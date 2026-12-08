@@ -503,13 +503,13 @@ class ExtensionE2E(ServerCase):
         self.assertNotIn(b"correct-horse-battery", dump)             # 服务器上只有密文
 
 
-@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
 def cn_date(iso: str) -> str:
     """网页列表里日期的写法：今年的“12 月 6 日”，别的年份带上年。"""
     y, m, d = map(int, iso.split("-"))
     return ("" if y == time.localtime().tm_year else f"{y} 年 ") + f"{m} 月 {d} 日"
 
 
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
 class HomeCase(ServerCase):
     """在真的浏览器里登录、操作，再到后端核对。"""
 

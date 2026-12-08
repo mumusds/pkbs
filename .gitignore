@@ -11,8 +11,8 @@ examples/kb/eval/enrich_report.json
 __pycache__/
 *.egg-info/
 agent-kb.zip
-build/
-dist/
+/build/
+/dist/
 tests/e2e/_out/
 .qmd/
 node_modules/
