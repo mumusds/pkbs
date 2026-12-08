@@ -67,6 +67,7 @@
 
 测试：
 
+- **仓库首页的网址（`github.com/<用户>/<仓库>`）一进 `pipeline.process_source` 就会去调 GitHub 接口**，传了 `prefetched` 也一样。测试里用这种网址入库就是在碰真实网络，而且线上内容一变就红（T26 时 `main` 的 CI 因此失败过一次）。`KBCase` 本身不拦联网，拿不准时在测试里把 `urllib.request.urlopen` 换成一调就失败的。
 - 正文提取器（trafilatura）在很长的页面上会整段地丢内容，手写的短页面复现不出来；这类问题要用真实结构的样本测（`tests/samples/code/stackoverflow/03.html`）。
 - 测试里加载 `tests/samples/code/reduce.py` 会在样本目录下生成 `__pycache__`：遍历样本目录时只认有 `index.json` 的。
 - `ServerCase.call(method, path, body, token, headers)` 返回 **三个值** `(状态码, JSON, 响应头)`。

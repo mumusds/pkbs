@@ -5,12 +5,14 @@ import importlib.util
 import json
 import re
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 import unittest
 from unittest import mock
 
 from kb import codeblocks as cb
-from kb import convert, pipeline
+from kb import convert, github, pipeline
 from tests.support import KBCase
 
 CODE = "def f(x):\n    if x:\n\treturn x  \n\n    # 中文注释：返回 None\n    return None"      # 缩进、制表符、行尾空格、空行、中文
@@ -730,8 +732,22 @@ class SamplesTest(KBCase):
 
     @unittest.skipUnless(importlib.util.find_spec("trafilatura"), "没有安装 trafilatura")
     def test_ingest(self):
+        real_urlopen = urllib.request.urlopen
+
+        def no_network(req, *a, **kw):                    # 假的模型接口在本机，放行；别的地址一律算碰了真实网络
+            url = req if isinstance(req, str) else req.full_url
+            if urllib.parse.urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+                raise AssertionError(f"样本入库不该联网：{url}")
+            return real_urlopen(req, *a, **kw)
+
+        ingested = 0
         for site, num, info, html, exp in samples():
-            with self.subTest(sample=f"{site}/{num}"):
+            if github.parse_repo_url(info["url"]):
+                # 仓库首页入库时走 GitHub 接口取 README（kb/pipeline.py），不看传进去的页面：这种样本只在 test_convert 里测。
+                # 曾经没跳过，测试悄悄访问了线上的 GitHub，README 一改就红。
+                continue
+            ingested += 1
+            with self.subTest(sample=f"{site}/{num}"), mock.patch("urllib.request.urlopen", no_network):
                 want = [(e["lang"], e["code"]) for e in json.loads(exp.read_text(encoding="utf-8"))]
                 r = pipeline.process_source(self.cfg, self.store, info["url"],
                                             pipeline.Options(prefetched=html.read_bytes(), force=True, category="dev"))
@@ -739,6 +755,7 @@ class SamplesTest(KBCase):
                 meta, body = pipeline.read_frontmatter(self.root / r["path"])
                 self.assertEqual([(b.lang, b.text) for b in cb.fenced(body)], want)
                 self.assertEqual(meta["code_blocks"], len(want))
+        self.assertGreaterEqual(ingested, 24)
 
 
 if __name__ == "__main__":
