@@ -25,6 +25,8 @@ KEEP = {
     "extension/manifest.firefox.json": lambda line: "kb@agent-kb.local" in line,   # 扩展 ID 改了就是另一个扩展
     "tests/test_extension_build.py": lambda line: "kb@agent-kb.local" in line,
     "docs/07-EXTENSION.md": lambda line: "kb@agent-kb.local" in line,
+    # 代码块的真实结构样本（T26）：这两份是 README 页面当时的快照，里面有讲“从旧名字升级”的那几句
+    **{f"tests/samples/code/github/{n}": (lambda line: True) for n in ("03.html", "04.html", "03.expected.json", "04.expected.json")},
 }
 # 这两份文档里，旧名字只能出现在讲“从旧名字升级”的那一段（起止标记之间），和开头交代改名的那一句
 SECTIONS = {
