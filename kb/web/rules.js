@@ -69,6 +69,26 @@ function splitTags(text, loose) {
   return { tags, rest };
 }
 
+/* 查找时输入里的“#词”：按这个标签找（docs/10 的 T40，用例 tests/vectors/find_tag.json）。
+   “#”要在开头或空白后面（“C#”不算），词里没有空白、“#”和逗号顿号分号，最长 40 个字符；纯数字的不算（“#123”）。
+   只取第一个；返回 {tag, rest}，rest 是去掉它之后的输入，空白并成一个。没有时 tag 是空字符串、rest 原样 */
+const FIND_TAG = /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{1,40})(?=[\s,，、;；]|$)/gu;
+function hashTag(text) {
+  text = String(text || '');
+  FIND_TAG.lastIndex = 0;
+  for (let m; (m = FIND_TAG.exec(text));) {
+    if (/^\d+$/.test(m[2])) continue;
+    const rest = (text.slice(0, m.index) + m[1] + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').replace(/^[\s,，、;；]+|[\s,，、;；]+$/g, '');
+    return { tag: m[2], rest };
+  }
+  return { tag: '', rest: text };
+}
+/* 输入框末尾正在打的“#词”（标签菜单用）：返回打了的那几个字（可以是空串，只打了“#”），不是时返回 null */
+function hashTyping(text) {
+  const m = /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{0,40})$/u.exec(String(text || ''));
+  return m ? m[2] : null;
+}
+
 /* 短输入像不像一条该放进保险箱的东西（docs/04-PIPELINE.md 10.3，用例 tests/vectors/sensitive.json 的 hint）。
    返回类型名（private_key、api_key、conn_string、credential、password）或 null。
    和 kb/sensitive.py 的 hint() 是同一套规则；这里只读传进来的字，不发请求。
@@ -126,4 +146,4 @@ function secretHint(text) {
   return null;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, secretHint };
+if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, secretHint, hashTag, hashTyping };

@@ -94,6 +94,39 @@ class FindTagTest(KBCase):
         self.assertEqual((listed["mode"], listed["tag"], "query" in listed, listed["hits"][0]), ("tag", "待读", False, "bbbbbb0001"))
         self.assertEqual((searched["query"], searched["tag"]), ("rg", "待读"))
 
+    def test_results_carry_tags(self):
+        """T40：每条结果带上库里这篇头部现在的标签（网页阅读区里点了按标签列出）；没有标签时不带这个字段。"""
+        res, _ = self.find(tag="待读", n=10)
+        self.assertEqual({r["title"]: r.get("tags") for r in res["results"]}["甲"], ["待读", "Python"])
+        pipeline.update_frontmatter(self.cfg.path("library") / "dev/a.md", {"tags": ["待读", "改过的"]})
+        rows = [{"file": "qmd://tech-kb/dev/a.md", "title": "甲", "score": 0.9, "metadata": {"id": "aaaaaa0001", "tags": ["检索文件里的旧标签"]}}]
+        res, _ = self.find("rg", rows)
+        self.assertEqual(res["results"][0]["tags"], ["待读", "改过的"])              # 不用同步
+        pipeline.update_frontmatter(self.cfg.path("library") / "dev/a.md", {"tags": []})
+        res, _ = self.find("rg", rows)
+        self.assertNotIn("tags", res["results"][0])
+
+    def test_listing_goes_up_to_50(self):
+        """T40：只按标签列出时最多 50 篇（网页一次列出来）；带查询词时照旧最多 20 条。"""
+        for i in range(55):
+            doc(self.cfg, f"dev/n{i:02d}.md", f"nnnnnn{i:04d}", f"第 {i} 篇", ["很多"], captured_at=f"2026-0{1 + i // 10}-{10 + i % 10:02d}")
+        self.assertEqual(len(self.titles(tag="很多", n=100)), 50)
+        rows = [{"file": f"qmd://tech-kb/dev/n{i:02d}.md", "title": f"第 {i} 篇", "score": 0.5, "metadata": {"id": f"nnnnnn{i:04d}"}} for i in range(55)]
+        res, seen = self.find("rg", rows, tag="很多", n=100)
+        self.assertEqual((seen["n"], len(res["results"])), (25, 20))
+        self.assertEqual(len(self.find("rg", rows, n=100)[0]["results"]), 20)
+
+    def test_alias_recorded_after_tagging(self):
+        """别名是后来记的、文档上还是原来的写法（还没合并）：两个写法的都算。网页的标签菜单里列的是文档上的写法。"""
+        doc(self.cfg, "dev/k.md", "kkkkkk0001", "旧写法", ["k8s"], captured_at="2026-12-03")
+        doc(self.cfg, "dev/l.md", "llllll0001", "新写法", ["Kubernetes"], captured_at="2026-12-02")
+        self.assertIn("k8s", search.tagged(self.cfg, "k8s")[1].get("dev/k.md", {}).get("tags", []))
+        self.assertEqual(self.titles(tag="k8s"), ["旧写法", "新写法"])
+        self.assertEqual(self.titles(tag="Kubernetes"), ["新写法"])
+        self.assertEqual(self.find(tag="k8s")[0]["tag"], "Kubernetes")
+        (self.cfg.path("library") / "dev/l.md").unlink()
+        self.assertEqual(self.find(tag="k8s")[0]["tag"], "k8s")                  # 指向的写法没有文档：用文档上的写法
+
     def test_unknown_tag(self):
         res, seen = self.find(tag="没有这个")
         self.assertEqual((res["results"], res["tag_docs"], seen), ([], 0, {}))
@@ -158,6 +191,11 @@ class FindTagApiTest(ServerCase):
             self.assertEqual([(r["title"], r.get("private", False)) for r in body["results"]], [("戊（私密）", True), ("甲", False)])
             self.assertEqual((body["mode"], body["tag_docs"]), ("tag", 2))
             self.assertEqual(self.call("POST", "/v1/find", {}, token="reader")[0], 400)
+            for i in range(25):                                             # 含私密的合并也按“只带标签最多 50 篇”截
+                doc(self.cfg, f"dev/m{i:02d}.md", f"mmmmmm{i:04d}", f"m{i}", ["待读"], captured_at="2026-11-01")
+                doc(self.cfg, f"dev/p{i:02d}.md", f"pppppp{i:04d}", f"p{i}", ["待读"], private=True, captured_at="2026-11-01")
+            st, body, _ = self.call("POST", "/v1/find", {"tag": "待读", "private": "both", "n": 100})
+            self.assertEqual((st, len(body["results"]), body["results"][0]["title"]), (200, 50, "戊（私密）"))
             st, body, _ = self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                                      "params": {"name": "kb_find", "arguments": {"tag": "待读"}}}, token="reader")
         self.assertIn("1. 甲", body["result"]["content"][0]["text"])

@@ -279,7 +279,8 @@ class App:
         self.need(who, "read", private)
         if private and body.get("private") == "both":
             # “含私密”：普通的和私密的各查一次，按相关度合在一起；每条标明是不是私密的
-            n = max(1, min(num(body.get("n") or None, 5, "n"), 20))
+            only_tag = bool(str(body.get("tag") or "").strip()) and not str(body.get("query") or "").strip()
+            n = max(1, min(num(body.get("n") or None, 5, "n"), search.TAG_N_MAX if only_tag else search.N_MAX))
             a = self.find(who, {**body, "private": False})
             b = self.find(who, {**body, "private": True})
             for r in b["results"]:

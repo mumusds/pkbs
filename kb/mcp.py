@@ -52,7 +52,7 @@ def _tools(allow_private: bool) -> list[dict[str, Any]]:
              "category": {"type": "string", "description": "只在这个分类里找（分类名来自 kb_topics）。没结果时去掉它再查"},
              "type": {"type": "string", "description": "只找这种来源：repo（用户收藏的 GitHub 项目）、web、pdf、md 等"},
              "deep": {"type": "boolean", "description": "用语义检索。只能描述现象、说不出确切的词时用，较慢"},
-             "n": {"type": "integer", "minimum": 1, "maximum": 20, "description": "返回几条，默认 5"}, **private}},
+             "n": {"type": "integer", "minimum": 1, "maximum": 50, "description": "返回几条，默认 5；带查询词时最多 20，只带标签时最多 50"}, **private}},
          "annotations": {"readOnlyHint": True, "openWorldHint": False}},
         {"name": "kb_read", "title": "读知识库里的文档",
          "description": "读一篇文档。默认只返回开头的“速查流程卡”；给出 start 时按行读原文片段。"

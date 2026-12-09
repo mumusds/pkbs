@@ -26,6 +26,114 @@ async function login(page, job) {
 }
 
 const CASES = {
+  /* T40：输入框里打 # 选标签；按标签列出、在标签里找；没有结果时的下一步；阅读区里点标签 */
+  async tag_search(page, job) {
+    const out = { overflow: {} };
+    const ta = '.sbox textarea';
+    const chips = () => page.locator('.sbox .cmdchip').allTextContents();
+    const opts = () => page.locator('.slash .opt').allTextContents();
+    const title = () => page.locator('.out .section-title > span').first().textContent();
+    const rows = () => page.locator('.results .result-title').allTextContents();
+    /* 等结果区换成新的一份：标题行或空状态里出现这段字 */
+    const settle = async text => page.waitForFunction(t => (document.querySelector('.out') || {}).textContent.includes(t) && !document.querySelector('.out .skel, .out .spinner'), text);
+    const snap = async () => ({ chips: await chips(), input: await page.inputValue(ta), title: (await title() || '').trim(), rows: await rows(),
+      sort: await page.locator('.out .section-title select[aria-label=排序]').count(), placeholder: await page.getAttribute(ta, 'placeholder') });
+    const emptyOf = async () => ({ text: await page.locator('.out .empty b').first().textContent(), buttons: await page.locator('.out .empty button').allTextContents() });
+
+    // 只打 #：列出用得最多的标签
+    await page.click(ta); await page.keyboard.type('#');
+    await page.waitForSelector('.slash:not([hidden]) .opt');
+    out.menuAll = await opts();
+    await page.keyboard.type('re');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === 'Redis2 篇');
+    out.menuRe = await opts();
+    await shot(page, job, 'tag-menu');
+    // 选中：成小块，输入框空着，马上列出
+    await page.keyboard.press('Enter');
+    await settle('带标签“Redis”的 2 篇');
+    out.listed = await snap();
+    out.overflow.listed = await noOverflow(page);
+    await shot(page, job, 'tag-list');
+
+    // 输入词：只在带这个标签的里面找
+    await page.fill(ta, '缓存'); await page.press(ta, 'Enter');
+    await settle('只在带标签');
+    out.inTag = await snap();
+    // 带词没找到
+    await page.fill(ta, '没有的词'); await page.press(ta, 'Enter');
+    await settle('的文档里没有找到');
+    out.missIn = await emptyOf();
+    await page.click('.out .empty button >> nth=0');
+    await settle('带标签“Redis”的 2 篇');
+    out.relisted = await rows();
+    // 输入框空着按退格：先去掉标签小块
+    await page.focus(ta); await page.keyboard.press('Backspace');
+    out.afterBackspace = await chips();
+
+    // “#词”后面打空格：菜单里正好有这个名字就等于选中
+    await page.keyboard.type('#k8s');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].some(o => o.textContent.startsWith('k8s')));
+    await page.keyboard.type(' ');
+    await settle('带标签“k8s”的 1 篇');
+    out.inline = await snap();
+
+    // 按回车时把输入里的 #词 认成标签
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await page.fill(ta, '#Redis 部署'); await page.press(ta, 'Enter');
+    await settle('只在带标签“Redis”');
+    out.onEnter = await snap();
+    // 选了 /最近：标签小块去掉
+    await page.fill(ta, '/zj');
+    await page.waitForSelector('.slash:not([hidden]) .opt');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.sbox .cmdchip')].map(c => c.textContent).join() === '/最近');
+    out.afterRecent = await chips();
+
+    // 没有这个标签：给“当作词来找”
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await page.fill(ta, '#没有这个 '); await page.press(ta, 'Enter');
+    await settle('没有文档带标签');
+    out.unknown = await emptyOf();
+    await page.click('.out .empty button >> nth=0');
+    await settle('没有找到');
+    out.asWord = [await page.inputValue(ta), await chips()];
+
+    // 阅读区里的标签：点了用它列出
+    await page.fill(ta, 'Python'); await page.press(ta, 'Enter');
+    await page.waitForSelector('.results .result');
+    await page.click('.results .result-title >> nth=0');
+    await page.waitForSelector('.reader:not([hidden]) .reader-tags');
+    out.readerTags = (await page.locator('.reader-tags').first().evaluate(el => [...el.children].map(c => c.textContent)));
+    await shot(page, job, 'tag-reader');
+    await page.click('.reader-tags button >> nth=0');
+    await settle('带标签“Python”的 1 篇');
+    out.fromReader = await snap();
+
+    // 不分大小写：小块换成库里的写法
+    await page.focus(ta); await page.keyboard.press('Escape');
+    await page.fill(ta, '#redis 缓存'); await page.press(ta, 'Enter');
+    await settle('只在带标签“Redis”');
+    out.canon = await chips();
+
+    // 只列出时最多 50 篇
+    await page.fill(ta, ''); await page.keyboard.press('Backspace');
+    await page.focus(ta); await page.keyboard.type('#批量');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].some(o => o.textContent.startsWith('批量')));
+    await page.keyboard.press('Enter');
+    await settle('带标签“批量”的 50 篇');
+    out.cap = await snap();
+    out.overflow.cap = await noOverflow(page);
+
+    // 命令菜单底下的说明；进添加模式时去掉标签小块
+    await page.fill(ta, '/');
+    await page.waitForSelector('.slash:not([hidden]) .opt');        // 手机上按键说明是藏着的
+    out.slashFoot = await page.locator('.slash .foot').textContent();
+    await page.fill(ta, '');
+    await page.click('.sbox .plus');
+    out.addMode = await chips();
+    return out;
+  },
+
   /* 主页走一遍：快捷入口、搜索和筛选、命令菜单、存网址带标签、提醒、快捷键、头像菜单 */
   async home_flow(page, job) {
     const out = { overflow: {} };
@@ -445,10 +553,10 @@ const CASES = {
     await page.waitForFunction(() => /最近 7 天/.test((document.querySelector('.out .section-title') || {}).textContent || ''));
     out.backToSeven = [await page.inputValue(ta), (await read()).cards.map(c => c[2])];
 
-    // 点一个常用标签：等于在全部内容里搜它
+    // 点一个常用标签：用这个标签列出（T40）
     await page.click('[data-row=tags] .chip >> nth=0');
     await page.waitForSelector('.results .result, .out .empty, .out .banner');
-    out.afterTag = [await page.inputValue(ta), await page.locator('.sbox .cmdchip').count()];
+    out.afterTag = [await page.inputValue(ta), await page.locator('.sbox .cmdchip').allTextContents()];
     return out;
   },
 

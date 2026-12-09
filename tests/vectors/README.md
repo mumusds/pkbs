@@ -9,6 +9,7 @@
 | `sensitive.json` | 入库前的敏感信息扫描（`scan`）；短输入的“放进保险箱”提示（`hint`） | `kb.sensitive.scan`、`kb.sensitive.hint`；网页 `rules.js` 的 `secretHint` |
 | `commands.json` | 斜杠命令的名字、别名和匹配顺序 | 网页 `rules.js` 的 `CMDS`、`matchCommands` |
 | `link_tags.json` | 网址旁边的文字分成标签和说明 | `kb.quick.split_tags`；网页 `rules.js` 的 `splitTags` |
+| `find_tag.json` | 查找时输入里的 `#词` 认成标签 | 网页 `rules.js` 的 `hashTag`、`hashTyping` |
 
 约定：
 

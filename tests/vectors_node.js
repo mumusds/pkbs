@@ -49,6 +49,13 @@ for (const c of load('link_tags.json').cases) {
   judge('分标签', same([got.tags, got.rest], [c.tags, c.rest]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify({ tags: c.tags, rest: c.rest })}`);
 }
 
+/* 查找时输入里的“#词”（T40） */
+for (const c of load('find_tag.json').cases) {
+  const got = rules.hashTag(c.input), typing = rules.hashTyping(c.input);
+  judge('认标签', same([got.tag, got.rest], [c.tag, c.rest]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify({ tag: c.tag, rest: c.rest })}`);
+  judge('正在打的标签', typing === c.typing, c.task, `${JSON.stringify(c.input)} 正在打的是 ${JSON.stringify(typing)}，应为 ${JSON.stringify(c.typing)}`);
+}
+
 /* 短输入的“放进保险箱”提示：整组属于 T17 */
 for (const c of load('sensitive.json').hint) {
   const got = rules.secretHint(c.input);

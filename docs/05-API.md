@@ -359,11 +359,11 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
 | `query` | 字符串 | 是（有 `tag` 时否） | | 查询词。多个词是“且”的关系。以 `-` 开头的词会被去掉前导横线 |
-| `tag` | 字符串 | 否 | | 只在带这个标签的文档里找〔T39〕。标签按 `kb tags` 的规则认（不分大小写，别名认成它指向的标签）。不带 `query` 时按日期列出这些文档（只列已经同步了的） |
+| `tag` | 字符串 | 否 | | 只在带这个标签的文档里找〔T39〕。标签按 `kb tags` 的规则认（不分大小写，别名认成它指向的标签；文档上还是别名原来的写法时也算〔T40〕）。不带 `query` 时按日期列出这些文档（只列已经同步了的） |
 | `category` | 字符串 | 否 | | 只在这个分类里找。必须是分类表里的名字，或内置的 `_collections`、`_links`、`_memo` |
 | `type` | 字符串 | 否 | | 只找这种来源类型（文档头部的 `source_type`），见 6.2。不校验取值 |
 | `trust` | 字符串 | 否 | | `own` 或 `external`。不校验取值 |
-| `n` | 整数 | 否 | 5 | 返回条数，被夹到 1 到 20 |
+| `n` | 整数 | 否 | 5 | 返回条数，被夹到 1 到 20；只带 `tag`、不带 `query` 时夹到 1 到 50〔T40〕 |
 | `deep` | 布尔 | 否 | false | 直接用语义检索（慢） |
 | `private` | 布尔或 `"both"` | 否 | false | `true` 只查私密文档集合；`"both"` 普通和私密各查一次再合并，私密的结果带 `private: true`。两种都要令牌有 `allow_private` |
 | `days` | 数字 | 否 | | 只要最近这么多天内更新或采集的 |
@@ -402,7 +402,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | `unverified_count` | 整数 / null | 流程卡里“未在原文核实”的条数 |
 | `line` | 整数 / null | 命中的行号 |
 | `snippet` | 字符串 | 命中处的一小段 |
-| 可选字段 | | 有值才出现：`source_url`、`repo`、`stars`、`pushed_at`、`archived`、`stale`、`note`、`verified_at`、`applies_to`、`link_dead`、`excerpt`、`captured_at` |
+| 可选字段 | | 有值才出现：`source_url`、`repo`、`stars`、`pushed_at`、`archived`、`stale`、`note`、`verified_at`、`applies_to`、`link_dead`、`excerpt`、`captured_at`、`tags`（字符串数组，库里这篇头部现在的标签〔T40〕） |
 
 错误：400 `查询不能为空`（`query` 和 `tag` 都没有）、`没有分类 '...'`；500 找不到 qmd 命令；502 qmd 失败；504 语义检索超时。
 
@@ -2327,7 +2327,7 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 | `category` | 字符串 | 否 | | 只在这个分类里找 |
 | `type` | 字符串 | 否 | | 只找这种来源：`repo`、`web`、`pdf`、`md` 等 |
 | `deep` | 布尔 | 否 | false | 用语义检索 |
-| `n` | 整数 | 否 | 5 | 1 到 20 |
+| `n` | 整数 | 否 | 5 | 1 到 20；只给 `tag` 时 1 到 50〔T40〕 |
 | `private` | 布尔 | 否 | false | 只在允许时存在 |
 
 没有 `trust`、`days`、`sort`（HTTP 的 `/v1/find` 有）。

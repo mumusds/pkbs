@@ -798,7 +798,7 @@ class ReviewE2E(HomeCase):
         self.assertEqual((c["cards"][0][2], c["spark"], c["seg"][1]), ("7", 0, ["30 天", "true"]))
         self.assertEqual(c["cards"][1][3], "这 30 天看完 2 篇")                               # 刚才标了一篇
         self.assertEqual(out["backToSeven"], ["", ["4", "1", "2"]])
-        self.assertEqual(out["afterTag"], ["Agent", 0])
+        self.assertEqual(out["afterTag"], ["", ["#Agent"]])                                  # 用这个标签列出（T40）
         return out
 
     def test_review_light(self):
@@ -1161,6 +1161,75 @@ class HomeFlowE2E(HomeCase):
         out = self.run_case("empty_library", as_="reader")
         self.assertIn("只有读权限", out["guide"])
         self.assertNotIn("存第一篇", out["guide"])
+
+
+class TagSearchE2E(HomeCase):
+    """T40：主页输入框里打 # 选标签，按标签列出、在标签里找；阅读区里的标签点了列出。"""
+
+    def seed(self):
+        from tests.test_find_tag import ready
+
+        def doc(rel, id, title, tags, day, body):
+            p = self.cfg.path("library") / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": id, "title": title, "category": rel.split("/")[0], "source_type": "web", "trust": "external",
+                    "privacy": "external", "status": "active", "captured_at": day, "tags": tags}
+            p.write_text(pipeline.render_doc(head, f"# {title}\n\n{body}\n"), encoding="utf-8")
+            ready(self.cfg, rel, id, title, captured_at=day)
+        doc("dev/redis-a.md", "aaaaaa0001", "Redis 缓存穿透怎么防", ["Redis", "缓存"], "2026-12-01", "缓存穿透：查不到的键也缓存一个空值。")
+        doc("dev/redis-b.md", "bbbbbb0001", "Redis 持久化：RDB 和 AOF", ["Redis"], "2026-11-20", "部署时打开 AOF。")
+        doc("deploy/k8s.md", "cccccc0001", "Kubernetes 滚动发布", ["k8s", "部署"], "2026-11-10", "滚动发布时缓存要预热。")
+        doc("dev/py.md", "dddddd0001", "Python 描述符", ["Python"], "2026-10-01", "Python 的描述符协议。")
+        for i in range(52):
+            doc(f"dev/batch-{i:02d}.md", f"eeeeee{i:04d}", f"批量导入的第 {i} 篇", ["批量"], f"2026-0{1 + i // 10}-{10 + i % 10:02d}", "批量。")
+
+    def go(self, **job):
+        self.seed()
+        fake = HomeFlowE2E.fake_qmd
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)), \
+                mock.patch("kb.search._deep", lambda cfg, q, coll, n, flt, rerank: fake(self, cfg, "query", q, coll, n, flt)):
+            out = self.run_case("tag_search", **job)
+        self.assertEqual(out["menuAll"][:2], ["批量52 篇", "Redis2 篇"])                    # 只打了 #：用得最多的在前
+        self.assertEqual(len(out["menuAll"]), 6)
+        self.assertEqual(out["menuRe"], ["Redis2 篇"])
+        self.assertEqual(out["listed"]["chips"], ["#Redis"])
+        self.assertEqual(out["listed"]["input"], "")
+        self.assertEqual(out["listed"]["title"], "带标签“Redis”的 2 篇 · 新的在前")
+        self.assertEqual(out["listed"]["rows"], ["Redis 缓存穿透怎么防", "Redis 持久化：RDB 和 AOF"])
+        self.assertEqual(out["listed"]["sort"], 0)                                           # 只列出时没有排序
+        self.assertEqual(out["listed"]["placeholder"], "回车列出，或输入词筛选")
+        self.assertRegex(out["inTag"]["title"], r"^1 条结果 · [\d.]+ 秒 · 关键词 · 只在带标签“Redis”的文档里$")
+        self.assertEqual(out["inTag"]["rows"], ["Redis 缓存穿透怎么防"])                    # 讲缓存的 k8s 那篇不带这个标签
+        self.assertEqual(out["missIn"]["text"], "带标签“Redis”的文档里没有找到")
+        self.assertEqual(out["missIn"]["buttons"], ["只列出带“Redis”的", "不限标签再找", "用语义检索再找一次"])
+        self.assertEqual(out["relisted"], ["Redis 缓存穿透怎么防", "Redis 持久化：RDB 和 AOF"])
+        self.assertEqual(out["afterBackspace"], [])
+        self.assertEqual(out["inline"]["chips"], ["#k8s"])
+        self.assertEqual(out["inline"]["rows"], ["Kubernetes 滚动发布"])
+        self.assertEqual(out["onEnter"]["chips"], ["#Redis"])
+        self.assertEqual(out["onEnter"]["input"], "部署")
+        self.assertEqual(out["onEnter"]["rows"], ["Redis 持久化：RDB 和 AOF"])
+        self.assertEqual(out["afterRecent"], ["/最近"])
+        self.assertEqual(out["unknown"]["text"], "没有文档带标签“没有这个”")
+        self.assertEqual(out["unknown"]["buttons"], ["把 没有这个 当作词来找"])
+        self.assertEqual(out["asWord"], ["没有这个", []])
+        self.assertEqual(out["readerTags"], ["标签", "#Python"])
+        self.assertEqual(out["fromReader"]["chips"], ["#Python"])
+        self.assertEqual(out["fromReader"]["rows"], ["Python 描述符"])
+        self.assertEqual(out["canon"], ["#Redis"])                                            # 输入 #redis，小块换成库里的写法
+        self.assertEqual(out["cap"]["title"], "带标签“批量”的 50 篇 · 新的在前 · 只列出最新的 50 篇，加上词可以在里面找")
+        self.assertEqual(len(out["cap"]["rows"]), 50)
+        self.assertEqual(out["cap"]["rows"][0], "批量导入的第 51 篇")
+        self.assertEqual(out["addMode"], [])                                                  # 进添加模式时去掉标签小块
+        self.assertEqual({k: v for k, v in out["overflow"].items() if not v}, {})
+        return out
+
+    def test_desktop_light(self):
+        out = self.go()
+        self.assertIn("# 按标签找", out["slashFoot"])
+
+    def test_phone_dark(self):
+        self.go(scheme="dark", **PHONE)
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")

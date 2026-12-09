@@ -528,6 +528,7 @@ function parseLinkLine(line) {
 function Home() {
   const files = [];
   let add = false, busy = false, big = false, tagsEdited = false, rPending = false, rTimer = 0, rKey = '', rEdited = false, rPast = false, cmd = null, cat = '', later = false, imp = false, pvTimer = 0, pvKey = '', noteEdited = false, searched = false, menuSel = 0, menuItems = [];
+  let tag = '', tagItems = [], tagKey = null, tagTimer = 0;        // 查找时的标签小块（T40）：一次一个；标签菜单最近一次取到的候选
   const cats = () => ((state.me && state.me.categories) || []).filter(c => c.name !== '_collections');
 
   const plus = h('button', { class: 'ic plus', 'aria-pressed': 'false', onclick: () => setMode(!add) }, icon('plus'));
@@ -677,11 +678,11 @@ function Home() {
     }
   }
   function drawChips() {
-    const mk = (text, drop) => h('span', { class: 'cmdchip' }, '/' + text, h('button', { 'aria-label': '去掉 /' + text, onclick: () => { drop(); drawChips(); update(); ta.focus(); } }, icon('x', 's14')));
-    chipsEl.replaceChildren(...[imp ? mk('导入', () => { imp = false; }) : null, later ? mk('待看', () => { later = false; }) : null,
-      cmd ? mk(cmd[0], () => { cmd = null; }) : null, cat ? mk(cat, () => { cat = ''; }) : null].filter(Boolean));
+    const mk = (text, drop) => h('span', { class: 'cmdchip' }, text, h('button', { 'aria-label': '去掉 ' + text, onclick: () => { drop(); drawChips(); update(); ta.focus(); } }, icon('x', 's14')));
+    chipsEl.replaceChildren(...[imp ? mk('/导入', () => { imp = false; }) : null, later ? mk('/待看', () => { later = false; }) : null,
+      cmd ? mk('/' + cmd[0], () => { cmd = null; }) : null, cat ? mk('/' + cat, () => { cat = ''; }) : null, tag ? mk('#' + tag, () => { tag = ''; }) : null].filter(Boolean));
     laterBox.checked = later;
-    if (!add) ta.placeholder = cmd && cmd[0] === '回顾' ? '后面可以跟天数，例如 30' : cmd && cmd[0] === '排行' ? '在项目里找，例如 rag' : '搜索，或输入 / 使用命令';
+    if (!add) ta.placeholder = cmd && cmd[0] === '回顾' ? '后面可以跟天数，例如 30' : cmd && cmd[0] === '排行' ? '在项目里找，例如 rag' : tag ? '回车列出，或输入词筛选' : '搜索，或输入 / 使用命令';
     fType.value = cmd && cmd[4] ? cmd[4] : ''; fCat.value = cat; aCat.value = cat;
     markFilters();
   }
@@ -689,6 +690,7 @@ function Home() {
     if (on && !state.me) return loginDialog();
     if (on && !can('write')) return toast('这个令牌只有读权限，不能添加', true);
     add = on; box.classList.toggle('add', on); plus.setAttribute('aria-pressed', String(on));
+    if (on && tag) { tag = ''; drawChips(); }              // 添加时的 #词 是给网址打标签，不是查找的标签小块
     plus.title = on ? '回到查找（Esc）' : '添加（Ctrl+I）'; plus.setAttribute('aria-label', plus.title);
     ta.placeholder = on ? '粘贴链接、写点什么，或拖入文件' : '搜索，或输入 / 使用命令';
     if (!on) { setBig(false); files.length = 0; imp = false; drawChips(); }
@@ -905,12 +907,15 @@ function Home() {
     }, 400);
   }
   const b64 = file => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('读取文件失败：' + file.name)); r.readAsDataURL(file); });
-  function reset() { ta.value = ''; files.length = 0; note.value = ''; tags.value = ''; topic.value = ''; priv.checked = false; noteEdited = false; tagsEdited = false; vLabel.value = ''; vState = null; rEdited = false; rPast = false; rKey = ''; rDue.value = ''; rRecur.value = ''; rHint.textContent = ''; cmd = null; cat = ''; later = false; imp = false; pvKey = ''; preview.hidden = true; drawChips(); update(); }
+  function reset() { ta.value = ''; files.length = 0; note.value = ''; tags.value = ''; topic.value = ''; priv.checked = false; noteEdited = false; tagsEdited = false; vLabel.value = ''; vState = null; rEdited = false; rPast = false; rKey = ''; rDue.value = ''; rRecur.value = ''; rHint.textContent = ''; cmd = null; cat = ''; tag = ''; later = false; imp = false; pvKey = ''; preview.hidden = true; drawChips(); update(); }
 
   /* ----- 斜杠命令菜单 ----- */
   function menu() {
+    const typing = add ? null : hashTyping(ta.value);
+    if (typing !== null) return tagMenu(typing);
     const m = /^\/(\S*)$/.exec(ta.value);
     if (!m) return closeMenu();
+    slash.setAttribute('aria-label', '命令');
     const k = m[1].toLowerCase();
     const hit = matchCommands(k, add);
     const hitCats = cats().filter(c => !k || c.name.toLowerCase().startsWith(k));
@@ -933,12 +938,61 @@ function Home() {
       ...off.map(c => opt(CMD_ICON[c[0]], c[0], why(c), '', false, null)),
       hitCats.length ? h('div', { class: 'menu-label' }, '分类') : null,
       ...hitCats.map(c => opt('folder', c.name, (add ? '存到这个分类' : '只在这个分类里找') + (c.description ? ' · ' + c.description : ''), '', true, { cat: c.name }))),
-      h('div', { class: 'foot' }, h('span', {}, h('kbd', {}, '↑'), ' ', h('kbd', {}, '↓'), ' 选择'), h('span', {}, h('kbd', {}, 'Enter'), ' 确认'), h('span', {}, h('kbd', {}, 'Esc'), ' 关闭')));
+      menuFoot(!add));
     slash.hidden = false; ta.setAttribute('aria-expanded', 'true');
     const cur = slash.querySelector('.opt.sel'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
   }
-  function closeMenu() { slash.hidden = true; menuSel = 0; ta.setAttribute('aria-expanded', 'false'); }
+  const menuFoot = hashHint => h('div', { class: 'foot' }, h('span', {}, h('kbd', {}, '↑'), ' ', h('kbd', {}, '↓'), ' 选择'), h('span', {}, h('kbd', {}, 'Enter'), ' 确认'), h('span', {}, h('kbd', {}, 'Esc'), ' 关闭'),
+    hashHint ? h('span', {}, h('kbd', {}, '#'), ' 按标签找') : null);
+  /* 标签菜单（T40）：输入框末尾在打“#词”时，列出名字里有这几个字的已有标签，开头就对上的在前，其次按篇数 */
+  function tagMenu(w) {
+    clearTimeout(tagTimer);
+    const draw = () => {
+      if (hashTyping(ta.value) !== w) return;
+      const k = w.toLowerCase();
+      menuItems = tagItems.map(t => ({ tag: t.name }));
+      if (!menuItems.length) return closeMenu();
+      menuSel = Math.min(menuSel, menuItems.length - 1);
+      const name = n => { const i = k ? n.toLowerCase().indexOf(k) : -1; return i < 0 ? n : [n.slice(0, i), h('mark', {}, n.slice(i, i + k.length)), n.slice(i + k.length)]; };
+      slash.setAttribute('aria-label', '标签');
+      slash.replaceChildren(h('div', { class: 'list' }, h('div', { class: 'menu-label' }, '标签'),
+        ...tagItems.map((t, i) => h('div', { class: 'opt' + (i === menuSel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === menuSel),
+          onmousedown: e => { e.preventDefault(); pick({ tag: t.name }); } }, icon('tag'), h('b', {}, name(t.name)), h('span', {}, `${t.count} 篇`)))), menuFoot(false));
+      slash.hidden = false; ta.setAttribute('aria-expanded', 'true');
+      const cur = slash.querySelector('.opt.sel'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+    };
+    if (tagKey === w) return draw();                       // 上下键移动时不重新请求
+    tagTimer = setTimeout(async () => {
+      try {
+        const r = await api('GET', '/v1/tags?limit=' + (w ? 50 : 8) + '&q=' + encodeURIComponent(w));
+        if (hashTyping(ta.value) !== w) return;
+        const k = w.toLowerCase();
+        tagKey = w; menuSel = 0;
+        tagItems = r.tags.map((t, i) => [t, i]).sort((a, b) => (b[0].name.toLowerCase().startsWith(k) - a[0].name.toLowerCase().startsWith(k)) || a[1] - b[1]).map(x => x[0]).slice(0, 8);
+        draw();
+      } catch (e) { closeMenu(); }
+    }, 150);
+  }
+  /* 换上一个标签小块：和“最近、待看、提醒、加密、排行、回顾”这些列表命令不一起用 */
+  function setTag(name) {
+    tag = name; later = false;
+    if (cmd && !cmd[4]) cmd = null;
+    drawChips(); update();
+  }
+  /* 结果、阅读区、回顾页里点一个标签：只用这个标签列出 */
+  function byTag(name) {
+    cmd = null; cat = ''; later = false; ta.value = ''; closeMenu();
+    setTag(name); window.scrollTo({ top: 0 }); submit();
+  }
+  function closeMenu() { slash.hidden = true; menuSel = 0; tagKey = null; ta.setAttribute('aria-expanded', 'false'); }
   function pick(item, rest) {
+    if (item.tag) {
+      ta.value = ta.value.replace(/(^|[\s,，、;；])[#＃][^\s#＃,，、;；]*\s?$/u, '$1').replace(/[\s,，、;；]+$/u, '').trim();
+      closeMenu(); setTag(item.tag); ta.focus();
+      if (!ta.value) submit();
+      return;
+    }
+    if (item.cmd && !item.cmd[4]) tag = '';               // 列表命令（最近、待看、提醒……）和标签小块不一起用
     if (item.cat) cat = item.cat;
     else if (item.cmd[0] === '待看') later = true;
     else if (item.cmd[0] === '导入') { if (add) imp = true; else toast('导入只能在添加时用：先点左边的加号'); }
@@ -946,6 +1000,14 @@ function Home() {
     else cmd = item.cmd;
     ta.value = rest || ''; closeMenu(); drawChips(); update(); ta.focus();
     if (!add && item.cmd && ['最近', '待看', '排行', '回顾'].includes(item.cmd[0]) && !ta.value) submit();
+  }
+  /* “#词”后面打了空格：标签菜单里正好有这个名字（不分大小写），等于选中 */
+  function inlineTag() {
+    const m = add ? null : /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{1,40})\s$/u.exec(ta.value);
+    const hit = m && tagKey === m[2] && tagItems.find(t => t.name.toLowerCase() === m[2].toLowerCase());
+    if (!hit) return false;
+    pick({ tag: hit.name });
+    return true;
   }
   /* 直接敲完“/g ”这样的命令加空格，也算选中 */
   function inlineCmd() {
@@ -965,21 +1027,29 @@ function Home() {
     if (!state.me) return loginDialog();
     closeMenu(); inLinkList = false;
     if (add) return doAdd();
-    const q = ta.value.trim();
+    let q = ta.value.trim();
+    if (!tag && !later && !(cmd && !cmd[4])) {             // 没有标签小块时，输入里的第一个“#词”当作标签（T40）
+      const ht = hashTag(q);
+      if (ht.tag) { ta.value = q = ht.rest; setTag(ht.tag); }
+    }
     if (cmd && cmd[0] === '提醒') return doReminders(q, !!q);
     if (cmd && cmd[0] === '加密') return doVault(q);
     if (later || (cmd && cmd[0] === '最近')) return doRecent(q);
     if (cmd && cmd[0] === '排行') return doRepos(q);
     if (cmd && cmd[0] === '回顾') return doReview(q);
-    if (cmd && cmd[0] === '网址' && q) return doLinks(q);
-    if (!q) { if (cmd || cat) return doRecent('', true); return; }
+    if (cmd && cmd[0] === '网址' && q && !tag) return doLinks(q);
+    if (!q && !tag) { if (cmd || cat) return doRecent('', true); return; }
     searched = true; busy = true; update();
     out.replaceChildren(h('div', { class: 'section-title' }, h('span', { class: 'spinner' }), fDeep.checked ? '语义检索中，可能需要几十秒…' : '查找中…'), skeleton(3));
     const t0 = performance.now();
     try {
-      const res = await api('POST', '/v1/find', { query: q, n: 10, category: cat, type: cmd ? cmd[4] : '', trust: fTrust.value, deep: fDeep.checked, private: fPriv.checked ? 'both' : false, days: fDays.value, sort: fSort.value });
+      const limit = tag && !q ? 50 : 10;
+      const res = await api('POST', '/v1/find', { query: q, tag, n: limit, category: cat, type: cmd ? cmd[4] : '', trust: fTrust.value, deep: fDeep.checked, private: fPriv.checked ? 'both' : false, days: fDays.value, sort: fSort.value });
       const secs = ((performance.now() - t0) / 1000).toFixed(2);
-      if (!res.results.length) {
+      if (tag && res.tag && res.tag_docs && res.tag !== tag) { tag = res.tag; drawChips(); }     // 换成库里的写法：输入 #redis，库里是 Redis
+      const T = `“${res.tag || tag}”`;
+      if (!res.results.length && tag) out.replaceChildren(tagEmpty(res, q, T));
+      else if (!res.results.length) {
         /* 没有结果：给能直接点的下一步，而不只是一句“换个词” */
         const narrowed = !!(cmd || cat || fTrust.value || fDays.value);
         const steps = [
@@ -988,10 +1058,29 @@ function Home() {
           can('write') ? h('button', { class: 'btn sm ghost', onclick: () => { ta.value = ''; setMode(true); } }, '存一篇进来') : null].filter(Boolean);
         out.replaceChildren(empty('search', '没有找到', '换一组更少、更准的词；多个词之间是“且”的关系，每多一个结果就更少。', steps.length ? h('div', { class: 'row', style: 'justify-content:center' }, steps) : null));
       }
-      else out.replaceChildren(h('div', { class: 'section-title' }, h('span', {}, h('b', {}, `${res.results.length} 条结果`), ` · ${secs} 秒 · ${res.mode === 'query' ? '语义检索' : '关键词'}${fPriv.checked ? ' · 含私密' : ''}`), h('span', { class: 'spacer' }), fSort),
+      else out.replaceChildren(h('div', { class: 'section-title' }, res.mode === 'tag'
+        ? h('span', {}, h('b', {}, `带标签${T}的 ${res.results.length} 篇`), ` · 新的在前${fPriv.checked ? ' · 含私密' : ''}${res.results.length >= limit ? ` · 只列出最新的 ${limit} 篇，加上词可以在里面找` : ''}`)
+        : h('span', {}, h('b', {}, `${res.results.length} 条结果`), ` · ${secs} 秒 · ${res.mode === 'query' ? '语义检索' : '关键词'}${fPriv.checked ? ' · 含私密' : ''}${tag ? ` · 只在带标签${T}的文档里` : ''}`),
+        h('span', { class: 'spacer' }), res.mode === 'tag' ? null : fSort),
         h('div', { class: 'results' }, res.results.map(r => Result(r, !!r.private))));
     } catch (e) { out.replaceChildren(banner('bad', [h('b', {}, '查找没有成功。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => submit() }, '重试'))); }
     busy = false; update();
+  }
+  /* 带标签小块却没有结果（T40）：没有这个标签、带词没找到、只列出却是空的，各给能直接点的下一步 */
+  function tagEmpty(res, q, T) {
+    const btn = (text, fn, cls) => h('button', { class: 'btn sm' + (cls ? ' ' + cls : ''), onclick: fn }, text);
+    const row = steps => (steps = steps.filter(Boolean)).length ? h('div', { class: 'row', style: 'justify-content:center' }, steps) : null;
+    if (!res.tag_docs) {
+      const w = res.tag || tag;
+      return empty('tag', `没有文档带标签${T}`, '标签不分大小写。输入 # 和几个字，可以从已有的标签里选。',
+        row([btn(`把 ${w} 当作词来找`, () => { tag = ''; ta.value = (w + ' ' + q).trim(); drawChips(); submit(); })]));
+    }
+    if (q) return empty('search', `带标签${T}的文档里没有找到`, '换一组更少、更准的词，或者不限标签再找。',
+      row([btn(`只列出带${T}的`, () => { ta.value = ''; submit(); }), btn('不限标签再找', () => { tag = ''; drawChips(); submit(); }),
+        !fDeep.checked ? btn('用语义检索再找一次', () => { fDeep.checked = true; submit(); }) : null]));
+    const narrowed = !!(cmd || cat || fTrust.value || fDays.value);
+    return empty('tag', `这里没有列出带标签${T}的文档`, narrowed ? '它们都不在筛选的范围里。' : '备忘不在这里列出，用 /备忘 看；刚存的要等同步之后才有。',
+      narrowed ? row([btn('去掉筛选再找', () => { cmd = null; cat = ''; fTrust.value = ''; fDays.value = ''; drawChips(); submit(); })]) : null);
   }
   /* /最近：按天分组。后面跟数字是最近几天，跟文字是在标题和来源里找 */
   async function doRecent(q, byFilter) {
@@ -1065,7 +1154,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         const RV_KIND = { web: '网页', repo: '开源', note: '笔记', memo: '备忘', link: '网址' };
         parts.push(h('div', { class: 'rv-row', 'data-row': 'kinds' }, h('span', { class: 'lbl' }, '存了什么'), a.by_kind.map(k => h('span', { class: 'tag' }, `${RV_KIND[k.kind] || KIND[k.kind] || k.kind} ${k.count}`))));
         if (a.tags.length) parts.push(h('div', { class: 'rv-row', 'data-row': 'tags' }, h('span', { class: 'lbl' }, '常用标签'),
-          a.tags.map(t => h('button', { class: 'chip static', title: `在全部内容里找“${t.name}”`, onclick: () => { cmd = null; later = false; cat = ''; ta.value = t.name; drawChips(); submit(); } }, t.name, h('em', {}, String(t.count))))));
+          a.tags.map(t => h('button', { class: 'chip static', title: `列出带标签“${t.name}”的文档`, onclick: () => byTag(t.name) }, t.name, h('em', {}, String(t.count))))));
       }
       if (l.oldest.length) parts.push(h('div', { class: 'section-title' }, '放得最久的待看', h('span', { class: 'spacer' })),
         h('div', { class: 'results', 'data-list': 'oldest' }, l.oldest.map(it => Result({ id: it.status === 'archived' ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, site: /^https?:\/\//i.test(it.source || '') ? hostOf(it.source) : '', whenText: `放了 ${it.days} 天`, later: 1 }, false))));
@@ -1205,7 +1294,10 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
           /^https?:\/\//i.test(r.source_url || '') ? h('a', { class: 'btn sm ghost', href: r.source_url, target: '_blank', rel: 'noopener noreferrer' }, icon('ext', 's16'), '打开来源') : null);
       } catch (e) { sp.remove(); body.append(banner('bad', e.message, h('button', { class: 'btn sm', onclick: ev => { ev.target.closest('.banner').remove(); load(params, append); } }, '重试'))); }
     }
-    reader.append(body, rel, foot);
+    /* 这篇的标签（T40）：点一个就用它列出 */
+    const tagRow = (r.tags || []).length ? h('div', { class: 'reader-tags' }, h('span', { class: 'lbl' }, '标签'),
+      r.tags.slice(0, 10).map(t => h('button', { class: 'chip static', title: `列出带标签“${t}”的文档`, onclick: () => byTag(t) }, '#' + t))) : null;
+    reader.append(...[body, tagRow, rel, foot].filter(Boolean));
     const title = h('button', { class: 'result-title', 'aria-expanded': 'false', disabled: !handle, onclick: () => {
       reader.hidden = !reader.hidden; title.setAttribute('aria-expanded', String(!reader.hidden));
       if (!loaded) {
@@ -1350,7 +1442,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     update(); ta.focus(); refreshCounts();
   }
 
-  ta.addEventListener('input', () => { if (!inlineCmd()) { menu(); update(); } });
+  ta.addEventListener('input', () => { if (!inlineCmd() && !inlineTag()) { menu(); update(); } });
   ta.addEventListener('keydown', e => {
     if (e.isComposing) return;
     const open = !slash.hidden;
@@ -1358,9 +1450,9 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     else if (open && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); if (menuItems[menuSel]) pick(menuItems[menuSel]); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
     else if (e.key === 'Enter' && !add && !e.shiftKey) { e.preventDefault(); submit(); }
-    else if (e.key === 'Backspace' && !ta.value && (cmd || cat || later || imp)) { if (cat) cat = ''; else if (cmd) cmd = null; else if (later) later = false; else imp = false; drawChips(); update(); }
+    else if (e.key === 'Backspace' && !ta.value && (tag || cmd || cat || later || imp)) { if (tag) tag = ''; else if (cat) cat = ''; else if (cmd) cmd = null; else if (later) later = false; else imp = false; drawChips(); update(); }
     else if (e.key === 'Escape') {
-      if (open) closeMenu(); else if (big) setBig(false); else if (ta.value || files.length || cmd || cat || later || imp) reset(); else if (add) setMode(false);
+      if (open) closeMenu(); else if (big) setBig(false); else if (ta.value || files.length || cmd || cat || tag || later || imp) reset(); else if (add) setMode(false);
       else if (searched) { searched = false; out.replaceChildren(); update(); }
       else if (state.mini) window.close();       // 小窗口：逐层退到头之后再按一次就关窗口（脚本开的窗口才关得掉）
     }
@@ -1417,7 +1509,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       const c = CMDS.find(x => x[0] === name);
       const n = name === '待看' ? counts.later : name === '提醒' ? dueCount : 0;
       return h('button', { 'data-cmd': name, 'aria-label': name + (n ? `，${n} 条` : ''), onclick: () => {
-        if (name === '待看') later = true; else cmd = c;
+        tag = ''; if (name === '待看') later = true; else cmd = c;
         drawChips(); if (name === '开源') doRecent('', true); else submit();
       } }, icon(CMD_ICON[name], 's16'), name, n ? h('em', { class: name === '提醒' ? 'hot' : '' }, n > 99 ? '99+' : String(n)) : null);
     }));

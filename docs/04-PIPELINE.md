@@ -586,11 +586,11 @@ keywords: […]
 1. 查询预处理：去掉每个词前导的 `-`（否则被 qmd 当成选项）。查询和 `tag` 都是空的才报错。
 2. 集合：`[qmd] collection`（默认 `tech-kb`）；`private=True` 用 `private_collection`（`private-kb`）。
 3. 过滤条件（`_filter`）：`category`、`source_type`、`trust` 各是一个 `eq`，多个用 `and`。
-   - **按标签**〔T39〕（`tag`）：`search.tagged` 从 `tags.load_index` 的头部（全部文档，含网址和清单；镜像客户端是 `mirror.json` 的 `heads` 盖过的）里找带这个标签的。标签按 `kb tags` 的规则认（`index.key`，别名先换成它指向的写法，`store` 给了时也认 `kb tags alias` 记下的）；`private` 为假只要非私密的，为真只要私密的。
+   - **按标签**〔T39〕（`tag`）：`search.tagged` 从 `tags.load_index` 的头部（全部文档，含网址和清单；镜像客户端是 `mirror.json` 的 `heads` 盖过的）里找带这个标签的。标签按 `kb tags` 的规则认（`index.key`，别名先换成它指向的写法，`store` 给了时也认 `kb tags alias` 记下的；别名是后来才记的、文档上还是原来的写法时，原来那个写法的也算〔T40〕）；`private` 为假只要非私密的，为真只要私密的。
    - 带查询词：这些文档的 ID 写成 `{"field": "id", "operator": "in", "value": [...]}`（`_tag_filter`；每组 `IN_MAX` = 64 个，多组用 `or`，最多 `OR_MAX` = 32 组，是 QMD 的上限），和上面的条件 `and` 起来。放不下或者有文档没有 ID 时不交给 QMD，取 25 条。QMD 给回来之后再按 ID 或路径筛一遍。
    - 不带查询词：不问 QMD。`_listing` 读这些文档的检索文件（只要已经同步了的），做成和 QMD 结果一样的行（标题取正文第一个一级标题，没有分数），`mode` 是 `tag`；第 9 步换成按 `category`、`source_type`、`trust` 筛，第 10 步按日期倒序。
    - 结果里另带 `tag`（展示用的写法）和 `tag_docs`（带这个标签的篇数）。一篇都没有时 `format_results` 说“没有文档带标签 X”。
-4. 取多少条：`n` 限制在 1–20；开了属性微调取 `min(n + 5, 25)`；按时间筛或排（`days`、`newest`）取 25。
+4. 取多少条：`n` 限制在 1–20（`N_MAX`；只带标签、不带查询词时 1–50，`TAG_N_MAX`〔T40〕）；开了属性微调取 `min(n + 5, 25)`；按时间筛或排（`days`、`newest`）取 25。
 5. **关键词**（默认）：`qmd search <q> -c <集合> --format json -n <条数> [--filter …]`，超时 30 秒。
 6. **语义**（`--deep`，或关键词没有结果且 `[qmd] deep_fallback` 为真）：`_deep`
    - 常驻 QMD 在运行（`qmdd.info`）：`POST http://127.0.0.1:<daemon_port>/query`，`{"searches": [{"type": "lex", "query": q}, {"type": "vec", "query": q}], "collections": [集合], "limit": n, "rerank": 布尔}`。

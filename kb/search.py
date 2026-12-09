@@ -85,21 +85,24 @@ def _filter(category: str | None, source_type: str | None, trust: str | None) ->
     return conds[0] if len(conds) == 1 else {"operator": "and", "operands": conds}
 
 
+N_MAX, TAG_N_MAX = 20, 50   # 查找最多 20 条；只按标签列出时最多 50 篇（网页一次列出来）
 IN_MAX, OR_MAX = 64, 32       # QMD 过滤条件的上限：in 的列表最多 64 个值，and/or 最多 32 项
 
 
 def tagged(cfg: Config, tag: str, store: Any = None, private: bool = False) -> tuple[str, dict[str, dict[str, Any]]]:
     """带这个标签的文档（T39）：(展示用的写法, {相对路径: 头部})。标签按 kb tags 的规则认（不分大小写，
     区分大小写的那几个词除外；别名认成它指向的标签）。范围是库里全部文档，含网址和清单。
-    private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。"""
+    private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。
+    别名是后来才记的、文档上还是原来的写法（还没有合并）时，原来那个写法的也算（T40：网页的标签菜单里列的是文档上的写法）。"""
     from . import tags as T
     index = T.load_index(cfg, store)
     name = T.clean(tag)
     target = index.aliases.get(T.alias_key(name))
     key = index.key(target or name)
-    shown = index.tags[key].name if key in index.tags else (target or name)
+    keys = {k for k in (key, index.key(name)) if k}
+    shown = index.tags[key].name if key in index.tags else (index.tags[index.key(name)].name if index.key(name) in index.tags else (target or name))
     docs = {rel: h for rel, h in index.heads.items()
-            if key and (h.get("privacy") == "local") == private and any(index.key(t) == key for t in h.get("tags") or [])}
+            if keys and (h.get("privacy") == "local") == private and any(index.key(t) in keys for t in h.get("tags") or [])}
     return shown, docs
 
 
@@ -230,7 +233,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         raise KBError("查询不能为空")
     coll = cfg["qmd"]["private_collection"] if private else cfg["qmd"]["collection"]
     flt = _filter(category, source_type, trust)
-    n = max(1, min(int(n), 20))
+    n = max(1, min(int(n), TAG_N_MAX if tag and not q else N_MAX))
     t0 = time.time()
     use_rescore = rescore and cfg["search"].get("rescore", True)
     ask = min(n + 5, 25) if use_rescore else n        # 多要几条，微调排序后再截
@@ -289,9 +292,11 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                 "unverified_count": m.get("unverified_count"), "line": r.get("line"),
                 "snippet": re.sub(r"^@@[^\n]*\n", "", r.get("snippet") or "").strip()}
         for k in ("source_url", "repo", "stars", "pushed_at", "archived", "stale", "note", "verified_at",
-                  "applies_to", "link_dead", "excerpt", "captured_at", "origin_url", "origin_title", "code_blocks"):
-            if m.get(k) not in (None, ""):
+                  "applies_to", "link_dead", "excerpt", "captured_at", "origin_url", "origin_title", "code_blocks", "tags"):
+            if m.get(k) not in (None, "", []):
                 item[k] = m[k]
+        if "tags" in item:                                 # 头部里现在的标签（T37 的 fresh_head）；网页阅读区里点了按标签列出
+            item["tags"] = [str(t) for t in (item["tags"] if isinstance(item["tags"], list) else [item["tags"]])]
         results.append(item)
     if log:
         rec = {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,

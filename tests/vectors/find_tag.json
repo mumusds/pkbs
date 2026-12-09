@@ -1,0 +1,111 @@
+{
+ "note": "查找时输入里的“#词”：按这个标签找（docs/10 的 T40）。网页 kb/web/rules.js 的 hashTag(text) 返回 {tag, rest}；hashTyping(text) 是输入框末尾正在打的那个词（标签菜单用），不是时是 null。",
+ "cases": [
+  {
+   "input": "#Redis",
+   "tag": "Redis",
+   "rest": "",
+   "typing": "Redis",
+   "why": "只有一个标签：按回车就是列出带它的"
+  },
+  {
+   "input": "缓存 #Redis",
+   "tag": "Redis",
+   "rest": "缓存",
+   "typing": "Redis"
+  },
+  {
+   "input": "#Redis 缓存 过期",
+   "tag": "Redis",
+   "rest": "缓存 过期",
+   "typing": null
+  },
+  {
+   "input": "＃待读",
+   "tag": "待读",
+   "rest": "",
+   "typing": "待读",
+   "why": "中文输入法打出来的全角 #"
+  },
+  {
+   "input": "缓存，#Redis",
+   "tag": "Redis",
+   "rest": "缓存",
+   "typing": "Redis",
+   "why": "逗号后面也算词首；剩下的文字两头不留逗号"
+  },
+  {
+   "input": "#Redis，缓存",
+   "tag": "Redis",
+   "rest": "缓存",
+   "typing": null
+  },
+  {
+   "input": "#123 #k8s",
+   "tag": "k8s",
+   "rest": "#123",
+   "typing": "k8s",
+   "why": "纯数字的像是编号，不是标签"
+  },
+  {
+   "input": "#a #b",
+   "tag": "a",
+   "rest": "#b",
+   "typing": "b",
+   "why": "一次只认一个标签：取第一个，后面的照旧是查询词"
+  },
+  {
+   "input": "C# 入门",
+   "tag": "",
+   "rest": "C# 入门",
+   "typing": null,
+   "why": "# 不在词首"
+  },
+  {
+   "input": "abc#def",
+   "tag": "",
+   "rest": "abc#def",
+   "typing": null
+  },
+  {
+   "input": "# 空格",
+   "tag": "",
+   "rest": "# 空格",
+   "typing": null,
+   "why": "# 后面没有字"
+  },
+  {
+   "input": "缓存 #",
+   "tag": "",
+   "rest": "缓存 #",
+   "typing": "",
+   "why": "只打了 #：菜单列出用得最多的"
+  },
+  {
+   "input": "#Re",
+   "tag": "Re",
+   "rest": "",
+   "typing": "Re"
+  },
+  {
+   "input": "#Redis ",
+   "tag": "Redis",
+   "rest": "",
+   "typing": null,
+   "why": "后面打了空格：不再是正在打的词"
+  },
+  {
+   "input": "#C++ 模板",
+   "tag": "C++",
+   "rest": "模板",
+   "typing": null
+  },
+  {
+   "input": "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "tag": "",
+   "rest": "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "typing": null,
+   "why": "标签最长 40 个字符"
+  }
+ ]
+}
