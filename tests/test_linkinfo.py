@@ -68,9 +68,10 @@ class LinkInfoTest(LinkCase):
         self.enrich()
         (req,) = self.link_calls()
         for part in (f"【网址】{URL}", "【标题】uv：Python 包管理器", "【描述】页面的描述", "【用户说明】我的说明", "【正文开头】\n正文开头的一段",
-                     "【已有标签】（后面的数字是用过几次）"):
+                     "【已有标签】\n"):
             self.assertIn(part, req["text"])
-        self.assertIn("Python(1)", req["text"])
+        self.assertIn("Python", req["text"])
+        self.assertNotIn("Python(1)", req["text"])                             # T34：不带用过几次
         self.assertIn("给网址写简介", quick.LINK_SYSTEM)
         self.save(url="https://example.com/bare", title="只有标题")
         self.enrich()

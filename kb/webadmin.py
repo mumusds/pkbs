@@ -581,7 +581,8 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
         tagged: tuple[str, ...] = ()
         if word:                                           # 筛选词正好是一个标签：把用了它的文档也列出来
             from . import tags as T
-            info = T.load_index(app.cfg, app.store).tags.get(T.norm_key(word))
+            index = T.load_index(app.cfg, app.store)
+            info = index.tags.get(index.key(word))
             tagged = tuple(info.docs) if info else ()
         rows, total = app.store.items_page(q.get("status") or None, word or None,
                                            limit, max(0, num(q.get("offset"), 0, "offset")),

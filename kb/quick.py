@@ -281,7 +281,8 @@ LINK_SYSTEM = """你是个人知识库的入库编辑，现在给网址写简介
 
 1. summary：一句话说明这个网页是什么、有什么用（不超过 40 字）。信息不够判断时返回空字符串。
 2. tags：3 到 6 个标签。
-   - 先看【已有标签】。里面有意思相同或足够贴切的，必须照抄它的写法，不要另造同义的新写法。
+   - 先看【已有标签】。说的就是这个网页的，照抄它的写法，不要另造同义的新写法。
+     大小写不同可能是不同的词（ReAct 和 React）：不是同一个东西就不要照抄。
    - 确实没有合适的才新建：写具体的技术名词、产品名或主题词，不要写“网站”“收藏”“链接”这类泛词。
    - 信息不够判断时返回空数组。
 
@@ -356,7 +357,7 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     text = "\n".join((desc, note, excerpt))
     cands = tagmod.candidates(cfg, index, text, title, external=llm.name == "external",
                               limit=int(cfg["tags"].get("max_candidates") or 40))
-    user = ("【已有标签】（后面的数字是用过几次）\n" + "、".join(f"{n}({c})" for n, c in cands) + "\n\n" if cands else "")
+    user = ("【已有标签】\n" + "、".join(n for n, _ in cands) + "\n\n" if cands else "")
     user += f"【网址】{url}\n"
     for name, value in (("标题", title), ("描述", desc), ("用户说明", note), ("用户给的标签", "、".join(mine))):
         if value:
@@ -374,7 +375,7 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     tags = [t for t in tagmod.normalize(cfg, index, a.get("tags"), from_model=True) if tagmod.alias_key(t) not in stop]
     if not summary and not tags:
         return done("模型没有给出简介和标签")
-    tags = tagmod.combine(mine, tags, limit=10)          # 用户给的在前，模型补的在后
+    tags = tagmod.combine(mine, tags, limit=10, exact=index.exact)          # 用户给的在前，模型补的在后
     extra = (f"\n  简介：{summary}" if summary else "") + (f"\n  标签：{'、'.join(tags)}" if tags else "")
     body = body[:hit.end()] + extra + rest
     topic = [str(t) for t in meta.get("tags") or []][:1]

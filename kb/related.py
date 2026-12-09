@@ -78,9 +78,10 @@ def similar_text(target: dict[str, Any], cand: dict[str, Any]) -> Signal | None:
     return (SIM_BASE - SIM_STEP * d, "内容相近") if d <= SIM_MAX_DISTANCE else None
 
 
-def same_tags(target: dict[str, Any], cand: dict[str, Any], counts: dict[str, int]) -> Signal | None:
+def same_tags(target: dict[str, Any], cand: dict[str, Any], counts: dict[str, int],
+              exact: frozenset[str] = tagmod.EXACT) -> Signal | None:
     """共同标签。越少见的标签越值钱：每个的分是 1 / log2(2 + 这个标签的篇数)。"""
-    mine = {tagmod.norm_key(t): t for t in cand.get("tags") or []}
+    mine = {tagmod.norm_key(t, exact): t for t in cand.get("tags") or []}
     shared = sorted(((counts.get(k, 1), str(mine[k])) for k in target["tag_keys"] if k in mine))
     if not shared:
         return None
@@ -150,19 +151,20 @@ def related(cfg: Config, store: Any, item_id: str, *, n: int = N_DEFAULT, privat
         _, body = read_frontmatter(cfg.path("library") / target["path"])
     except OSError:
         body = ""
-    target = {**target, "body": body.lower(), "tag_keys": [tagmod.norm_key(t) for t in target.get("tags") or []],
+    exact = tagmod.case_sensitive(cfg)
+    target = {**target, "body": body.lower(), "tag_keys": [tagmod.norm_key(t, exact) for t in target.get("tags") or []],
               "urls": {_page(linklist.source_key(u.rstrip(".,;:!?"))) for u in linklist.URL_RE.findall(body)}}
     counts: dict[str, int] = {}
     for d in docs.values():                                   # 每个标签在看得到的文档里有几篇
         if d.get("tagged"):
-            for k in {tagmod.norm_key(t) for t in d.get("tags") or []}:
+            for k in {tagmod.norm_key(t, exact) for t in d.get("tags") or []}:
                 counts[k] = counts.get(k, 0) + 1
     out = []
     for doc_id, cand in docs.items():
         if doc_id == item_id or cand.get("source_type") in SKIP_TYPES or not cand.get("tagged"):
             continue
         found = [s for s in (same_page(target, cand), mentions(target, cand), similar_text(target, cand),
-                             same_tags(target, cand, counts), same_site(target, cand)) if s]
+                             same_tags(target, cand, counts, exact), same_site(target, cand)) if s]
         score = min(MAX_SCORE, sum(s for s, _ in found))
         if score < MIN_SCORE - 1e-9:
             continue

@@ -289,7 +289,7 @@ class PromptTest(TagCase):
         self.assertNotIn("【已有标签】", self.last()["text"])
         self.assertNotIn("【标签示例】", self.last()["text"])
         self.add(2)
-        self.assertEqual(sorted(self.last()["candidates"]), ["Docker(1)", "Kubernetes(1)"])
+        self.assertEqual(sorted(self.last()["candidates"]), ["Docker", "Kubernetes"])         # T34：不带用过几次
         self.assertLess(self.last()["text"].index("【已有标签】"), self.last()["text"].index("【来源】"))
 
     def test_examples_in_prompt(self):
@@ -324,6 +324,189 @@ class PromptTest(TagCase):
         self.assertIn("英文文章保留英文标题，不要翻译", pipeline.ANALYZE_SYSTEM)      # T32：英文标题被译成中文
         self.assertIn("在前面补上产品或主题名", pipeline.ANALYZE_SYSTEM)              # 只说“沿用”时会得到“Pods”“13.1. Introduction”
         self.assertIn("【已有标签】", pipeline.ANALYZE_SYSTEM)
+
+
+class CommonTagsTest(TagCase):
+    """T34：用得多的标签（常用词）只在和这篇对得上时进候选，不拿来补名额。"""
+    def keys(self, index):
+        return {index.tags[k].name for k in index.common()}
+
+    def test_threshold(self):
+        for i in range(10):
+            self.put(i, ["三篇"] if i < 3 else ["两篇"] if i < 5 else [f"别的{i}"])
+        self.put(50, [])                                       # 没有标签的不算进分母
+        self.put(51, [])
+        self.assertEqual(self.keys(self.index()), {"三篇"})     # 不少于 3 篇，也不少于 10 篇的 10%
+        for i in range(10, 40):
+            self.put(i, [f"别的{i}"])
+        self.assertEqual(self.keys(self.index()), set())       # 40 篇的 10% 是 4 篇：三篇不够了
+        self.put(40, ["三篇"])
+        self.put(41, ["三篇"])
+        self.assertEqual(self.keys(self.index()), {"三篇"})                          # 42 篇里 5 篇
+
+    def test_external_counts_public_only(self):
+        for i in range(5):
+            self.put(i, [f"别的{i}"])
+        self.put(10, ["私事"], privacy="local", category="personal")
+        self.put(11, ["私事", "常见"], privacy="local", category="personal")
+        self.put(12, ["私事", "常见"], privacy="local", category="personal")
+        self.put(13, ["常见"])
+        self.assertEqual(self.keys(self.index()), {"私事", "常见"})
+        self.assertEqual(self.keys(self.index().public()), set())                  # 非私密里“常见”只有 1 篇
+        self.assertIn("常见", [n for n, _ in self.cand("无关", external=True)])
+        self.assertNotIn("常见", [n for n, _ in self.cand("无关", external=False)])
+
+    def cand(self, text, title="", **kw):
+        kw.setdefault("external", False)
+        return T.candidates(self.cfg, self.index(), text, title, **kw)
+
+    def small(self):
+        for i in range(10):
+            self.put(i, ["性能优化", f"词{i}"] if i < 4 else [f"词{i}"])
+
+    def test_small_library_only_when_related(self):
+        self.small()
+        got = [n for n, _ in self.cand("Python 描述符是怎么工作的", "Descriptor Guide")]
+        self.assertNotIn("性能优化", got)                                          # 全库不到 40 个也不全给
+        self.assertEqual(len(got), 10)                                             # 别的标签照旧全给
+        self.assertEqual(self.cand("讲这次的性能优化")[0][0], "性能优化")            # 正文里出现了
+        self.assertEqual(self.cand("别的", title="一次性能优化的记录")[0][0], "性能优化")
+        self.assertIn("性能优化", [n for n, _ in self.cand("先看性能，再谈优化")])   # 中文字面重合过半
+
+    def test_big_library_not_used_to_fill(self):
+        CandidatesTest.big(self)
+        for i in range(40):
+            self.put(20000 + i, ["数据库"])                     # 223 篇里 40 篇：常用词
+        self.assertIn("数据库", self.keys(self.index()))
+        got = self.cand("Redis 和 Kubernetes 还有 Go")
+        self.assertEqual(len(got), 40)
+        self.assertNotIn("数据库", [n for n, _ in got])                             # 用得最多，但不拿来补名额
+        rest = [c for _, c in got[3:]]
+        self.assertEqual(rest, sorted(rest, reverse=True))                         # 别的标签补名额照旧
+        self.assertEqual(rest[0], 5)
+        got = self.cand("把 Redis 当数据库用")
+        self.assertEqual(len(got), 40)
+        self.assertEqual({n for n, _ in got[:2]}, {"Redis", "数据库"})
+
+    def test_prompt_has_no_counts(self):
+        self.small()
+        section = T.prompt_sections(self.cfg, self.index(), "讲性能优化", "", category=None, external=False)
+        first, names = section.split("\n")[:2]
+        self.assertEqual(first, "【已有标签】")
+        self.assertNotRegex(names, r"\(\d+\)")
+        self.assertEqual(names.split("、")[0], "性能优化")
+
+    def test_prompt_sentences(self):
+        sys = pipeline.ANALYZE_SYSTEM
+        self.assertIn("说的就是这篇内容的，照抄它的写法", sys)
+        self.assertNotIn("意思相同或足够贴切的，必须照抄", sys)
+        self.assertIn("标签写这篇主要讲的东西。很多文章都沾边的词（比如“性能优化”“数据库”），只有这篇主要讲它时才用", sys)
+        self.assertIn("大小写不同可能是不同的词（ReAct 和 React）：不是同一个东西就不要照抄", sys)
+        self.assertIn("大小写不同可能是不同的词（ReAct 和 React）", quick.LINK_SYSTEM)
+        self.assertNotIn("必须照抄", quick.LINK_SYSTEM)
+
+
+class CaseSensitiveTest(TagCase):
+    """T34：ReAct 和 React 分开；其余标签仍然不分大小写。"""
+    def test_three_spellings(self):
+        self.put(1, ["ReAct"])
+        self.assertEqual(self.norm(["React"]), ["React"])                          # 以前会被改成库里的 ReAct
+        self.assertEqual(self.norm(["ReAct"]), ["ReAct"])
+        self.assertEqual(self.norm(["react"]), ["React"])
+        self.assertEqual(self.norm(["REACT"]), ["React"])
+        self.assertEqual(self.norm(["React", "ReAct"]), ["React", "ReAct"])        # 两个都留
+        self.put(2, ["React"])
+        index = self.index()
+        self.assertEqual(sorted(t.name for t in index.tags.values()), ["ReAct", "React"])
+        self.assertEqual(self.norm(["ReAct", "react"]), ["ReAct", "React"])
+        self.assertEqual(T.combine(["ReAct"], ["React", "react"], exact=index.exact), ["ReAct", "React"])
+        self.assertEqual(len({T.norm_key(t) for t in ("Javascript", "JavaScript", "javascript")}), 1)   # 别的照旧不分大小写
+
+    def test_builtin_words(self):
+        self.put(1, ["LoRA"])
+        self.assertEqual(self.norm(["LoRa", "LoRA", "PaLM"]), ["LoRa", "LoRA", "PaLM"])
+        self.assertEqual(self.norm(["lora"]), ["lora"])                            # 不是表里的写法：不归到哪一个
+        self.assertEqual(self.norm(["palm"]), ["palm"])
+
+    def test_keys_never_collide(self):
+        for word in T.CASE_SENSITIVE:
+            k = T.norm_key(word)
+            self.assertNotEqual(k, T.norm_key(word.lower()))
+            self.assertNotEqual(k, T.norm_key(k))                                  # 普通写法算出来的键里没有括号
+
+    def test_no_alias_lookup(self):
+        self.cfg["tags"]["aliases"] = {"lora": "低功耗广域网", "palm": "Palm OS"}
+        self.assertEqual(self.norm(["LoRA", "lora"]), ["LoRA", "低功耗广域网"])
+        self.assertEqual(self.norm(["PaLM", "Palm"]), ["PaLM", "Palm OS"])
+
+    def test_config_appends(self):
+        self.cfg["tags"]["case_sensitive"] = ["ARC", "Arc"]
+        self.put(1, ["ARC"])
+        self.assertEqual(self.norm(["Arc", "ARC", "arc"]), ["Arc", "ARC", "arc"])
+        self.assertEqual(self.norm(["ReAct"]), ["ReAct"])                           # 内置的还在
+        self.assertEqual(T.case_sensitive(self.cfg), frozenset({"ReAct", "LoRA", "LoRa", "PaLM", "ARC", "Arc"}))
+
+    def test_bad_config(self):
+        toml = (self.root / "kb.toml").read_text(encoding="utf-8")
+        for bad in ('"ReAct"', '[1, 2]'):
+            (self.root / "kb.toml").write_text(toml.replace("[categories.deploy]", f"[tags]\ncase_sensitive = {bad}\n[categories.deploy]"),
+                                               encoding="utf-8")
+            with self.assertRaises(SystemExit) as e:
+                Config(self.root / "kb.toml")
+            self.assertIn("case_sensitive", str(e.exception))
+        (self.root / "kb.toml").write_text(toml.replace("[categories.deploy]", '[tags]\ncase_sensitive = ["ARC"]\n[categories.deploy]'),
+                                           encoding="utf-8")
+        self.assertIn("ARC", T.case_sensitive(Config(self.root / "kb.toml")))
+
+    def test_candidates_match_case(self):
+        CandidatesTest.big(self)
+        self.put(9101, ["ReAct"])
+        self.put(9102, ["React"])
+        cand = lambda text, title="": [n for n, _ in T.candidates(self.cfg, self.index(), text, title, external=False)]   # noqa: E731
+        got = cand("Thinking in React：先画组件树，再找状态放在哪")
+        self.assertEqual(got[0], "React")
+        self.assertNotIn("ReAct", got)                                             # 讲 React 的文章看不到 ReAct
+        got = cand("ReAct 让模型交替地推理和行动")
+        self.assertEqual(got[0], "ReAct")
+        self.assertNotIn("React", got)                                             # 讲 Agent 的文章里的 ReAct 不算 React
+        got = cand("react hooks 的用法", title="")
+        self.assertEqual(got[0], "React")
+        self.assertNotIn("ReAct", got)
+
+    def test_merge_and_alias_do_not_touch_react(self):
+        self.put(1, ["ReAct"])
+        self.put(2, ["React"])
+        res = T.merge(self.cfg, self.store, ["ReAct"], "Agent 模式")
+        self.assertEqual(res["changed"], 1)
+        self.assertEqual(sorted(t.name for t in self.index().tags.values()), ["Agent 模式", "React"])
+        self.assertNotIn("react", T.recorded_aliases(self.store))                 # 记下 react 会把以后的 React 也改走
+        self.assertEqual(self.norm(["React", "ReAct"]), ["React", "ReAct"])
+        with self.assertRaises(KBError):
+            T.alias(self.cfg, self.store, "LoRA", "微调")
+        T.alias(self.cfg, self.store, "Reason and Act", "ReAct")                  # 指向表里的写法可以
+        self.assertEqual(self.norm(["reason and act"]), ["ReAct"])
+        self.assertEqual(self.norm(["react"]), ["React"])
+
+    def test_related_and_review_keep_them_apart(self):
+        from kb import related, review
+        target = {"tag_keys": [T.norm_key("ReAct")]}
+        self.assertIsNone(related.same_tags(target, {"tags": ["React"]}, {}))
+        self.assertIsNotNone(related.same_tags(target, {"tags": ["ReAct"]}, {}))
+        added = [{"title": "LLM Agent", "tags": ["ReAct"]}]
+        self.assertEqual(list(review.by_shared_tags([{"title": "Thinking in React", "tags": ["React"]}], added, 7)), [])
+        self.assertEqual(len(list(review.by_shared_tags([{"title": "另一篇 Agent", "tags": ["ReAct"]}], added, 7))), 1)
+
+    def test_not_dup_and_check(self):
+        self.put(1, ["LoRA"])
+        self.put(2, ["LoRa"])
+        self.put(3, ["ReAct"])
+        self.put(4, ["React"])
+        groups = [sorted(e["name"] for e in d["tags"]) for d in T.check(self.cfg, self.index())["duplicates"]]
+        self.assertNotIn(["LoRA", "LoRa"], groups)                                 # 表里的两个写法本来就是两个词
+        T.not_dup(self.cfg, self.store, "ReAct", "React")
+        self.assertIn(frozenset({"(ReAct)", "react"}), self.index().not_dup)
+        with self.assertRaises(KBError):
+            T.not_dup(self.cfg, self.store, "React", "react")
 
 
 class ReuseTest(TagCase):

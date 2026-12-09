@@ -62,6 +62,8 @@ scan = true
 [tags]
 max_candidates = 40          # 入库时交给模型参考的已有标签最多多少个（让它优先复用，而不是另造同义的新标签）
 stop = []                    # 追加的停用词：模型给出这些词当标签时丢弃（内置已有“教程”“笔记”等泛词）
+case_sensitive = []          # 追加“大小写不同就是不同的词”：写法一字不差才算它，也不查别名表。其余标签不分大小写
+                             # 内置已有 ReAct（Agent）、LoRA（微调）、LoRa（无线）、PaLM，所以 React 不会被改成 ReAct
 
 [tags.aliases]               # 别名 = 规范写法。左边不分大小写；常见技术名词（k8s、golang、postgres 等）已内置
 # "容器编排" = "Kubernetes"

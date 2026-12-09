@@ -194,6 +194,21 @@ class ReprocessTest(ReprocessCase):
         self.assertEqual(meta["code_blocks"], 2)
         self.assertTrue((self.root / meta["extract_file"]).is_file())
 
+    def test_full_mode_retags(self):
+        """T34：旧的模型标签不再当成用户给的标签传回去（和 refresh 一样）。"""
+        r = self.ingest(html=page(para=PARA + "<p>TAGS=甲,乙</p>"), no_llm=False, tags=("入库时给的",))
+        meta, _ = self.read(r)
+        self.assertEqual((meta["tags"], meta["user_tags"]), (["入库时给的", "甲", "乙"], ["入库时给的"]))
+        src = self.root / meta["source_file"]
+        src.write_bytes(src.read_bytes().replace("TAGS=甲,乙".encode(), "TAGS=丙".encode()))   # 这次模型给的是别的
+        self.assertEqual(self.one(r, mode="full")["result"], "updated")
+        meta, _ = self.read(r)
+        self.assertEqual(meta["tags"], ["入库时给的", "丙"])                    # 以前是 入库时给的、甲、乙、丙，越积越多
+        self.assertEqual(meta["user_tags"], ["入库时给的"])
+        manage.edit_item(self.cfg, self.store, r["id"], tags=["我定的"])
+        self.assertEqual(self.one(r, mode="full")["result"], "updated")
+        self.assertEqual(self.read(r)[0]["tags"], ["我定的"])                  # 用户改过的照旧保留
+
     def test_local_html_file_and_excerpt(self):
         f = process_source(self.cfg, self.store, self.write("p.html", page()), Options(category="dev", no_llm=True))
         self.assertEqual(self.store.get(f["id"])["kind"], "html")

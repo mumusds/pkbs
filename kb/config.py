@@ -12,7 +12,7 @@ DEFAULTS: dict[str, Any] = {
     "paths": {"library": "raw_mds", "ready": "rag_ready_mds", "ready_private": "rag_ready_private", "review": "review",
               "sources": "sources", "versions": "versions", "state": ".kb/state.db"},
     "llm": {"external": {}, "local": {}, "daily_external_calls": 0},
-    "tags": {"max_candidates": 40, "stop": [], "aliases": {}},
+    "tags": {"max_candidates": 40, "stop": [], "aliases": {}, "case_sensitive": []},
     "privacy": {"rules": [], "scan": True, "scan_rules": [], "vision": ""},
     "pipeline": {"min_quality": 3, "min_confidence": 0.6, "max_drop_ratio": 0.5, "min_chars": 200,
                  "analyze_chars": 12000, "max_vision_pages": 20, "fetch_timeout": 30, "stale_days": 365, "near_dup_distance": 4},
@@ -62,6 +62,9 @@ class Config:
         if self.data["tags"].get("aliases"):                # 别名成环在这里就报错，不等到入库时
             from .tags import check_alias_config
             self.data["tags"]["aliases"] = check_alias_config(self.data["tags"]["aliases"])
+        cs = self.data["tags"].get("case_sensitive")
+        if not isinstance(cs, list) or not all(isinstance(w, str) for w in cs):
+            raise SystemExit(f'[错误] {self.file} 的 [tags] case_sensitive 要写成一组带引号的写法，比如 ["ReAct", "LoRA"]')
         self.mirror_ids: dict[str, str] = {}
         if self.mirror:
             self._load_mirror()

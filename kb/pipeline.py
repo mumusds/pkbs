@@ -33,8 +33,10 @@ ANALYZE_SYSTEM = """你是个人知识库的入库编辑。你会收到一篇已
 2. category：从【分类表】里选一个最合适的分类名，只能用表里的名字。都不合适时填 "_unsorted"。
 3. confidence：你对分类的把握，0 到 1 的小数。
 4. tags：3 到 6 个标签。
-   - 先看【已有标签】。里面有意思相同或足够贴切的，必须照抄它的写法（大小写、中英文、空格都照抄），
+   - 标签写这篇主要讲的东西。很多文章都沾边的词（比如“性能优化”“数据库”），只有这篇主要讲它时才用。
+   - 先看【已有标签】。说的就是这篇内容的，照抄它的写法（大小写、中英文、空格都照抄），
      不要另造同义的新写法。例如已有 "Kubernetes"，就不要再写 "k8s" 或 "容器编排"。
+     大小写不同可能是不同的词（ReAct 和 React）：不是同一个东西就不要照抄。
    - 【已有标签】里确实没有合适的，才新建。新建的标签写具体的技术名词、产品名或主题词，用最通行的正式写法；
      不要写“教程”“笔记”这类泛词，不要把分类名当标签，不要写整句话。
    - 有【标签示例】时，它是用户亲手给其他文档定的标签：粒度和写法向它看齐。
@@ -791,7 +793,7 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     # 标签：用户给的（清单主题、--tags）在前，模型给的在后；都先归一化成库里的规范写法（tags.py）
     user_tags = tagmod.normalize(cfg, tag_index, [*opts.topics, *opts.tags], from_model=False)
     model_tags = tagmod.normalize(cfg, tag_index, a.get("tags"), from_model=True)
-    tags = tagmod.combine(user_tags, model_tags)
+    tags = tagmod.combine(user_tags, model_tags, exact=tag_index.exact)
 
     suggestion = None                                 # 模型想新设的分类：只进建议队列，永远不自动生效（tags.suggest_category）
     if category not in cfg.categories:
@@ -857,14 +859,15 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
         if old_meta.get("tags_by") == "user":
             # 用户亲手改过标签：原样沿用（顺序也不变），只追加这次新出现的清单主题；模型这次给的全部不要
             meta["tags"] = tagmod.combine([str(t) for t in old_meta.get("tags") or []],
-                                          tagmod.normalize(cfg, tag_index, list(opts.topics), from_model=False), limit=10 ** 6)
+                                          tagmod.normalize(cfg, tag_index, list(opts.topics), from_model=False), limit=10 ** 6,
+                                          exact=tag_index.exact)
             meta["tags_by"], meta["tags_at"] = "user", old_meta.get("tags_at")
-            meta["user_tags"] = tagmod.combine([str(t) for t in old_meta.get("user_tags") or []], user_tags)
+            meta["user_tags"] = tagmod.combine([str(t) for t in old_meta.get("user_tags") or []], user_tags, exact=tag_index.exact)
         else:
             earlier = tagmod.normalize(cfg, tag_index, [*(old_meta.get("user_tags") or []), *(old_meta.get("collections") or [])],
                                        from_model=False)
-            meta["user_tags"] = tagmod.combine(earlier, user_tags)
-            meta["tags"] = tagmod.combine(meta["user_tags"], model_tags)
+            meta["user_tags"] = tagmod.combine(earlier, user_tags, exact=tag_index.exact)
+            meta["tags"] = tagmod.combine(meta["user_tags"], model_tags, exact=tag_index.exact)
         meta["revisions"] = old_meta.get("revisions")
         if old_meta.get("edited_at"):          # 人改过正文的文档要被新内容盖掉：先把改过的那一版留下
             kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])

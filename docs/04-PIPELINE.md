@@ -1649,7 +1649,7 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 
 ### 5.2 0.4 的 ANALYZE_SYSTEM（全文）【第 10 条归 T3、第 4 条归 T7、第 9 条归 T9，都已实现】
 
-相对 5.1 的改动：第 1 条加两句：标题用原文的语言、看不出主题的短标题补上产品名（T32 试用：25 篇英文文章里 16 篇的标题被译成中文或加了中文说明）；第 4 条（标签改成 3 到 6 个，要求复用已有标签，参考用户示例）；第 8 条加“代码块不算”；新增第 9 条 `suggest_category`、第 10 条 `code_ranges`；输出格式多两个键。其余一字不改。
+相对 5.1 的改动：第 1 条加两句：标题用原文的语言、看不出主题的短标题补上产品名（T32 试用：25 篇英文文章里 16 篇的标题被译成中文或加了中文说明）；第 4 条（标签改成 3 到 6 个，要求复用已有标签，参考用户示例；T34 加了“写这篇主要讲的东西”“大小写不同可能是不同的词”两句，“意思相同或足够贴切的，必须照抄”改成“说的就是这篇内容的，照抄”）；第 8 条加“代码块不算”；新增第 9 条 `suggest_category`、第 10 条 `code_ranges`；输出格式多两个键。其余一字不改。
 
 ````text
 你是个人知识库的入库编辑。你会收到一篇已转成 Markdown 的文档，正文被切成带编号的段落。
@@ -1662,8 +1662,10 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 2. category：从【分类表】里选一个最合适的分类名，只能用表里的名字。都不合适时填 "_unsorted"。
 3. confidence：你对分类的把握，0 到 1 的小数。
 4. tags：3 到 6 个标签。
-   - 先看【已有标签】。里面有意思相同或足够贴切的，必须照抄它的写法（大小写、中英文、空格都照抄），
+   - 标签写这篇主要讲的东西。很多文章都沾边的词（比如“性能优化”“数据库”），只有这篇主要讲它时才用。
+   - 先看【已有标签】。说的就是这篇内容的，照抄它的写法（大小写、中英文、空格都照抄），
      不要另造同义的新写法。例如已有 "Kubernetes"，就不要再写 "k8s" 或 "容器编排"。
+     大小写不同可能是不同的词（ReAct 和 React）：不是同一个东西就不要照抄。
    - 【已有标签】里确实没有合适的，才新建。新建的标签写具体的技术名词、产品名或主题词，用最通行的正式写法；
      不要写“教程”“笔记”这类泛词，不要把分类名当标签，不要写整句话。
    - 有【标签示例】时，它是用户亲手给其他文档定的标签：粒度和写法向它看齐。
@@ -1692,15 +1694,15 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 用户消息在 2.6 的基础上，在 `【来源】` 之前插入两节（都可能没有）：
 
 ````text
-【已有标签】（后面的数字是用过几次）
-Kubernetes(12)、Docker(9)、Nginx(7)、反向代理(3)、…
+【已有标签】
+Kubernetes、Docker、Nginx、反向代理、…
 
 【标签示例】
 《Nginx 反向代理 WebSocket 502 排查》→ Nginx、WebSocket、反向代理
 《用 uv 管理 Python 依赖》→ Python、uv、依赖管理
 ````
 
-- 【已有标签】由 `tags.candidates()` 给出，最多 40 个，一行，用顿号分隔（6.3）。库里还没有标签时整节不出现。
+- 【已有标签】由 `tags.candidates()` 给出，最多 40 个，一行，用顿号分隔，不带次数（6.3；T34 之前每个后面有“(用过几次)”）。库里还没有标签时整节不出现。
 - 【标签示例】由 `tags.examples()` 给出，最多 5 行（6.6）。没有用户改过标签的文档时整节不出现。
 - 两节的内容受隐私约束：分析用的是外部模型时，不包含任何来自私密文档的标签和标题（6.3）。
 
@@ -1841,6 +1843,7 @@ kb tags alias <别名> <标签>       只记一条别名，不改现有文档
 - 文件：`.kb/tags.json`，`{"version": 1, "files": {"<相对路径>": {"mtime_ns": …, "size": …, "id": …, "title": …, "category": …, "privacy": …, "tags": […], "tags_by": …, "tags_at": …}}}`。
 - `load_index` 每次调用都遍历 `raw_mds/**/*.md` 做 `stat`（几千篇是毫秒级）：`(mtime_ns, size)` 和缓存相同的直接用缓存；不同的或新出现的重新读 frontmatter；缓存里有而磁盘上没有的删掉。有变化时原子写回。
 - 缓存文件读不了、版本不对：当作空，全量重建。它是纯派生数据，删掉无害；不进备份。
+- 缓存里存的是各文件的头部字段，不存键：键（`norm_key`）每次加载时现算。所以改键的算法（T34 的区分大小写的表）不用换缓存版本。
 - `kb serve` 进程里再加一层内存缓存，5 秒内重复调用不重新 `stat`。
 - 不加锁：入库在写入锁里调用它；其他读者拿到稍旧的数据无害。
 
@@ -1852,7 +1855,7 @@ kb tags alias <别名> <标签>       只记一条别名，不改现有文档
 
 | 量 | 定义 |
 |---|---|
-| `hit` | `T` 的写法或它的任何一个别名（6.4 的三张表里指向它的）出现在 `hay` 里 → 1，否则 0。纯 ASCII 的写法要求前后不是字母数字（`go` 不能命中 `google`）；含中文的写法做子串匹配 |
+| `hit` | `T` 的写法或它的任何一个别名（6.4 的三张表里指向它的）出现在 `hay` 里 → 1，否则 0。纯 ASCII 的写法要求前后不是字母数字（`go` 不能命中 `google`）；含中文的写法做子串匹配。区分大小写的写法（6.4）按原样在没转小写的标题和正文里找；找普通标签之前，先把这些写法原样出现的地方从 `hay` 里抹掉（讲 Agent 的文章里的 `ReAct` 不算 `React` 命中）（T34） |
 | `title_hit` | 同上，但在 `hay_title` 里 |
 | `gram` | 只在 `hit = 0` 时算：`T.key` 的字符二元组里有多少比例出现在 `norm_key(hay)` 的二元组集合里。`T.key` 不足 2 个字符时为 0。小于 0.5 的按 0 计 |
 | `use` | `log(1 + count) / log(1 + 全库最大的 count)`，在 0 到 1 之间 |
@@ -1862,20 +1865,22 @@ kb tags alias <别名> <标签>       只记一条别名，不改现有文档
 score = 3·hit + 1.5·title_hit + 2·gram + 1·use + 0.5·cat
 ```
 
-选取：
+**常用词**（T34）：用在不少于 3 篇、并且不少于有标签的文档的 10% 上的标签（`TagIndex.common`；`COMMON_MIN`、`COMMON_SHARE`）。“有标签的文档”是索引里 `tags` 不为空的那些；`external=True` 时只数非私密的，和次数一致。常用词只在和这篇对得上（`hit = 1` 或 `gram ≥ 0.5`）时进候选，对不上的直接去掉，也不拿来补名额。原因：试用库里“性能优化”一出现，之后每一篇的提示里都有它，排在前面，模型就往讲 Python 描述符、Go 切片的英文文章上贴（`docs/13-TRIAL.md` 问题 8）。
 
-1. 全库标签不超过 `limit`（默认 40，`[tags] max_candidates`）个：全部给。
+选取（去掉对不上的常用词之后）：
+
+1. 剩下的标签不超过 `limit`（默认 40，`[tags] max_candidates`）个：全部给。
 2. 否则：`hit = 1` 或 `gram ≥ 0.5` 的标签按 `score` 从高到低取，最多 30 个；
-3. 剩下的名额用还没入选的标签按 `count` 从高到低补满（让模型看到这个库的常用词表）；
+3. 剩下的名额用还没入选的、不是常用词的标签按 `count` 从高到低补满（让模型看到这个库的用词习惯）；
 4. 同分按 `count` 降序、再按名字排序，保证结果确定。
 
-输出 `[(展示写法, 次数), …]`，按 `score` 降序。
+输出 `[(展示写法, 次数), …]`，按 `score` 降序。写进提示词时只写名字，不带次数（T34：次数只会让模型偏向用得多的词；写法统一由 `normalize` 做，不靠模型挑）。
 
 **隐私**：标签名本身可能泄露私密内容（病名、公司名）。`external=True`（这次分析用的是外部模型）时，候选和示例都**只取非私密文档**的标签和标题。本地模型分析时不受限。
 
 ### 6.4 归一化和别名表
 
-`normalize(cfg, index, raw, from_model)` 对每个标签依次做：
+`normalize(cfg, index, raw, from_model)` 对每个标签依次做（第 3、4 步之前先看它在不在区分大小写的表里，见本节后面）：
 
 1. **清理**：转成字符串；Unicode NFKC（全角字母数字变半角）；去首尾空白；内部连续空白压成一个空格；去掉开头的 `#`、两端的引号和书名号；长度为 0 的丢弃。最长 40 个字符：模型给的（`from_model=True`）超长的丢弃，用户输入的（`from_model=False`）截到 40（和 0.3.0 的 `/v1/add` 一致）。
 2. **停用词**（只对 `from_model=True`）：在停用表里的丢弃。内置：`教程 笔记 文章 总结 学习 技术 分享 干货 入门 指南 其他 杂项 未分类 资料 收藏 tutorial note notes blog article misc other guide`；`[tags] stop = […]` 追加。和任何分类名相同（忽略大小写）的也丢弃。
@@ -1886,6 +1891,15 @@ score = 3·hit + 1.5·title_hit + 2·gram + 1·use + 0.5·cat
 7. **个数**：`from_model=True` 时最多留 6 个（少于 3 个不补、不报错）。
 
 `norm_key(tag)`：NFKC → `casefold()` → 删掉空白和这些标点：`- _ . / · ・ ' ’ " ( ) （ ）`。**不删 `+` 和 `#`**（`C++`、`C#` 不能和 `C` 撞在一起）。
+
+**区分大小写的写法**（T34）：标签比较一般不分大小写（`Javascript` 和 `JavaScript` 是一个标签，这类懒写法比真撞车的多得多）。少数词大小写不同就是不同的东西，单列一张表：内置 `ReAct`（Agent 的推理加行动）、`LoRA`（模型微调）、`LoRa`（无线通信）、`PaLM`，`[tags] case_sensitive = […]` 追加（`tags.case_sensitive(cfg)`）。
+
+- 清理后的写法和表里某一项一字不差，才算它。它的键是 `(原样，去掉空白)`，例如 `(ReAct)`；普通写法的键里括号都删掉了，撞不上。
+- 表里的写法跳过第 3、4 步：不查别名表，原样留下。别的写法照常：`React`、`react`、`REACT` 都是 `React`（内置别名表里有 `react`）。以前模型给 `React` 时，库里已有 `ReAct`，第 4 步就把它改成了 `ReAct`（试用库的《Thinking in React》）。
+- `combine`、标签体检、合并、`not_dup`、相关文档的共同标签、回顾里的同标签都用同一个键（`TagIndex.key`，或者 `norm_key(tag, case_sensitive(cfg))`）。
+- 合并和 `kb tags alias` 不把表里的写法记成别名（别名表的键不分大小写，记下 `react` 就把以后的 `React` 也改走了）：`kb tags alias LoRA 微调` 报错；把 `ReAct` 合并到别的标签时，只改现有文档，不记别名。指向表里写法的别名可以记（`"Reason and Act" → ReAct`）。
+- 体检不把表里的两个写法（`LoRA` 和 `LoRa`）列成疑似重复。
+- `not_dup` 记的仍是两个键。读的时候普通的键再算一遍（键的算法变过），`(` 开头的原样用。
 
 和用户标签的合并（`pipeline._process_source`，替换 2.6 里“标签”那一行）：
 
@@ -1903,6 +1917,7 @@ tags = 按 norm_key 去重([*user, *model])[:10]
 [tags]
 max_candidates = 40          # 交给模型的已有标签最多多少个
 stop = []                    # 追加的停用词：模型给出这些词时丢弃
+case_sensitive = []          # 追加“大小写不同就是不同的词”（T34）：一组写法，不是一组字符串就报错
 
 [tags.aliases]               # 别名 = 规范写法。左边不分大小写
 "k8s" = "Kubernetes"
@@ -1924,7 +1939,7 @@ stop = []                    # 追加的停用词：模型给出这些词时丢�
 | `golang` | Go | `c++`、`cpp`、`cplusplus` | C++ |
 | `c#`、`csharp` | C# | `dotnet`、`.net core` | .NET |
 | `node`、`nodejs`、`node.js` | Node.js | `vue.js`、`vuejs` | Vue |
-| `react.js`、`reactjs` | React | `next.js`、`nextjs` | Next.js |
+| `react`、`react.js`、`reactjs` | React | `next.js`、`nextjs` | Next.js |
 | `postgres`、`postgresql`、`pgsql` | PostgreSQL | `mysql` | MySQL |
 | `mongo`、`mongodb` | MongoDB | `redis` | Redis |
 | `es`、`elastic search`、`elasticsearch` | Elasticsearch | `nginx` | Nginx |
@@ -2001,7 +2016,7 @@ stop = []                    # 追加的停用词：模型给出这些词时丢�
 | `tags_by == "user"` | **原样沿用旧的 `tags`**（顺序也不变），后面追加这次新出现的清单主题（`opts.topics` 里旧标签没有的）。模型这次给的标签全部丢弃。`tags_by`、`tags_at` 沿用 |
 | 否则 | `归一化(旧 user_tags ∪ opts.topics ∪ opts.tags)` 在前，模型这次的标签在后，截到 10 个。`user_tags` 更新为并集 |
 
-`refresh.check_one` 不再把旧 `tags` 当成 `opts.tags` 传回去（T7 改 `kb/refresh.py`；那是【现有问题 6】的前半：模型的旧标签被当成用户标签，越积越多）。用户的选择由上表的规则保留。现有测试 `test_changed_page_is_reprocessed_keeping_user_choices`（先 `edit_item` 改标签，再更新网页，断言标签还在）在新规则下继续通过。
+`refresh.check_one` 不再把旧 `tags` 当成 `opts.tags` 传回去（T7 改 `kb/refresh.py`；那是【现有问题 6】的前半：模型的旧标签被当成用户标签，越积越多）。`kb reprocess --mode full`（9.2）也一样，0.6.0 写的时候漏了，T34 补上。用户的选择由上表的规则保留。现有测试 `test_changed_page_is_reprocessed_keeping_user_choices`（先 `edit_item` 改标签，再更新网页，断言标签还在）在新规则下继续通过。
 
 `manage.release_item`（处理被拦下的文档）继续从草稿的 `user_tags` 取用户标签，不变。
 

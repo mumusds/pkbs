@@ -508,7 +508,9 @@ def reprocess_one(cfg: Config, store: Store, r: Any, *, mode: str = "code", dry_
             return done("updated", "会重新入库（调用模型）")
         key = r["source_key"]
         is_file = key.startswith("file:")
-        opts = Options(category=r["category"], title=str(meta.get("title") or ""), tags=tuple(meta.get("tags") or ()),
+        # 旧标签不传回去（和 refresh 一样）：用户改过的、入库时给的、清单主题由流水线按 tags_by、user_tags 保留（04 的 6.6）；
+        # 传回去就成了用户给的标签，模型这次的标签只能排在后面，越积越多（T34）
+        opts = Options(category=r["category"], title=str(meta.get("title") or ""),
                        trust=(None if meta.get("edited_at") else meta.get("trust")) or None, private=r["privacy"] == "local", force=True,
                        reuse_file=src if is_file else None, prefetched=None if is_file else src.read_bytes(),
                        excerpt=bool(meta.get("excerpt")), code_normalized=meta.get("code_normalized") is True)

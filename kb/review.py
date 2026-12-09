@@ -64,20 +64,21 @@ def _years_ago(n: int) -> str:
     return (YEARS_CN[n - 1] if 1 <= n <= len(YEARS_CN) else str(n) + " ") + "年前"
 
 
-def by_shared_tags(cands: list[dict[str, Any]], added: list[dict[str, Any]], days: int) -> Iterator[tuple[dict[str, Any], str]]:
+def by_shared_tags(cands: list[dict[str, Any]], added: list[dict[str, Any]], days: int,
+                   exact: frozenset[str] = tagmod.EXACT) -> Iterator[tuple[dict[str, Any], str]]:
     """① 和本期新增条目有共同标签的候选，带理由。一篇一篇地给：调用方只要前两篇，后面的不用算。
     先按标签把新增的条目归好（标签 → 哪几篇新增），每个候选只查自己那几个标签：
     逐对比较在几千篇、看一整年的时候要十几秒（T27 量出来的）。"""
-    by_tag: dict[str, list[int]] = {}               # 标签（不分大小写）→ 带这个标签的新增条目的序号，从小到大
+    by_tag: dict[str, list[int]] = {}               # 标签的键（tags.norm_key：ReAct 和 React 分开）→ 带这个标签的新增条目的序号，从小到大
     for i, a in enumerate(added):
-        for k in {t.casefold() for t in a["tags"]}:
+        for k in {tagmod.norm_key(t, exact) for t in a["tags"]}:
             by_tag.setdefault(k, []).append(i)
     if not by_tag:
         return
     for c in cands:
         shared: dict[int, list[str]] = {}           # 新增条目的序号 → 共同的标签，按这篇旧文档自己的标签顺序
         for t in dict.fromkeys(c["tags"]):
-            for i in by_tag.get(t.casefold(), ()):
+            for i in by_tag.get(tagmod.norm_key(t, exact), ()):
                 shared.setdefault(i, []).append(t)
         if not shared:
             continue
@@ -121,7 +122,8 @@ def by_age(cands: list[dict[str, Any]], now: float) -> list[tuple[dict[str, Any]
     return out
 
 
-def resurface(docs: list[dict[str, Any]], added: list[dict[str, Any]], *, days: int, seed: str, now: float) -> list[dict[str, Any]]:
+def resurface(docs: list[dict[str, Any]], added: list[dict[str, Any]], *, days: int, seed: str, now: float,
+              exact: frozenset[str] = tagmod.EXACT) -> list[dict[str, Any]]:
     """最多 3 篇旧收藏。docs 是全部看得到的已入库文档。"""
     if len(docs) < MIN_LIBRARY:
         return []
@@ -131,7 +133,7 @@ def resurface(docs: list[dict[str, Any]], added: list[dict[str, Any]], *, days: 
     cands = sorted((d for d in docs if d["added_at"] < before and d["kind"] not in SKIP_KINDS),
                    key=lambda d: order_key(d["id"], week, seed))
     picked: list[tuple[dict[str, Any], str]] = []
-    for pairs, take in ((by_shared_tags(cands, added, days), 2), (by_anniversary(cands, now), 1), (by_age(cands, now), RESURFACED)):
+    for pairs, take in ((by_shared_tags(cands, added, days, exact), 2), (by_anniversary(cands, now), 1), (by_age(cands, now), RESURFACED)):
         for c, why in pairs:
             if take <= 0 or len(picked) >= RESURFACED:
                 break
@@ -189,7 +191,7 @@ def review(cfg: Config, store: Any, *, days: int = 7, seed: str = "", private: b
     if pending:
         count = lambda *st: sum(1 for r in rows if r["status"] in st)       # noqa: E731
         out["pending"] = {"review": count("review"), "failed": count("failed"), "held": count("blocked_sensitive", "blocked_private")}
-    out["resurfaced"] = resurface(docs, added, days=days, seed=seed, now=now)
+    out["resurfaced"] = resurface(docs, added, days=days, seed=seed, now=now, exact=tagmod.case_sensitive(cfg))
     return out
 
 

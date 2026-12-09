@@ -24,6 +24,8 @@ from .config import Config
 MAX_LEN = 40                 # 一个标签最长多少个字符
 MODEL_MAX = 6                # 模型给的标签最多留几个
 TOTAL_MAX = 10               # 和用户给的、清单主题合并后最多几个
+COMMON_MIN = 3               # 常用词：用在不少于这么多篇……
+COMMON_SHARE = 0.1           # ……并且不少于有标签的文档的这个比例上。它只在和这篇对得上时进候选
 CACHE_VERSION = 2            # 0.6 起每项多了 tagged 和头部字段，范围扩大到 raw_mds/ 下全部文档；版本号没动，
                              # 旧缓存的项里没有 tagged，读到就重读那个文件（等于整份重建一次）
 SKIP_DIRS = ("_collections", "_links")     # 它们的 tags 是清单主题名，自动生成的，不是内容标签：不进标签统计（tagged 为假）
@@ -46,7 +48,7 @@ C#: c#, csharp
 .NET: dotnet, .net core
 Node.js: node, nodejs, node.js
 Vue: vue.js, vuejs
-React: react.js, reactjs
+React: react, react.js, reactjs
 Next.js: next.js, nextjs
 PostgreSQL: postgres, postgresql, pgsql
 MySQL: mysql
@@ -103,26 +105,53 @@ BUILTIN_ALIASES: dict[str, str] = {a.strip(): line.split(": ", 1)[0]
 
 _DROP = str.maketrans("", "", "-_./·・'’\"()（）")
 
+# 大小写不同就是不同的词：表里的写法一字不差才算它，键和普通写法分开，不查别名表（04 的 6.4）。
+# 其余标签比较时不分大小写：Javascript 和 JavaScript 这类懒写法比真撞车的多得多。
+CASE_SENSITIVE = ("ReAct", "LoRA", "LoRa", "PaLM")
+
 
 def alias_key(tag: str) -> str:
     """查别名表用的键：NFKC + 小写 + 空白压成一个空格。"""
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(tag))).strip().lower()
 
 
-def norm_key(tag: Any) -> str:
-    """比较两个标签是不是同一个用的键。不删 + 和 #：C++、C# 不能和 C 撞在一起。"""
-    return _norm_key(str(tag))
-
-
-@functools.lru_cache(maxsize=65536)      # 每次查询要对全库的标签各算一遍；标签的写法就那么几千种
-def _norm_key(tag: str) -> str:
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", tag).casefold()).translate(_DROP)
-
-
 def clean(tag: Any) -> str:
     s = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(tag))).strip()
     s = s.lstrip("#").strip().strip("\"'“”‘’《》「」『』").strip()
     return s
+
+
+@functools.lru_cache(maxsize=64)
+def _exact_set(words: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(w for w in map(clean, words) if w)
+
+
+EXACT = _exact_set(CASE_SENSITIVE)
+
+
+def case_sensitive(cfg: Config) -> frozenset[str]:
+    """区分大小写的写法：内置的，加上 kb.toml 里 [tags] case_sensitive 追加的。"""
+    return _exact_set((*CASE_SENSITIVE, *(cfg["tags"].get("case_sensitive") or ())))     # Config 已经查过是一组字符串
+
+
+def norm_key(tag: Any, exact: frozenset[str] = EXACT) -> str:
+    """比较两个标签是不是同一个用的键。不删 + 和 #：C++、C# 不能和 C 撞在一起。
+    exact 里的写法（区分大小写的表）的键是“(原样)”：普通写法的键里没有括号，撞不上。"""
+    return _key(str(tag), exact)
+
+
+@functools.lru_cache(maxsize=65536)      # 每次查询要对全库的标签各算一遍；标签的写法就那么几千种
+def _key(tag: str, exact: frozenset[str]) -> str:
+    if exact:
+        c = clean(tag)
+        if c in exact:
+            return "(" + re.sub(r"\s+", "", c) + ")"
+    return _norm_key(tag)
+
+
+@functools.lru_cache(maxsize=65536)
+def _norm_key(tag: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", tag).casefold()).translate(_DROP)
 
 
 @dataclass
@@ -152,8 +181,9 @@ class TagInfo:
 
 class TagIndex:
     def __init__(self, docs: dict[str, DocTags], aliases: dict[str, str] | None = None,
-                 not_dup: set[frozenset[str]] | None = None) -> None:
+                 not_dup: set[frozenset[str]] | None = None, exact: frozenset[str] = EXACT) -> None:
         self.docs = docs                                  # 相对路径 → 这篇文档的标签信息（不含清单和网址文档）
+        self.exact = exact                                # 区分大小写的写法（case_sensitive）
         self.heads: dict[str, dict[str, Any]] = {}        # 相对路径 → 头部字段（全部文档）；load_index 填
         self.aliases = aliases or {}                      # alias_key → 规范写法（三张表按优先级合好）
         self.fixed: set[str] = set()                      # 其中来自 kb.toml 和合并记录的键（盖过库里已有的写法）
@@ -163,7 +193,7 @@ class TagIndex:
         for d in docs.values():
             seen: set[str] = set()
             for t in d.tags:
-                k = norm_key(t)
+                k = self.key(t)
                 if not k or k in seen:
                     continue
                 seen.add(k)
@@ -180,9 +210,17 @@ class TagIndex:
             self.tags[k].name = sorted(forms, key=lambda f: (-forms[f][0], -forms[f][1], f))[0]
             self.tags[k].forms = forms
 
+    def key(self, tag: Any) -> str:
+        return norm_key(tag, self.exact)
+
+    def common(self) -> set[str]:
+        """常用词的键：用在不少于 3 篇、并且不少于有标签的文档的 10% 上（04 的 6.3）。"""
+        n = sum(1 for d in self.docs.values() if d.tags)
+        return {k for k, t in self.tags.items() if t.count >= max(COMMON_MIN, COMMON_SHARE * n)}
+
     def public(self) -> "TagIndex":
         """去掉私密文档后重新统计的副本：给没有私密权限的令牌、发给外部模型的提示用。"""
-        out = TagIndex({p: d for p, d in self.docs.items() if d.privacy != "local"}, self.aliases, self.not_dup)
+        out = TagIndex({p: d for p, d in self.docs.items() if d.privacy != "local"}, self.aliases, self.not_dup, self.exact)
         out.fixed = self.fixed
         out.heads = {p: h for p, h in self.heads.items() if h.get("privacy") != "local"}
         return out
@@ -194,7 +232,7 @@ class TagIndex:
         if rev is None:                                       # 反查表只建一次：别名表有一百多条，标签可能上千
             rev = {}
             for a, target in self.aliases.items():
-                rev.setdefault(norm_key(target), []).append(a)
+                rev.setdefault(self.key(target), []).append(a)
             self.__dict__["_rev"] = rev
         return [info.name.lower(), *[a for a in rev.get(key, ()) if a != info.name.lower()]]
 
@@ -296,19 +334,25 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         except (KeyError, TypeError, ValueError):
             continue
     aliases, fixed = _alias_tables(cfg, store)
+    exact = case_sensitive(cfg)
     pairs: set[frozenset[str]] = set()
     if store is not None:
         try:
             for pair in json.loads(store.meta_get("tags_not_dup") or "[]"):
                 if isinstance(pair, list) and len(pair) == 2:
-                    pairs.add(frozenset(norm_key(x) for x in pair))
+                    pairs.add(frozenset(x if _is_exact(str(x)) else norm_key(x, exact) for x in pair))   # 存的是键；(ReAct) 再算一遍就成了 react
         except (ValueError, TypeError):
             pass
-    index = TagIndex(docs, aliases, pairs)
+    index = TagIndex(docs, aliases, pairs, exact)
     index.heads = now
     index.fixed = fixed
     _memory[mem_key] = (time.time(), index)
     return index
+
+
+def _is_exact(key: str) -> bool:
+    """这个键是不是区分大小写的写法的键（见 norm_key）。"""
+    return key.startswith("(")
 
 
 def _int_or_none(v: Any) -> int | None:
@@ -348,7 +392,9 @@ def normalize(cfg: Config, index: TagIndex, raw: Any, *, from_model: bool) -> li
         if ak in stop:
             continue
         target = index.aliases.get(ak)
-        if target and ak in index.fixed:
+        if tag in index.exact:
+            pass                                              # 区分大小写的写法：原样，不查别名表（ReAct 不能变成 React）
+        elif target and ak in index.fixed:
             tag = target                                      # 用户在 kb.toml 里写的、合并时记下的：以它为准
         else:
             if target:
@@ -356,10 +402,10 @@ def normalize(cfg: Config, index: TagIndex, raw: Any, *, from_model: bool) -> li
                 again = alias_key(tag)
                 if again in index.fixed:                      # 内置表指向的写法又被用户合并到了别处
                     tag = index.aliases[again]
-            hit = index.tags.get(norm_key(tag))
+            hit = index.tags.get(index.key(tag))
             if hit:
                 tag = hit.name                                # 库里已经定下来的写法优先于这次的写法
-        k = norm_key(tag)
+        k = index.key(tag)
         if not k or k in seen:
             continue
         seen.add(k)
@@ -367,12 +413,12 @@ def normalize(cfg: Config, index: TagIndex, raw: Any, *, from_model: bool) -> li
     return out[:MODEL_MAX] if from_model else out
 
 
-def combine(*groups: list[str], limit: int = TOTAL_MAX) -> list[str]:
-    """几批标签按先后合起来，按 norm_key 去重，保留先出现的。"""
+def combine(*groups: list[str], limit: int = TOTAL_MAX, exact: frozenset[str] = EXACT) -> list[str]:
+    """几批标签按先后合起来，按 norm_key 去重，保留先出现的。exact：区分大小写的写法（index.exact）。"""
     out: list[str] = []
     seen: set[str] = set()
     for t in (t for g in groups for t in g):
-        k = norm_key(t)
+        k = norm_key(t, exact)
         if k and k not in seen:
             seen.add(k)
             out.append(t)
@@ -391,37 +437,61 @@ def _appears(name: str, hay: str) -> bool:
     return name in hay
 
 
+def _exact_re(name: str) -> str:
+    return r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])" if name.isascii() else re.escape(name)
+
+
+def _mask(text: str, words: frozenset[str]) -> str:
+    """把区分大小写的写法原样出现的地方换成空格：讲 Agent 的文章里的 ReAct 不该让 React 算作命中。"""
+    for w in sorted(words, key=len, reverse=True):
+        text = re.sub(_exact_re(w), " ", text)
+    return text
+
+
 def candidates(cfg: Config, index: TagIndex, text: str, title: str, *, category: str | None = None,
                external: bool, limit: int = 40) -> list[tuple[str, int]]:
     """库里已有的、和这篇文档最接近的标签：[(写法, 用过几次)]，交给模型优先复用。
-    external：这次分析用的是外部模型，只取非私密文档的标签（标签名本身可能泄露私密内容）。"""
+    常用词（TagIndex.common）只在和这篇对得上时给：标题或正文里出现了，或者中文字面重合过半；不拿来补名额。
+    区分大小写的写法按原样在标题和正文里找。
+    external：这次分析用的是外部模型，只取非私密文档的标签（标签名本身可能泄露私密内容），常用词也只数非私密的。"""
     idx = index.public() if external else index
     if not idx.tags:
         return []
-    hay = unicodedata.normalize("NFKC", f"{title}\n{text}").lower()
-    hay_title = unicodedata.normalize("NFKC", title).lower()
-    grams = _bigrams(norm_key(hay))
+    raw = unicodedata.normalize("NFKC", f"{title}\n{text}")
+    raw_title = unicodedata.normalize("NFKC", title)
+    hay = _mask(raw, idx.exact).lower()
+    hay_title = _mask(raw_title, idx.exact).lower()
+    grams = _bigrams(_norm_key(hay))
+    common = idx.common()
     top = max(t.count for t in idx.tags.values())
     rows = []
     for key, t in idx.tags.items():
-        names = idx.names_for(key)
-        hit = any(_appears(n, hay) for n in names)
-        title_hit = any(_appears(n, hay_title) for n in names)
+        if _is_exact(key):
+            hit = re.search(_exact_re(t.name), raw) is not None
+            title_hit = re.search(_exact_re(t.name), raw_title) is not None
+        else:
+            names = idx.names_for(key)
+            hit = any(_appears(n, hay) for n in names)
+            title_hit = any(_appears(n, hay_title) for n in names)
         gram = 0.0
         if not hit and len(key) >= 3 and not key.isascii():   # 纯英文的词有词边界，只认整词命中：go 不该靠“go”这两个字母贴上 google
             mine = _bigrams(key)
             gram = len(mine & grams) / len(mine)
             gram = gram if gram >= 0.5 else 0.0
+        related = hit or gram >= 0.5
+        if key in common and not related:
+            continue                                          # “性能优化”不该出现在每一篇的提示里
         use = math.log(1 + t.count) / math.log(1 + top)
         cat = t.categories.get(category, 0) / t.count if category else 0.0
         score = 3 * hit + 1.5 * title_hit + 2 * gram + use + 0.5 * cat
-        rows.append((score, t, hit or gram >= 0.5))
+        rows.append((score, t, related))
     order = lambda r: (-r[0], -r[1].count, r[1].name)        # noqa: E731
     if len(rows) <= limit:
         return [(r[1].name, r[1].count) for r in sorted(rows, key=order)]
     related = sorted((r for r in rows if r[2]), key=order)[:min(30, limit)]
     chosen = {r[1].key for r in related}
-    rest = sorted((r for r in rows if r[1].key not in chosen), key=lambda r: (-r[1].count, r[1].name))[:limit - len(related)]
+    rest = sorted((r for r in rows if r[1].key not in chosen and r[1].key not in common),
+                  key=lambda r: (-r[1].count, r[1].name))[:limit - len(related)]
     return [(r[1].name, r[1].count) for r in sorted([*related, *rest], key=order)]
 
 
@@ -438,7 +508,7 @@ def prompt_sections(cfg: Config, index: TagIndex, text: str, title: str, *, cate
     cands = candidates(cfg, index, text, title, category=category, external=external,
                        limit=int(cfg["tags"].get("max_candidates") or 40))
     if cands:
-        out += "【已有标签】（后面的数字是用过几次）\n" + "、".join(f"{n}({c})" for n, c in cands) + "\n\n"
+        out += "【已有标签】\n" + "、".join(n for n, _ in cands) + "\n\n"     # 不带次数：次数只会让模型偏向用得多的词
     ex = examples(cfg, index, external=external)
     if ex:
         out += "【标签示例】\n" + "\n".join(f"《{t}》→ {'、'.join(tags)}" for t, tags in ex) + "\n\n"
@@ -529,7 +599,7 @@ def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
 
     def hit(a: str, b: str, rule: str, reason: str) -> None:
         pair = frozenset((a, b))
-        if a != b and a in tags and b in tags and pair not in index.not_dup:
+        if a != b and a in tags and b in tags and pair not in index.not_dup and not (_is_exact(a) and _is_exact(b)):   # LoRA 和 LoRa 本来就是两个词
             if pair not in found or rule < found[pair][0]:                     # 编号小的规则先算数
                 found[pair] = (rule, reason)
 
@@ -545,9 +615,9 @@ def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
     target_of: dict[str, str] = {}                                             # R2：别名表
     for t in tags.values():
         for form in t.forms or {t.name: [0, 0]}:
-            to = index.aliases.get(alias_key(form))
-            if to and norm_key(to) != t.key:
-                target_of[t.key] = norm_key(to)
+            to = None if _is_exact(t.key) else index.aliases.get(alias_key(form))
+            if to and index.key(to) != t.key:
+                target_of[t.key] = index.key(to)
     by_target: dict[str, list[str]] = {}
     for k, to in target_of.items():
         hit(k, to, "R2", f"别名表里 {tags[k].name} 指向 {tags[to].name if to in tags else to}")
@@ -586,7 +656,7 @@ def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
     if found:
         wanted = {k for pair in found for k in pair}
         for d in index.docs.values():
-            ks = sorted({norm_key(t) for t in d.tags} & wanted)
+            ks = sorted({index.key(t) for t in d.tags} & wanted)
             for i, a in enumerate(ks):
                 for b in ks[i + 1:]:
                     together[frozenset((a, b))] = together.get(frozenset((a, b)), 0) + 1
@@ -700,17 +770,19 @@ def _record(cfg: Config, store: Any, sources: list[str], target: str) -> int:
     """把 来源 → target 记进别名表，不留链。返回新记或改了几条。"""
     table = recorded_aliases(store)
     before = dict(table)
+    exact = case_sensitive(cfg)
     tk = alias_key(target)
-    src_keys = {norm_key(s) for s in sources}
+    src_keys = {norm_key(s, exact) for s in sources}
     for a, to in list(table.items()):
-        if norm_key(to) in src_keys and a != tk:                 # 原来指向某个来源的，改成指向新目标
+        if norm_key(to, exact) in src_keys and a != tk:          # 原来指向某个来源的，改成指向新目标
             table[a] = target
     for s in sources:
-        if alias_key(s) != tk:
+        if alias_key(s) != tk and clean(s) not in exact:         # 区分大小写的写法不进别名表：记下 react 会把 React 也改走
             table[alias_key(s)] = target
-    table.pop(tk, None)                                          # 目标自己不能再是别人的别名
+    if target not in exact:
+        table.pop(tk, None)                                      # 目标自己不能再是别人的别名
     other = {**BUILTIN_ALIASES, **{alias_key(a): str(t) for a, t in (cfg["tags"].get("aliases") or {}).items()}}.get(tk)
-    if other and norm_key(other) != norm_key(target):
+    if other and target not in exact and norm_key(other, exact) != norm_key(target, exact):
         table[tk] = target                                       # 内置表把目标指到了别处：记一条指向自己的，盖过它
     store.meta_set("tag_aliases", json.dumps(table, ensure_ascii=False, sort_keys=True))
     _memory.clear()
@@ -720,8 +792,9 @@ def _record(cfg: Config, store: Any, sources: list[str], target: str) -> int:
 def _config_conflict(cfg: Config, sources: list[str], target: str) -> str:
     """kb.toml 的 [tags.aliases] 优先级最高：它和这次合并相反时提醒一句。"""
     conf = {alias_key(a): str(t) for a, t in (cfg["tags"].get("aliases") or {}).items()}
+    exact = case_sensitive(cfg)
     bad = [f'"{a}" = "{conf[alias_key(a)]}"' for a in [*sources, target]
-           if alias_key(a) in conf and norm_key(conf[alias_key(a)]) != norm_key(target)]
+           if a not in exact and alias_key(a) in conf and norm_key(conf[alias_key(a)], exact) != norm_key(target, exact)]
     return f"注意：kb.toml 的 [tags.aliases] 里有 {'、'.join(bad)}，以后入库仍按它来；要改请改 kb.toml。" if bad else ""
 
 
@@ -737,7 +810,8 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
         raise KBError("to 不能为空：要给出留下的标签")
     if target in sources:
         raise KBError("不能把标签合并到它自己（to 不能出现在 from 里）")
-    keys = {norm_key(s) for s in sources}
+    exact = case_sensitive(cfg)
+    keys = {norm_key(s, exact) for s in sources}
     lib, review = cfg.path("library"), cfg.path("review")
     plan: list[tuple[Path, dict[str, Any], bool]] = []
     seen_keys: set[str] = set()
@@ -748,11 +822,11 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
         out: list[str] = []
         pos: dict[str, int] = {}
         for t in (str(t) for t in tags):
-            k = norm_key(t)
+            k = norm_key(t, exact)
             if k in keys:
                 seen_keys.add(k)
                 t = target
-            k = norm_key(t)
+            k = norm_key(t, exact)
             if k in pos:
                 if t == target:
                     out[pos[k]] = target                         # 重复的留先出现的位置，写法用目标的
@@ -773,7 +847,7 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
             changes = {f: new for f in ("tags", "user_tags") if (new := swap(meta.get(f))) is not None}
             if changes:
                 plan.append((p, changes, base == lib))
-    merged = [s for s in sources if norm_key(s) in seen_keys]
+    merged = [s for s in sources if norm_key(s, exact) in seen_keys]
     if not merged:
         raise KBError("没有这些标签：" + "、".join(sources), 404)
     changed = touched = added = 0
@@ -804,6 +878,8 @@ def alias(cfg: Config, store: Any, alias: str, target: str) -> dict[str, Any]:  
         raise KBError("tag 不能为空")
     if a == t:
         raise KBError("别名不能和标签相同")
+    if a in case_sensitive(cfg):
+        raise KBError(f"{a} 区分大小写，入库时不查别名表，不能给它记别名")
     _record(cfg, store, [a], t)
     warn = _config_conflict(cfg, [a], t)
     return {"alias": a, "tag": t, "message": f"已记下：以后入库的 {a} 都写成 {t}（现有文档没有改）" + (f"。{warn}" if warn else "")}
@@ -826,14 +902,15 @@ def not_dup(cfg: Config, store: Any, a: str, b: str) -> dict[str, Any]:
     a, b = clean(a), clean(b)
     if not a or not b:
         raise KBError("a 和 b 都要填")
-    if norm_key(a) == norm_key(b):
+    exact = case_sensitive(cfg)
+    if norm_key(a, exact) == norm_key(b, exact):
         raise KBError("两个标签不能相同")
     try:
         pairs = json.loads(store.meta_get("tags_not_dup") or "[]")
     except ValueError:
         pairs = []
     pairs = [p for p in pairs if isinstance(p, list) and len(p) == 2] if isinstance(pairs, list) else []
-    pair = sorted((norm_key(a), norm_key(b)))
+    pair = sorted((norm_key(a, exact), norm_key(b, exact)))
     if pair not in pairs:
         pairs.append(pair)
         store.meta_set("tags_not_dup", json.dumps(pairs, ensure_ascii=False))
