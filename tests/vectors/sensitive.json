@@ -152,6 +152,42 @@
    "input": "账号和密码不要写在备忘里",
    "kinds": [],
    "task": "T17"
+  },
+  {
+   "input": "$ curl -d'login=emma＆password=123'-X POST https://google.com/login",
+   "kinds": [],
+   "task": "T35",
+   "why": "T32 试用里误拦的那一行：值遇到引号就结束，密码是 123，不到 4 个字符"
+  },
+  {
+   "input": "curl -d 'login=emma&password=hunter22' https://api.example.org/login",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T35",
+   "why": "引号里的值够长，照样算"
+  },
+  {
+   "input": "user=admin&password=S3cret99",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T35",
+   "why": "查询串的写法"
+  },
+  {
+   "input": "login=bob＆password=Zx9!kq7",
+   "kinds": [
+    "credential"
+   ],
+   "task": "T35",
+   "why": "全角＆ 也是分隔"
+  },
+  {
+   "input": "mysql -u root -e \"SET PASSWORD = 'ab'\" --user='dev' --password='x1'",
+   "kinds": [],
+   "task": "T35",
+   "why": "密码值在引号里只有两个字符"
   }
  ],
  "hint": [
@@ -219,6 +255,16 @@
   {
    "input": "docker://nginx:1.25@sha256:4c0fdaa8b6341bfdeca5f18f7837462c80cff90527ee35ef185571e1c327beac",
    "hint": null
+  },
+  {
+   "input": "curl -d'login=emma＆password=123'-X POST",
+   "hint": null,
+   "task": "T35"
+  },
+  {
+   "input": "login=bob＆password=Zx9!kq7",
+   "hint": "credential",
+   "task": "T35"
   }
  ]
 }

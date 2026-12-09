@@ -181,7 +181,8 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `review_reasons` | 字符串列表 | 进待确认的原因；只在 `review/` 里有，确认入库时删掉 | `["质量评分低（2）"]` |
 | `collections` | 字符串列表 | 所属链接清单的主题；重新处理和再次出现在别的清单里时合并 | `["ai编程"]` |
 | `note` | 字符串，最多 500 字 | 用户备注；多次来源的用 `；` 合并（`merge_note`）。`edit_item` 可改可清空 | `"部署时参考过"` |
-| `redacted` | 整数 | 打码了几处 | `2` |
+| `redacted` | 整数 | 打码了几处。再处理时看它：有的，这次命中的自动打码，不再拦（T35，04 的 2.4） | `2` |
+| `allowed_hits`〔T35〕 | 字符串列表 | 用户确认过的误报（在被拦下时选了“是误报”）。每处一个指纹 `"<规则名>:<sha256(规则名 + 命中的原文) 的前 16 位>"`，看不出原文。再处理时扫到的指纹在表里就不拦。被拦下的草稿（H）也带着，放行时合并 | `["credential:3f9a0c…"]` |
 | `excerpt` | `true` | 这是网页上选中的一段，不是整页 | `true` |
 | `code_normalized`〔T6b〕 | `true` | 这页是 0.4 的扩展送来的，代码在浏览器里归一化过。`kb reprocess` 用原件重新转换时靠它决定按哪种方式认代码块；不是时不写 | `true` |
 | `code_blocks` | 整数 | 正文里围栏代码块的个数；没有代码块时不写。算法和重算时机见 2.2 | `2` |
@@ -214,7 +215,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `held` | `"sensitive"` | 因含敏感信息被拦下 |
 | `user_category` `user_tags` `user_trust` | 字符串 / 列表 / 字符串 | 提交时用户指定的分类、标签、可信度，放行时原样带回。〔T7〕起 `user_tags` 所有文档都写，见 3.5 |
 
-（H 还写 `collections`、`note`、`source_file`、`content_sha256`、`review_reasons`，`category` 固定 `_unsorted`，`privacy` 固定 `local`。）
+（H 还写 `collections`、`note`、`source_file`、`content_sha256`、`review_reasons`、以前确认过的 `allowed_hits`，`category` 固定 `_unsorted`，`privacy` 固定 `local`。这里的 `privacy` 不是用户的选择：再处理时不当成“以前是私密的”。）
 
 **直存文档（M L C）才有的**
 

@@ -112,6 +112,8 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
                 note = f"（与 {res['of']} 相同）" if res.get("of") else ("（私密）" if res.get("private") else "")
                 note += "（已合并新的标签和说明）" if res.get("merged") else ""
                 print(f"{head} {res['source']}{note}")
+                for r in res.get("reasons") or []:
+                    print(f"        - {r}")
     return stats
 
 

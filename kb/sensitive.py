@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import re
 
 from . import codeblocks
@@ -88,9 +89,10 @@ _PLACEHOLDER_WORD = re.compile(r"(?i)^(pass|pwd|passwd|password|secret|token|密
 # 成对的账号和密码：同一行或紧挨的两行里，先“账号词 值”，再“密码词 值”
 _ACCT_WORDS = r"账号|帐号|用户名|登录名|用户|(?<![A-Za-z])(?:username|user|login|account)(?![A-Za-z])"
 _PASS_WORDS = r"密码|口令|(?<![A-Za-z])(?:password|passwd|pass|pwd)(?![A-Za-z])"
+# 值遇到引号就结束：curl -d'login=emma＆password=123'-X 里的密码是 123，不是 123'-X（T35）。& 和全角＆ 是查询串里的分隔
 _CRED = re.compile(
-    r"(?i)(?:" + _ACCT_WORDS + r")(?:[ \t]*[:：=][ \t]*|[ \t]+)(\S{1,64}?)[ \t]*[,，;；、/|]?[ \t]*\n?[ \t]*"
-    r"(?:" + _PASS_WORDS + r")([ \t]*[:：=][ \t]*|[ \t]+)(\S{4,64}?)(?=$|[\s,，;；。、（）()])", re.MULTILINE)
+    r"(?i)(?:" + _ACCT_WORDS + r")(?:[ \t]*[:：=][ \t]*|[ \t]+)([^\s'\"`]{1,64}?)[ \t]*[,，;；、/|&＆]?[ \t]*\n?[ \t]*"
+    r"(?:" + _PASS_WORDS + r")([ \t]*[:：=][ \t]*|[ \t]+)([^\s'\"`]{4,64}?)(?=$|[\s,，;；。、（）()'\"`&＆])", re.MULTILINE)
 _KEYWORD = re.compile(r"(?i)^(?:账号|帐号|用户名|登录名|用户|username|user|login|account|密码|口令|password|passwd|pass|pwd)[:：=]?$")
 # 短输入提示里松的一条：有 IP 或网址，后面跟着“常见用户名 像密码的词”
 _IPV4 = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
@@ -166,6 +168,11 @@ def redact(text: str, findings: list[Finding] | None = None, rules: tuple[str, .
         last = b
     parts.append(text[last:])
     return "".join(parts), len(findings)
+
+
+def fingerprint(f: Finding) -> str:
+    """用户确认过的误报记在头部 allowed_hits 里的样子：规则名加一段哈希，看不出原文（T35）。"""
+    return f"{f.kind}:" + hashlib.sha256((f.kind + f.text).encode("utf-8")).hexdigest()[:16]
 
 
 def summarize(findings: list[Finding], limit: int = 6) -> str:

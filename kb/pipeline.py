@@ -539,9 +539,20 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
         raise
 
 
+def _existing_meta(cfg: Config, existing: Any) -> dict[str, Any]:
+    """这个来源已有的文档（已入库的、待确认的、被拦下的草稿）的头部。用户以前的选择记在这里（T35）。"""
+    if not existing or not existing["doc_path"]:
+        return {}
+    path = cfg.root / existing["doc_path"]
+    try:
+        return read_frontmatter(path)[0] if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str, existing: Any,
                     conv: convert.Converted, sha: str, body: str, hits: list, opts: Options,
-                    fallback_title: str) -> dict[str, Any]:
+                    fallback_title: str, allowed: list[str]) -> dict[str, Any]:
     """命中敏感信息：不调用任何模型，把转换好的正文放进待确认目录，等用户决定。"""
     item_id = result["id"]
     src_file = cfg.path("sources") / f"{sha[:16]}{conv.raw_ext or '.bin'}"          # 原件和抽取层已由 save_layers 写好
@@ -553,7 +564,8 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
             "source_file": src_file.relative_to(cfg.root).as_posix(), "content_sha256": sha,
             "extract_file": extract_path(cfg, sha).relative_to(cfg.root).as_posix(),
             "held": "sensitive", "review_reasons": [why], "collections": list(opts.topics), "note": opts.note,
-            "user_category": opts.category, "user_tags": list(opts.tags), "user_trust": opts.trust}
+            "user_category": opts.category, "user_tags": list(opts.tags), "user_trust": opts.trust,
+            "allowed_hits": allowed}         # 以前确认过的误报：再放行时合并
     base = cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
     doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
@@ -577,11 +589,17 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     item_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
     result: dict[str, Any] = {"id": item_id, "source": source}
     existing = store.get(item_id)
+    before = _existing_meta(cfg, existing)
 
     if opts.category and opts.category not in cfg.categories:
         raise RuntimeError(f"分类 {opts.category!r} 不在 kb.toml 的分类表里")
-    pre_private = opts.private or private_by_rule(cfg, source if is_url else str(Path(source).resolve())) \
+    # 私密只升不降：以前是私密的，这次照旧，不管这次的选项。被拦下的草稿在用户决定前一律记成私密，那不是用户的选择；
+    # 选了“不外发”而本地模型不可用的，停在“私密未处理”，还没有文档，看状态库（T35）
+    kept_private = (before.get("privacy") == "local" and not before.get("held")) \
+        or bool(existing and existing["status"] == "blocked_private" and existing["privacy"] == "local")
+    pre_private = opts.private or kept_private or private_by_rule(cfg, source if is_url else str(Path(source).resolve())) \
         or cfg.local_only(opts.category) or bool(opts.origin_url and private_by_rule(cfg, opts.origin_url))   # 来自私密域名的图片
+    remembered = ["这篇以前是私密的，照旧按私密处理"] if kept_private and not opts.private else []
 
     # 清单里已经处理过的网址：不重新抓取，只合并新的标签和说明
     if is_url and opts.skip_known and existing and not opts.force \
@@ -603,9 +621,13 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
 
     analyzer, vision_llm, route = pick_models(cfg, pre_private, opts.no_llm, bool(opts.category), store)
     if pre_private and analyzer is None and not opts.no_llm:
+        if existing and existing["status"] in ("archived", "review"):
+            # 已经入库的私密文档：库里那份不动（不然状态库里就找不到它了），等本地模型可用了再处理
+            return {**result, "status": "blocked_private", "private": True,
+                    "reasons": [*remembered, "私密内容，但没有配置本地模型；未向任何接口发送，库里保留着以前的版本"]}
         store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status="blocked_private",
                      privacy="local", reasons="私密内容，但没有配置本地模型；未向任何接口发送")
-        return {**result, "status": "blocked_private"}
+        return {**result, "status": "blocked_private", "private": True, "reasons": remembered}
 
     def vision(image: bytes, mime: str) -> str:
         return vision_llm.transcribe_image(image, mime, convert.VISION_PROMPT)
@@ -682,18 +704,27 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
 
     # ---- 外发前的敏感信息检查（规则，在本机完成）----
     # 不是私密的内容之后会发给外部模型做清洗、写流程卡，还可能进 Git 镜像；这里是最后一道关。
+    # 用户以前的选择记在已有文档的头部（T35）：确认过的误报记成指纹，以后不再拦；选过打码的，以后命中的都打码
     redacted = 0
-    if cfg["privacy"].get("scan", True) and not pre_private and opts.sensitive != "allow":
+    allowed = [str(x) for x in before.get("allowed_hits") or []]
+    if cfg["privacy"].get("scan", True) and not pre_private:
         hits = sensitive.scan(body, tuple(cfg["privacy"].get("scan_rules") or sensitive.DEFAULT_RULES))
-        if hits and opts.sensitive == "redact":
+        if opts.sensitive == "allow":                     # 这次放行：命中的都是用户确认过的误报
+            allowed = list(dict.fromkeys([*allowed, *(sensitive.fingerprint(h) for h in hits)]))
+            hits = []
+        hits = [h for h in hits if sensitive.fingerprint(h) not in allowed]
+        again = not opts.sensitive and before.get("redacted") and not before.get("held")
+        if hits and (opts.sensitive == "redact" or again):
             body, redacted = sensitive.redact(body, hits)
             flags.append("redacted")
+            if again:
+                remembered.append(f"按上次的选择打了码 {redacted} 处")
         elif hits:
             return _hold_sensitive(cfg, store, result, key, existing, conv, sha, body, hits, opts,
-                                   key if is_url else Path(source).stem)
+                                   key if is_url else Path(source).stem, allowed)
     base_code = codeblocks.hashes(body)       # 清洗前每个代码块的哈希。取在打码之后：打码可能改到代码里的密钥
     blocks = split_blocks(body)
-    notes: list[str] = []                     # 只说明、不拦的原因（和 conv.notes 一样）
+    notes: list[str] = list(remembered)       # 只说明、不拦的原因（和 conv.notes 一样）
 
     # ---- 清洗与分类 ----
     a: dict[str, Any] = {}
@@ -838,7 +869,7 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
         "extract_file": extract_file.relative_to(cfg.root).as_posix(), "assets": saved_images or None,
         "summary": re.sub(r"\s+", " ", str(a.get("summary") or "")).strip(), "flags": list(dict.fromkeys(flags)),
         "review_reasons": blocking if status == "review" else [],
-        "collections": list(opts.topics), "note": opts.note, "redacted": redacted or None,
+        "collections": list(opts.topics), "note": opts.note, "redacted": redacted or None, "allowed_hits": allowed,
         "excerpt": True if excerpt else None,
         "code_normalized": True if (is_url and opts.code_normalized and opts.prefetched is not None) else None,
         "origin_url": origin[0] if origin else None, "origin_title": origin[1] if origin else None,

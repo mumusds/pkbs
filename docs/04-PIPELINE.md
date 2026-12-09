@@ -224,7 +224,7 @@
 
 全部是本机规则（`kb/sensitive.py`），不调用模型。
 
-何时扫：`[privacy] scan = true`（默认）且不是 `pre_private` 且 `opts.sensitive != "allow"`。私密内容不外发，所以不扫。扫的是转换后的 Markdown。
+何时扫：`[privacy] scan = true`（默认）且不是 `pre_private`。私密内容不外发，所以不扫。扫的是转换后的 Markdown。`opts.sensitive == "allow"` 时也扫，只为记下指纹，不拦（T35，见本节末尾）。
 
 规则集：`[privacy] scan_rules`，为空时用 `DEFAULT_RULES = ("id_card", "bank_card", "private_key", "api_key", "password", "conn_string", "credential")`（后两条是 0.6.0 加的，细节在 10.3）。`phone`、`email` 默认不开。
 
@@ -236,7 +236,7 @@
 | `api_key` | `sk-` + 20 位以上；`gh[pousr]_` + 30 位以上；`github_pat_` + 40 位以上；`AKIA` + 16 位大写字母数字；`AIza` + 35 位；`xox[baprs]-…`；`kb_` + 40 位以上；JWT（三段 `eyJ…`） |
 | `password` | `pass(word\|wd)?\|pwd\|secret\|token\|api[_-]?key\|access[_-]?key\|密码\|口令\|密钥` 后跟 `:`、`=`、`：`，值 8–80 个字符；值要通过 `_looks_secret`：不含占位写法（`your`、`xxx`、`***`、`example`、`sample`、`changeme`、`placeholder`、`${`、`$(`、`{{`、`<`、`…`、`...`、“你的”“我的”“此处”“这里”等），不含 `/` 和 `\`，同时有字母和数字，至少 5 种不同字符 |
 | `conn_string` | 带密码的连接串 `<scheme>://[<user>]:<password>@<host>`；密码段 3–80 个字符且不是占位写法（`password`、`changeme`、`${…}`、`<…>` 等）。打码只换密码段。0.6.0 起，见 10.3 |
-| `credential` | 同一行或紧挨的两行里先“账号词 值”再“密码词 值”；密码值至少 4 个字符、不是占位写法。打码只换密码值。和 `password` 重叠时只报这一条。0.6.0 起，见 10.3 |
+| `credential` | 同一行或紧挨的两行里先“账号词 值”再“密码词 值”；密码值至少 4 个字符、不是占位写法。账号和密码之间可以用逗号、分号、顿号、`/`、`\|`、`&`、全角 `＆` 隔开。两个值都在引号（`'` `"` `` ` ``）前结束，密码值后面跟着 `&`、`＆` 也算结束：`curl -d'login=emma＆password=123'-X` 的密码是 `123`，不到 4 个字符，不算（T35）。打码只换密码值。和 `password` 重叠时只报这一条。0.6.0 起，见 10.3 |
 | `phone`（可选） | `1[3-9]` 开头的 11 位数字 |
 | `email`（可选） | 常规邮箱写法 |
 
@@ -248,9 +248,16 @@
 |---|---|
 | `""`（默认） | `_hold_sensitive`：**不调用任何模型**。原件存进 `sources/`；正文原样写到 `review/<slug>-<id6>.md`，frontmatter 带 `held: "sensitive"`、`privacy: "local"`、`status: "draft"`、`category: "_unsorted"`，以及为之后继续处理保留的 `user_category`、`user_tags`、`user_trust`、`collections`、`note`。状态库记 `blocked_sensitive`、`privacy = local`。原因里只有打了星号的样子（`Finding.masked`：8 位以内露第 1 位，其余露前 4 位和后 2 位） |
 | `"redact"` | `sensitive.redact`：命中片段换成 `[已打码：<类型>]`，`flags` 加 `redacted`，frontmatter 记 `redacted: <处数>`，然后照常处理 |
-| `"allow"` | 跳过扫描，原样处理 |
+| `"allow"` | 原样处理；命中的每一处记成指纹写进 `allowed_hits`（T35） |
 
 用户的四个选择（`manage.release_item(cfg, store, id, action)`）：`local`（转私密，只给本地模型）、`redact`、`allow`、`reject`（删文件，状态 `rejected`）。前三个都从 `sources/` 里的原件重新走一遍 `process_source`（文件来源用 `reuse_file`，网页来源用 `prefetched`，都带 `force=True`）。
+
+**再处理时记得**（T35）。同一个来源再走流水线（`kb add --force`、扩展再存一次、网页提交、`kb refresh`、`kb reprocess --mode full`、`kb release`）时，看这个来源已有的文档的头部（`_existing_meta`：已入库的、待确认的、被拦下的草稿都算）：
+
+- 私密只升不降：已有文档 `privacy: "local"` 且没有 `held`，这次就是 `pre_private`，不管这次的选项。被拦下的草稿除外：它在用户决定之前一律记成私密，不是用户的选择。状态库里是 `blocked_private` 且 `privacy = local` 的（选了“不外发”而本地模型不可用，还没有文档）同样按私密。结果里加一句说明“这篇以前是私密的，照旧按私密处理”（这次本来就带 `private` 时不说）。分到“仅本地”分类而成了私密的同样照旧。要改回可外发：已入库的用 `move_item(make_public=True)`（`kb move <ID> <分类> --public`），停在“私密未处理”的只能删掉重新加。
+- 已入库的私密文档这次没有本地模型可用：返回 `blocked_private`，状态库和库里的文档都不动，说明“库里保留着以前的版本”。以前会把状态库改成 `blocked_private`、去掉 `doc_path`，库里那份就找不到了。
+- 选过“打码”的（已有文档有 `redacted`，不是草稿）：这次 `opts.sensitive` 为空时，命中的一律打码，不拦，说明“按上次的选择打了码 N 处”。新出现的也打码。
+- 选过“是误报”的：`allowed_hits` 是指纹的列表，指纹是 `sensitive.fingerprint(f)` = `"<规则名>:" + sha256(规则名 + 命中的原文)` 的前 16 位十六进制。扫到的先去掉指纹在表里的；剩下的照常拦下或打码，原因里只列剩下的。拦下时草稿带着旧的 `allowed_hits`，再放行时合并（去重，旧的在前）。选“打码”不写新指纹，旧的照留；确认过的误报不打码。
 
 备忘（`server.App._add_direct`）命中时不拦，只在结果里提醒“内容里像是有<类型>。备忘以明文保存，这类内容更适合放进保险箱。”，并带 `hint: "<类型名>"`；不回显命中的片段（0.6.0 起，10.3）。
 
