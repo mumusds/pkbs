@@ -48,7 +48,8 @@ def _tools(allow_private: bool) -> list[dict[str, Any]]:
                         "query 和 tag 至少给一个；只给 tag 时按日期列出带这个标签的文档。",
          "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
              "query": {"type": "string", "description": "查询词，例如 “CUDA out of memory”"},
-             "tag": {"type": "string", "description": "只在带这个标签的文档里找。用户说“我标了 X 的”时用"},
+             "tag": {"type": "string", "description": "只在带这个标签的文档里找。用户说“我标了 X 的”时用。"
+                                                     "几个标签用逗号隔开（如 “rag,评测”），要同时带，最多 5 个"},
              "category": {"type": "string", "description": "只在这个分类里找（分类名来自 kb_topics）。没结果时去掉它再查"},
              "type": {"type": "string", "description": "只找这种来源：repo（用户收藏的 GitHub 项目）、web、pdf、md 等"},
              "deep": {"type": "boolean", "description": "用语义检索。只能描述现象、说不出确切的词时用，较慢"},
@@ -91,11 +92,12 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
         return "\n".join(f"{t['name']}（{t['count']} 篇{'，私密' if t.get('local_only') else ''}）：{t['description']}"
                          for t in rows) or "知识库里还没有分类。"
     if name == "kb_find":
-        if not str(a.get("query") or "").strip() and not str(a.get("tag") or "").strip():
+        tags = search.split_tag_arg(a.get("tag"))
+        if not str(a.get("query") or "").strip() and not tags:
             raise KBError("query 和 tag 至少给一个")
         res = backend.find(query=str(a.get("query") or ""), category=a.get("category") or None, type=a.get("type") or None,
                            deep=bool(a.get("deep")), n=int(a.get("n") or 5), private=private,
-                           **({"tag": str(a["tag"])} if str(a.get("tag") or "").strip() else {}))
+                           **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}))
         text = search.format_results(res)
         return text.replace("读流程卡：kb read <引用>    读原文片段：kb read <引用>:<起始行>:<行数>",
                             "读流程卡：kb_read(ref)    读原文片段：kb_read(ref, start, count)")
@@ -172,7 +174,8 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
             raise KBError("镜像里没有私密文档；这台机器也没有配置中心机")
         return private
 
-    def find(query: str, category: str | None, type: str | None, deep: bool, n: int, private: bool, tag: str | None = None) -> dict:
+    def find(query: str, category: str | None, type: str | None, deep: bool, n: int, private: bool,
+             tag: str | list[str] | None = None) -> dict:
         if hub(private):
             return client.find(cfg, query, category=category, type=type, n=n, deep=deep, private=private, tag=tag)
         if cfg.mirror:

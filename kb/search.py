@@ -86,24 +86,58 @@ def _filter(category: str | None, source_type: str | None, trust: str | None) ->
 
 
 N_MAX, TAG_N_MAX = 20, 50   # 查找最多 20 条；只按标签列出时最多 50 篇（网页一次列出来）
+TAGS_MAX = 5                  # 一次最多几个标签（T46：要同时带）
 IN_MAX, OR_MAX = 64, 32       # QMD 过滤条件的上限：in 的列表最多 64 个值，and/or 最多 32 项
 
 
+def tag_list(tag: Any) -> list[str]:
+    """查找给的标签（T46）：一个字符串就是一个标签，列表里每项一个；去掉空的。"""
+    if tag is None:
+        return []
+    return [x.strip() for x in ([tag] if isinstance(tag, str) else tag) if isinstance(x, str) and x.strip()]
+
+
+def split_tag_arg(values: Any) -> list[str]:
+    """命令行的 --tag（可以写几次）、MCP 的 tag：一个里面还可以用逗号隔开（全角也行）。"""
+    out: list[str] = []
+    for v in tag_list(values):
+        out += [x.strip() for x in re.split(r"[,，]", v) if x.strip()]
+    return out
+
+
 def tagged(cfg: Config, tag: str, store: Any = None, private: bool = False) -> tuple[str, dict[str, dict[str, Any]]]:
-    """带这个标签的文档（T39）：(展示用的写法, {相对路径: 头部})。标签按 kb tags 的规则认（不分大小写，
-    区分大小写的那几个词除外；别名认成它指向的标签）。范围是库里全部文档，含网址和清单。
-    private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。
+    """带这个标签的文档（T39）：(展示用的写法, {相对路径: 头部})。几个标签一起的见 tagged_all。"""
+    names, docs, _ = tagged_all(cfg, [tag], store, private)
+    return (names[0] if names else ""), docs
+
+
+def tagged_all(cfg: Config, tags: list[str], store: Any = None,
+               private: bool = False) -> tuple[list[str], dict[str, dict[str, Any]], list[str]]:
+    """同时带这些标签的文档（T39；几个标签是 T46）：(展示用的写法, {相对路径: 头部}, 一篇都没有的那几个)。
+    标签按 kb tags 的规则认（不分大小写，区分大小写的那几个词除外；别名认成它指向的标签），认出来是同一个的只算一次。
+    范围是库里全部文档，含网址和清单。private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。
     别名是后来才记的、文档上还是原来的写法（还没有合并）时，原来那个写法的也算（T40：网页的标签菜单里列的是文档上的写法）。"""
     from . import tags as T
     index = T.load_index(cfg, store)
-    name = T.clean(tag)
-    target = index.aliases.get(T.alias_key(name))
-    key = index.key(target or name)
-    keys = {k for k in (key, index.key(name)) if k}
-    shown = index.tags[key].name if key in index.tags else (index.tags[index.key(name)].name if index.key(name) in index.tags else (target or name))
-    docs = {rel: h for rel, h in index.heads.items()
-            if keys and (h.get("privacy") == "local") == private and any(index.key(t) in keys for t in h.get("tags") or [])}
-    return shown, docs
+    want: list[set[str]] = []
+    names: list[str] = []
+    for tag in tags:
+        name = T.clean(tag)
+        target = index.aliases.get(T.alias_key(name))
+        key = index.key(target or name)
+        keys = {k for k in (key, index.key(name)) if k}
+        if keys and any(keys & w for w in want):
+            continue
+        shown = index.tags[key].name if key in index.tags else (index.tags[index.key(name)].name if index.key(name) in index.tags else (target or name))
+        want.append(keys)
+        names.append(shown)
+    if len(want) > TAGS_MAX:
+        raise KBError(f"一次最多 {TAGS_MAX} 个标签")
+    mine = {rel: {index.key(t) for t in h.get("tags") or []} for rel, h in index.heads.items()
+            if (h.get("privacy") == "local") == private}
+    missing = [n for n, ks in zip(names, want) if not any(ks & got for got in mine.values())]
+    docs = {rel: index.heads[rel] for rel, got in mine.items() if want and all(ks & got for ks in want)}
+    return names, docs, missing
 
 
 def _tag_filter(docs: dict[str, dict[str, Any]]) -> dict | None:
@@ -218,30 +252,33 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
          trust: str | None = None, n: int = 5, deep: bool = False, private: bool = False,
          device: str = "local", log: bool = True, fallback: bool | None = None,
          rerank: bool | None = None, rescore: bool = True, days: float | None = None,
-         newest: bool = False, tag: str | None = None, store: Any = None) -> dict[str, Any]:
+         newest: bool = False, tag: str | list[str] | None = None, store: Any = None) -> dict[str, Any]:
     """返回 {"mode", "results": [...]}。deep=True 用语义检索（慢）；否则先用关键词，没结果时再试语义。
     log、fallback、rerank、rescore 给 kb eval 用：不记日志、关掉自动改用语义检索、指定是否重排序、关掉属性微调。
-    tag：只在带这个标签的文档里找；query 为空时按日期列出它们（mode 是 tag，没有分数）。store 用来认 kb tags alias 记下的别名。"""
+    tag：只在带这个标签的文档里找；query 为空时按日期列出它们（mode 是 tag，没有分数）。store 用来认 kb tags alias 记下的别名。
+    tag 也可以是几个标签的列表（T46）：要同时带。结果另带 tag（写法，几个时用“、”连起来）、tag_docs（篇数）、
+    tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。"""
     if not shutil.which("qmd"):
         raise KBError("找不到 qmd 命令：先安装 QMD（npm install -g @tobilu/qmd）", 500)
     if category and category not in cfg.categories and category not in BUILTIN_CATEGORIES:
         raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
     # 以 - 开头的词会被 qmd 当成选项或排除条件：去掉前导横线
     q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query or "").strip()
-    tag = (tag or "").strip() or None
-    if not q and not tag:
+    tags = tag_list(tag)
+    if not q and not tags:
         raise KBError("查询不能为空")
     coll = cfg["qmd"]["private_collection"] if private else cfg["qmd"]["collection"]
     flt = _filter(category, source_type, trust)
-    n = max(1, min(int(n), TAG_N_MAX if tag and not q else N_MAX))
+    n = max(1, min(int(n), TAG_N_MAX if tags and not q else N_MAX))
     t0 = time.time()
     use_rescore = rescore and cfg["search"].get("rescore", True)
     ask = min(n + 5, 25) if use_rescore else n        # 多要几条，微调排序后再截
     if days or newest:
         ask = 25                                       # 按时间筛或排：先多要，再在结果里处理
-    shown, docs, ids = "", None, set()
-    if tag:
-        shown, docs = tagged(cfg, tag, store, private)
+    shown, docs, ids, names, missing = "", None, set(), [], []
+    if tags:
+        names, docs, missing = tagged_all(cfg, tags, store, private)
+        shown = "、".join(names)
         ids = {str(h.get("id")) for h in docs.values() if h.get("id")}
         tflt = _tag_filter(docs)
         if tflt is None:
@@ -251,7 +288,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     fell_back = False
     if docs is not None and not docs:
         mode, rows = ("tag" if not q else "search"), []
-    elif tag and not q:
+    elif tags and not q:
         mode, rows = "tag", _listing(cfg, coll, docs, private)
     else:
         mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
@@ -301,27 +338,32 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     if log:
         rec = {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,
                "private": private, "fallback": fell_back, "ms": int((time.time() - t0) * 1000),
-               "hits": [x["id"] or x["ref"] for x in results], **({"tag": shown} if tag else {})}
+               "hits": [x["id"] or x["ref"] for x in results],
+               **({"tag": names[0] if len(names) == 1 else names} if tags else {})}
         if mode == "tag":
             del rec["query"]          # 只按标签列出不是一次查询：不进 kb stats 的“查过的词”，也不进 kb eval suggest
         log_query(cfg, rec)
     out: dict[str, Any] = {"mode": mode, "collection": coll, "results": results}
-    if tag:
-        out.update(tag=shown, tag_docs=len(docs or {}))
+    if tags:
+        out.update(tag=shown, tag_docs=len(docs or {}), tag_names=names, tag_missing=missing)
     return out
 
 
 def format_results(res: dict[str, Any]) -> str:
     rows = res["results"]
+    both = "同时带标签" if len(res.get("tag_names") or []) > 1 else "带标签"
+    missing = res.get("tag_missing")
     if not rows and res.get("tag") and not res.get("tag_docs"):
-        return f"没有文档带标签 {res['tag']}。用 kb tags list 查看有哪些标签。"
+        if both != "带标签" and missing == []:         # 每个都有文档带，只是没有同时带的（T46）
+            return f"没有文档同时带标签 {res['tag']}。少给一个标签试试。"
+        return f"没有文档带标签 {'、'.join(missing) if missing else res['tag']}。用 kb tags list 查看有哪些标签。"
     if not rows and res.get("tag"):
-        return (f"带标签 {res['tag']} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
+        return (f"{both} {res['tag']} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
                 + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步，先运行 kb sync。"))
     if not rows:
         return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
                 "只能描述现象时加 --deep 用语义检索。")
-    out = [f"带标签 {res['tag']} 的文档，新的在前：", ""] if res.get("mode") == "tag" else []
+    out = [f"{both} {res['tag']} 的文档，新的在前：", ""] if res.get("mode") == "tag" else []
     for i, r in enumerate(rows, start=1):
         kind = " · ".join(x for x in (r["category"], r["source_type"], r["trust"]) if x)
         out.append(f"{i}. {r['title']}  （{kind}）")

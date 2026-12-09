@@ -154,6 +154,64 @@ const CASES = {
     return out;
   },
 
+  /* 几个标签一起找（T46）：几个小块，要同时带 */
+  async tag_multi(page, job) {
+    const out = {};
+    const ta = '.sbox textarea';
+    const chips = () => page.locator('.sbox .cmdchip').allTextContents();
+    const opts = () => page.locator('.slash .opt').allTextContents();
+    const title = async () => ((await page.locator('.out .section-title > span').first().textContent()) || '').trim();
+    const rows = () => page.locator('.results .result-title').allTextContents();
+    const settle = async text => page.waitForFunction(t => (document.querySelector('.out') || {}).textContent.includes(t) && !document.querySelector('.out .skel, .out .spinner'), text).catch(async e => { throw new Error(e.message + '\nOUT=' + await page.locator('.out').textContent() + '\nCHIPS=' + (await chips()).join('|')); });
+    const emptyOf = async () => ({ text: await page.locator('.out .empty b').first().textContent(), buttons: await page.locator('.out .empty button').allTextContents() });
+
+    // 回车时输入里的两个 #词 都认成标签（后面带空格：不等标签菜单）
+    await page.click(ta);
+    await page.fill(ta, '#Redis #缓存 '); await page.press(ta, 'Enter');
+    await settle('同时带标签“Redis”“缓存”的 1 篇');
+    out.both = { chips: await chips(), title: await title(), rows: await rows() };
+    await shot(page, job, 'tag-multi');
+    // 带词：只在同时带的里面找
+    await page.fill(ta, '穿透'); await page.press(ta, 'Enter');
+    await settle('只在同时带标签');
+    out.withWord = await title();
+    // 输入框空着按退格：去掉最后一个
+    await page.fill(ta, ''); await page.focus(ta); await page.keyboard.press('Backspace');
+    out.afterBackspace = await chips();
+    // 标签菜单里不列已经选了的；从菜单里选是加上一个
+    await page.keyboard.type('#');
+    await page.waitForSelector('.slash:not([hidden]) .opt');
+    out.menu = await opts();
+    await page.keyboard.type('缓');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === '缓存1 篇');
+    await page.keyboard.press('Enter');
+    await settle('同时带标签“Redis”“缓存”的 1 篇');
+    out.picked = await chips();
+    // 叉去掉其中一个，再回车：结果变多
+    await page.click('.sbox .cmdchip button[aria-label="去掉 #缓存"]');
+    out.afterX = await chips();
+    await page.press(ta, 'Enter');
+    await settle('带标签“Redis”的 2 篇');
+    out.relisted = await rows();
+    // 没有文档同时带：每个小块一个“去掉”
+    await page.fill(ta, '#部署 '); await page.press(ta, 'Enter');
+    await settle('没有文档同时带这几个标签');
+    out.none = await emptyOf();
+    await page.locator('.out .empty button', { hasText: '去掉 #部署' }).click();
+    await settle('带标签“Redis”的 2 篇');
+    out.afterDrop = await chips();
+    // 阅读区里点一个标签：只剩它
+    await page.fill(ta, '#缓存 '); await page.press(ta, 'Enter');
+    await settle('同时带标签“Redis”“缓存”的 1 篇');
+    await page.click('.results .result-title >> nth=0');
+    await page.waitForSelector('.reader:not([hidden]) .reader-tags');
+    await page.locator('.reader-tags button', { hasText: '#缓存' }).click();
+    await settle('带标签“缓存”的 1 篇');
+    out.fromReader = await chips();
+    out.overflow = await noOverflow(page);
+    return out;
+  },
+
   /* 主页走一遍：快捷入口、搜索和筛选、命令菜单、存网址带标签、提醒、快捷键、头像菜单 */
   async home_flow(page, job) {
     const out = { overflow: {} };

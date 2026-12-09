@@ -1238,6 +1238,28 @@ class TagSearchE2E(HomeCase):
     def test_phone_dark(self):
         self.go(scheme="dark", **PHONE)
 
+    def test_several_tags(self):
+        """T46：几个标签小块，文档要同时带。"""
+        self.seed()
+        fake = HomeFlowE2E.fake_qmd
+        for job in ({}, dict(scheme="dark", **PHONE)):                                     # 电脑亮色、手机暗色
+            with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)):
+                out = self.run_case("tag_multi", **job)
+            self.check_several_tags(out)
+
+    def check_several_tags(self, out):
+        self.assertEqual(out["both"], {"chips": ["#Redis", "#缓存"], "title": "同时带标签“Redis”“缓存”的 1 篇 · 新的在前", "rows": ["Redis 缓存穿透怎么防"]})
+        self.assertRegex(out["withWord"], r"^1 条结果 · [\d.]+ 秒 · 关键词 · 只在同时带标签“Redis”“缓存”的文档里$")
+        self.assertEqual(out["afterBackspace"], ["#Redis"])
+        self.assertNotIn("Redis2 篇", out["menu"])                                          # 已经选了的不列
+        self.assertIn("缓存1 篇", out["menu"])
+        self.assertEqual((out["picked"], out["afterX"]), (["#Redis", "#缓存"], ["#Redis"]))
+        self.assertEqual(out["relisted"], ["Redis 缓存穿透怎么防", "Redis 持久化：RDB 和 AOF"])
+        self.assertEqual(out["none"], {"text": "没有文档同时带这几个标签", "buttons": ["去掉 #Redis", "去掉 #部署"]})
+        self.assertEqual(out["afterDrop"], ["#Redis"])
+        self.assertEqual(out["fromReader"], ["#缓存"])                                        # 阅读区里点的：只剩它
+        self.assertTrue(out["overflow"])
+
     def test_case_sensitive_tags(self):
         """T44：ReAct 和 React 是两个标签。打 #react 加空格选中的是 React；标签栏里已经有 React，补全里还有 ReAct。"""
         from tests.test_find_tag import ready
