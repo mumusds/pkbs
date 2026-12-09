@@ -2176,9 +2176,10 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     4. 输入法：浏览器测试 `TagSearchE2E.test_ime`（`home.js` 的 `tag_ime`）。在旧代码上失败：组字中的 `＃redis ` 被变成了 `#Redis` 小块。改了 `kb/web/app.js`：`input` 事件在组字中只更新菜单，`compositionend` 时再认 `#词 ` 和 `/命令 `。
     5. 恢复演练（同一个临时库加一条保险箱内容）：备份 → `kb restore … <目录>`（重建索引 7 秒）→ `status`“已入库 2” → `doctor --layers` 四层“查了全部 2 篇：原件、抽取、清洁正文一致” → `find "布隆过滤器"` 找到那篇 → `read --raw` 的 Python 代码块和手写的原文逐字相同 → `backup --verify <包> --vault`（伪终端里输主密码）“保险箱：1 条都能用这个主密码解开” → 删掉目录。
        发现两处并修了：`kb backup --verify <包>` 要在知识库目录里才能运行（`kb/__main__.py`：和 `restore` 一样在读配置之前处理，客户端机器上也能用）；同一个包备份说 17 个文件、验证说 19、恢复说 34（`kb/backup.py`：都改成包里除了 `backup.json` 以外的文件数，18）。DEPLOY 7.1 第 2 步写明只看“四层核对”那一节、恢复出的库说“还没有做过备份”是对的，第 4 步改成 `read <ID> --raw`（不加先读到流程卡），第 5 步写明不用在库目录里。
+    6. 规格外多做了一件（DEPLOY 第 10 节欠的“卸旧装新”）：虚拟环境里装上 `agent-kb` 0.6.0（`e5c5e30`），用它建库、存一条备忘；照 DEPLOY 7.4 把发版包 `pkbs/` 里的文件复制进旧目录（保留 `.venv`）、`pip uninstall -y agent-kb`、`pip install ".[all]"`：`pip list` 里只剩 `pkbs`，旧库 `kb status` 照常，状态库没改版、没有 `.bak`。再试装反了的顺序（先装新的再卸旧的）：卸旧包时把两个包共有的文件一起删了，`.venv/bin/kb` 没了、`site-packages/kb` 只剩 1 个文件，`pip list` 里却还有 `pkbs`；`pip install --force-reinstall --no-deps .` 能救回来。这条补救写进了 DEPLOY 7.4 的表。
     - 测试：`tests/test_t48.py` 13 项，在旧代码上 12 项失败（`SyncFlowTest` 里大多是因为旧脚本要 `OPENAI_API_KEY`，拉取、同步、清理、门禁这条流程本身旧的就是对的；“不能快进时停下”那项旧代码也过）。`test_backup_verify` 里“验证比备份多 2 个文件”的断言改成相等。浏览器 `TagSearchE2E.test_ime`。
     - 文档：DEPLOY 7.1 和第 10 节、02 里 `kb_sync.sh` 那一行、06 的标签菜单、README（0.7.0 之后、两处旧版本的“没有验证”加了后来的结果、测试数量）、12。
-  - 和规格不同的：多修了两处规格里没写的（`backup --verify` 不用在库目录里、三处文件数一致），都是照 DEPLOY 演练时发现的。恢复演练用的是带一条保险箱内容的临时库，没有图片（第 4 步“想看图片就起 kb serve”没走）。
+  - 和规格不同的：多修了两处规格里没写的（`backup --verify` 不用在库目录里、三处文件数一致），都是照 DEPLOY 演练时发现的；多做了“卸旧装新”的模拟（上面第 6 条）。恢复演练用的是带一条保险箱内容的临时库，没有图片（第 4 步“想看图片就起 kb serve”没走）。
   - 没验证的：都是在临时库上、这个环境里做的，主人的定时任务、真实的远端仓库、真实备份没有用；输入法是模拟的，不是真的输入法；Claude Code 没有真的调用工具查东西（要调用模型），Codex CLI 没试；web-ext 的两条警告没处理。
 
 ---

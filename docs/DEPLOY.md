@@ -853,6 +853,7 @@ pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
 | 变化 | 影响 | 要不要动手 |
 |---|---|---|
 | 包名 `agent-kb` → `pkbs` | `pip` 把它当成另一个包，不会自动替换旧的 | 要：先 `pip uninstall agent-kb` 再装；用 `pipx` 的是 `pipx uninstall agent-kb` 再 `pipx install` |
+| 装反了：先装了 `pkbs` 再卸 `agent-kb` | 两个包装的是同一批文件，卸旧包时把它们一起删了：`kb` 命令没了，`pip list` 里却还有 `pkbs` | 在程序目录里 `pip install --force-reinstall --no-deps .` 重装一次 |
 | 发版包叫 `pkbs-<版本>.zip`，解压出来的目录是 `pkbs/` | 解压到 `~` 会得到 `~/pkbs`，不会覆盖 `~/agent-kb` | 沿用旧目录的，把 `pkbs/` 里的文件复制进 `~/agent-kb`（保留 `.venv`） |
 | 文档里的程序目录写成 `~/pkbs` | 旧目录照常能用 | 不用。要改名的话虚拟环境得重建（它记着绝对路径），服务文件里的 `ExecStart` 和 `~/.local/bin/kb` 的链接也要跟着改 |
 | 文档里的密钥文件写成 `~/.config/pkbs/env` | `scripts/kb_sync.sh` 先读新位置，没有再读 `~/.config/agent-kb/env`；两处都有时只读新的 | 不用。要搬的话服务文件的 `EnvironmentFile` 和定时任务里的路径一起改，搬完删掉旧文件 |
@@ -1092,7 +1093,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   是用本机一个自签名证书的转发脚本测的）；Argon2id 在低内存手机浏览器上的表现（只有打开 `web_unlock` 才会在手机上用到）
 - 真实的浏览器书签导出文件、整个文件夹的上传
 - 0.7.0 新增的部分（每项后面是怎么确认）：
-  - 卸旧装新：没有在真的装着 0.6.0（旧包名）的机器上试过。照 7.4 做完后 `pip list` 里应当只剩 `pkbs`，`kb --version` 是 0.7.0
+  - 卸旧装新：没有在真的装着 0.6.0（旧包名）的机器上试过。T48 在虚拟环境里模拟过：装上 0.6.0、用它建一个库，照 7.4 换文件、卸旧装新，`pip list` 里只剩 `pkbs`，旧库照常打开；装反了顺序 `kb` 命令会没，补救写进了 7.4 的表。在你的机器上照 7.4 做完后 `pip list` 里应当只剩 `pkbs`，`kb --version` 是 0.7.0
   - 公众号、CSDN、掘金、知乎的代码块规则：没有真实页面。各存一篇带代码的文章，对照原页面逐块看代码和语言；对不上的把页面另存下来，按 `tests/samples/code/README.md` 做成样本
   - 扩展在 GitHub 文件页：0.7.0 时只取到屏幕上那几十行；之后的扩展 0.3.3 修了（T30），用无头浏览器在真实页面上试过。没有在你日常用的、登录着的浏览器里试过，私有仓库也没试过：存一个长文件，看行数对不对
   - 耗时：只用造出来的库在一台云端机器上量过。在自己的机器上 `make bench`，和 `docs/09-TESTING.md` 第 7 节的表比
