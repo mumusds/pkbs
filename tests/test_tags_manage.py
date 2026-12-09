@@ -453,7 +453,8 @@ class TagsCliTest(ManageCase):
         code, out, err = self.run_cli("tags", "merge", "k8s", "K8S", "--to", "Kubernetes")
         self.assertEqual(code, 0, err)
         self.assertIn("改了 2 篇", out)
-        self.assertIn("kb sync", out)
+        self.assertIn("查找马上按新的标签。", out)                                  # T43：标签从头部现取，不用同步
+        self.assertNotIn("kb sync", out)
         self.assertEqual((self.lib_tags(1), self.lib_tags(2)), (["Kubernetes", "甲"], ["Kubernetes"]))
         code, _, err = self.run_cli("tags", "merge", "没有的", "--to", "x")
         self.assertEqual(code, 1)

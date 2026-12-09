@@ -388,11 +388,21 @@ def cmd_move(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     return 0
 
 
+def _mirror_hint(cfg: Config) -> str:
+    """只改了常变的头部字段（标签、备注、星标数……）时：查找马上生效，只有 Git 镜像要等下次同步（T43）。"""
+    return "用 Git 镜像的，下次 `kb sync` 时带到别的机器。" if cfg["git"].get("remote") else ""
+
+
 def cmd_edit(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     from .manage import edit_item
     tags = None if args.tags is None else [t for t in re.split(r"[,，]", args.tags)]
     res = edit_item(cfg, store, args.id, title=args.title, note=args.note, tags=tags)
-    print(res["message"] + "。下一步：运行 `kb sync` 让查找结果用上新的内容。")
+    if res["status"] != "archived":                          # 待确认的本来就查不到
+        print(res["message"] + "。")
+    elif "title" in res or res.get("body_changed"):          # 标题、正文在检索文件里
+        print(res["message"] + "。下一步：运行 `kb sync` 让查找结果用上新的标题。")
+    else:                                                    # 备注、标签从头部现取（T37）
+        print(res["message"] + "。查找结果马上更新。" + _mirror_hint(cfg))
     return 0
 
 
@@ -524,13 +534,13 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         if res["aliases_added"]:
             print(f"记了 {res['aliases_added']} 条别名：以后入库时这些写法自动归成 {res['to']}。")
         if res["touched"] and not args.dry_run:
-            print("下一步：运行 `kb sync` 更新索引（只改了标签，不会重新调用模型写流程卡）。")
+            print("查找马上按新的标签。" + _mirror_hint(cfg))
         return 0
     if sub == "remove":
         res = T.remove(cfg, store, args.names, dry_run=args.dry_run)
         print(res["message"])
-        if res["changed"] and not args.dry_run:
-            print("查找马上按新的标签。" + ("用 Git 镜像的，下次 `kb sync` 时带到别的机器。" if cfg["git"].get("remote") else ""))
+        if res["touched"] and not args.dry_run:
+            print("查找马上按新的标签。" + _mirror_hint(cfg))
         return 0
     res = T.alias(cfg, store, args.alias, args.tag)
     print(res["message"])
@@ -1169,8 +1179,10 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     if kind == "web":
         from . import refresh
         stats = refresh.run(cfg, store, getattr(args, "older_than", None), getattr(args, "limit", None))
-        if stats["touched"]:
+        if stats["updated"]:                                 # 内容变了，重新入库过
             print("下一步：运行 `kb sync` 更新流程卡和索引。")
+        elif stats["touched"]:                               # 只是失效标记：查找从头部现取（T37）
+            print("失效标记的变化，查找结果里马上就有。" + _mirror_hint(cfg))
         args.touched = stats["touched"]
         return 1 if stats["failed"] and not (stats["checked"] - stats["failed"]) else 0
     rows = [r for r in store.list() if r["kind"] == "repo" and r["status"] in ("archived", "review") and r["doc_path"]]
@@ -1178,6 +1190,7 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         print("库里没有 GitHub 项目。")
         return 0
     changed = failed = 0
+    card = bool(args.full)                                   # 有没有改到检索文件里的字段（语言、许可证）
     attention: list[str] = []
     for i, r in enumerate(rows, start=1):
         path = cfg.root / r["doc_path"]
@@ -1207,6 +1220,7 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         if any(old.get(k) != v for k, v in new.items() if k != "stars") or old.get("stars") != f["stars"]:
             update_frontmatter(path, {**new, "refreshed_at": f["refreshed_at"]})
             changed += 1
+            card = card or any((old.get(k) or "") != (f[k] or "") for k in ("language", "license"))
         if f["archived"] and not old.get("archived"):
             attention.append(f"{r['title']}：已被作者归档，不再维护")
         elif f["stale"] and not old.get("stale"):
@@ -1214,8 +1228,10 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     print(f"检查 {len(rows)} 个项目：有变化 {changed} | 失败 {failed}")
     for line in attention:
         print(f"  注意 {line}")
-    if changed:
+    if changed and card:
         print("下一步：运行 `kb sync` 更新流程卡和索引。")
+    elif changed:                                            # 星标数、最近提交这些从头部现取（T37）
+        print("星标数、最近提交这些，查找结果里马上就是新的。" + _mirror_hint(cfg))
     return 1 if failed else 0
 
 

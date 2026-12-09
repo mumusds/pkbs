@@ -1870,6 +1870,8 @@ kb refresh --type web --limit 20
 
 只在中心机可用。写入锁。
 
+跑完的提示（T43）：有项目的语言或许可证变了、用了 `--full`、有网页内容更新了（这些在检索文件里），提示运行 `kb sync`；只变了星标数、最近提交、归档、久未更新、失效标记的，说查找结果里马上就是新的（从头部现取），配了 Git 镜像的再加一句下次 `kb sync` 时带到别的机器。
+
 ### 3.5 查询类
 
 #### kb find — 查找
@@ -2040,6 +2042,8 @@ kb release 77a0c3e5b1 --redact
 | `--tags <a,b>` | 整体替换 |
 
 只在中心机可用。写入锁。命令行不能改正文，0.4 也不加 `--body`；正文用 HTTP 的 `POST /v1/items/<id>/edit` 或网页改。
+
+改完的提示（T43）：已入库的文档改了标题，提示运行 `kb sync`（标题在检索文件里）；只改了备注、标签，说“查找结果马上更新”（从头部现取），配了 Git 镜像的再加一句下次 `kb sync` 时带到别的机器；待确认里的文档只说“已保存”。
 
 #### kb sync — 生成流程卡并更新索引
 
@@ -2643,9 +2647,9 @@ kb tags remove <标签> [<标签>…]     从所有文档上去掉这些标签�
 |---|---|---|
 | `list`（默认） | `--category <名>`、`-n <N>`（默认 50）、`--json` | 对应 `GET /v1/tags` |
 | `check` | `--json` | 对应 `GET /v1/admin/tags/check` |
-| `merge <旧>… --to <新>` | `--to <新>`（必填）、`--dry-run`（只算会改几篇）、`--no-alias`（不记别名） | 对应 `POST /v1/admin/tags/merge {from: [旧, …], to: 新, alias, dry_run}`。一次可以给多个旧标签 |
+| `merge <旧>… --to <新>` | `--to <新>`（必填）、`--dry-run`（只算会改几篇）、`--no-alias`（不记别名） | 对应 `POST /v1/admin/tags/merge {from: [旧, …], to: 新, alias, dry_run}`。一次可以给多个旧标签。改了已入库的文档时打印“查找马上按新的标签。”，配了 Git 镜像的再加一句下次 `kb sync` 时带到别的机器（T43；以前提示运行 `kb sync`，T37 之后标签从头部现取，不用了） |
 | `alias <别名> <标签>` | | 对应 `POST /v1/admin/tags/alias {alias, tag}`。写进状态库 `meta` 表的 `tag_aliases`（不改 `kb.toml`） |
-| `remove <标签>…` | `--dry-run`（只算会改几篇） | 对应 `POST /v1/admin/tags/remove {tags: [标签, …], dry_run}`（T42）。没有这些标签时退出码 1。配了 Git 镜像的，真改之后提示下次 `kb sync` 时带到别的机器 |
+| `remove <标签>…` | `--dry-run`（只算会改几篇） | 对应 `POST /v1/admin/tags/remove {tags: [标签, …], dry_run}`（T42）。没有这些标签时退出码 1。改了已入库的文档时的提示同 `merge` |
 
 可用性和锁：
 
