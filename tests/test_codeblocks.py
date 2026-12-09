@@ -135,6 +135,16 @@ class Structures(unittest.TestCase):
         html = page('<pre>main()</pre><div class="comment-list"><pre>spam()</pre></div><aside><pre>side()</pre></aside>')
         self.assertEqual([b.text for b in cb.freeze(html)[1]], ["main()"])
 
+    def test_state_classes_on_the_page_wrapper_do_not_hide_the_article(self):
+        """VitePress 的整页容器带 has-sidebar：它说的是“这页有侧栏”，正文里的代码照常认。"""
+        html = page('<div class="VPContent has-sidebar"><div class="language-js"><span class="lang">js</span>'
+                    '<pre class="shiki"><code><span class="line">const a = 1</span>\n<span class="line">go(a)</span></code></pre></div>'
+                    '<div class="language-sh"><pre class="shiki"><code><span class="line">npm run dev</span></code></pre></div>'
+                    '<div class="with-comments"><pre>x()</pre></div><div class="doc-sidebar"><pre>nav()</pre></div></div>')
+        blocks = cb.freeze(html)[1]
+        self.assertEqual([(b.lang, b.text) for b in blocks],
+                         [("javascript", "const a = 1\ngo(a)"), ("bash", "npm run dev"), ("", "x()")])
+
     def test_code_inside_a_paragraph_keeps_the_order_of_everything(self):
         html = page("<p>one <code>a<br>b</code> mid <b>bold</b> <code>c<br>d</code> end</p>"
                     "<p>x <span>y <code>e<br>f</code> z</span> <span><code>g<br>h</code></span> w</p>")
@@ -425,6 +435,37 @@ class Convert(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"trafilatura": None}):
             conv = convert.html_to_markdown(page(f"<pre>{esc(CODE)}</pre>"), "")
         self.assertEqual([b.text for b in cb.fenced(conv.markdown)], [CODE])
+
+
+class HeadingAnchors(unittest.TestCase):
+    """T32 试用时见到的四种写法：标题后面、标题前面、标题下面单独一行、文字是空的。"""
+
+    def test_anchor_links_on_headings_are_dropped(self):
+        u = "https://example.com/p/"
+        md = "\n".join([
+            f"# Agent System Overview[#]({u}#agent-system-overview)", "",
+            f"## [#]({u}#intro) Redis持久化简介", "",
+            f"### 获取上一个值 []({u}#previous)", "",
+            "## 3.3.1 设计原理", f"[#]({u}#331)", "", "正文里的[#](https://example.com/p/#x)不动。", "",
+            f"## [¶]({u}#only)", "",
+            "不是标题的行：", f"[#]({u}#keep)"])
+        self.assertEqual(convert.drop_heading_anchors(md).split("\n"), [
+            "# Agent System Overview", "", "## Redis持久化简介", "", "### 获取上一个值", "",
+            "## 3.3.1 设计原理", "", "正文里的[#](https://example.com/p/#x)不动。", "",
+            f"## [¶]({u}#only)", "", "不是标题的行：", f"[#]({u}#keep)"])
+
+    def test_real_links_in_headings_stay(self):
+        md = "## 见 [安装说明](https://example.com/install#linux)\n\n## [#1234](https://example.com/issues/1234)"
+        self.assertEqual(convert.drop_heading_anchors(md), md)
+
+    def test_page_conversion_uses_it_and_leaves_code_alone(self):
+        html = page('<h1>标题</h1><p>' + "正文一段话。" * 40 + '</p><h2>安装 <a href="#install">#</a></h2><p>'
+                    + "安装说明一段话。" * 40 + '</p><pre>## [#](https://example.com/#x) 不是标题</pre>')
+        md = convert.html_to_markdown(html, "https://example.com/a").markdown
+        if "trafilatura" in md or "## 安装" not in md:
+            self.skipTest("没有装 trafilatura")
+        self.assertRegex(md, r"(?m)^## 安装$")
+        self.assertIn("## [#](https://example.com/#x) 不是标题", md)
 
 
 class LooksLikeCode(unittest.TestCase):

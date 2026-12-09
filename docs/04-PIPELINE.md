@@ -195,6 +195,7 @@
    - 元数据用正则取：标题 `og:title`，作者 `og:article:author`，日期 `createTime = '…'`，公众号名 `var nickname`。
    - 图片不少于 3 张且文字少于 300 字：记说明“正文以图片为主”。
 2. 通用路径：`trafilatura.extract(text, url, output_format="markdown", include_links=True, include_images=True（T6a）, include_tables=True, include_comments=False, favor_precision=True)`，元数据来自 `trafilatura.extract_metadata`。
+   提取出来的 Markdown 在换回代码块之前过一遍 `convert.drop_heading_anchors`〔T32〕：去掉标题行开头或结尾的“本节链接”（文字只有 `#`、`¶`、`§`、`🔗` 或是空的，地址带 `#` 片段），以及紧跟在标题后面、整行只有这样一个链接的行。标题里正常的链接不动。
    - 后处理：`\_` 还原成 `_`。这一步做的时候代码块还是占位符（第 3 节），所以改不到代码。
    - 日期只在页面原文里确实出现（`YYYY-MM-DD`、`YYYY/MM/DD` 或 `YYYY年M月`）时才保留，防止提取器猜日期。
 3. 后备：`_SimpleExtractor`（标准库 `HTMLParser`）。跳过 `script style nav header footer aside form noscript svg iframe button`；`h1`–`h6` 变 `#`；`pre` 变围栏；`li` 变 `- `；块级标签前后加空行；`pre` 以外的空白压成一个空格。用到它时记一条说明。
@@ -484,6 +485,8 @@ keywords: […]
 
 **流程卡的生成**（`summarize`）：正文不超过 `min(--max-input-chars（16000）, 本地模型的 max_input_chars)` 时一次调用 `ENRICH_SYSTEM_PROMPT`；超过就按 `#`–`###` 标题边界切段（`split_for_llm`，单个章节仍超长则硬切），最多 `--max-segments`（8）段，逐段提炼后再用 `MERGE_SYSTEM_PROMPT` 合并。两段提示词原文见 5.1。`temperature 0.1`，`max_tokens 2048`。
 
+**生成不出来时**〔T32〕：模型的输出不是合法 JSON 且 `finish_reason` 是 `length`（写到一半被长度上限截断，长文档会遇到）时，把 `max_tokens` 放宽一倍再问一次，只放宽一次，不退避。流程卡最终没有生成（重试用完、接口报错、当天的调用次数用完）而这篇在检索目录里还没有输出时，先按“没有流程卡”的样子把原文写出去（和私密文档没有本地模型时一样），`enrich_version` 写成 `<版本>-nocard`：检索得到，缓存键对不上所以下次同步会重试。已经有旧输出的不动。结果照旧记 `failed` 或 `skipped_quota`。
+
 **校验“未在原文核实”**（`verify_card`、`ungrounded_tokens`）：对 `prerequisites`、`standard_workflow`、`pitfalls` 三个字段的每一条，取出“硬事实”：
 
 - 反引号里的内容：规范化空白后整段在原文里找；找不到再按空白和 `= , ; |` 拆成长度 ≥ 2 的词逐个找。
@@ -748,7 +751,7 @@ def html_to_markdown(text, url="", normalized=False):
 **范围限制**：只冻结正文区域里的容器，避免把评论区、侧栏的代码捞出来又找不到位置。
 
 - 站点规则给了 `scope` 选择器时，只收它里面的容器。
-- 没有 `scope` 时，排除祖先是 `nav header footer aside form` 的，以及祖先的 `id` 或类名匹配 `(^|[-_])(comment|comments|reply|sidebar|recommend|related)([-_]|$)` 的。
+- 没有 `scope` 时，排除祖先是 `nav header footer aside form` 的，以及祖先的 `id` 或类名匹配 `^(?!(has|with|without|no|show|hide)[-_])(.*[-_])?(comment|comments|reply|sidebar|recommend|related)([-_]|$)` 的。开头的排除是 T32 加的：`has-sidebar` 这类状态名挂在整页的外层容器上（VitePress），不是侧栏本身。
 - 被排除的容器保持原样，由提取器按 0.3.0 的方式处理。
 
 **去重和向上提升**：
@@ -1638,7 +1641,7 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 
 ### 5.2 0.4 的 ANALYZE_SYSTEM（全文）【第 10 条归 T3、第 4 条归 T7、第 9 条归 T9，都已实现】
 
-相对 5.1 的改动：第 4 条（标签改成 3 到 6 个，要求复用已有标签，参考用户示例）；第 8 条加“代码块不算”；新增第 9 条 `suggest_category`、第 10 条 `code_ranges`；输出格式多两个键。其余一字不改。
+相对 5.1 的改动：第 1 条加两句：标题用原文的语言、看不出主题的短标题补上产品名（T32 试用：25 篇英文文章里 16 篇的标题被译成中文或加了中文说明）；第 4 条（标签改成 3 到 6 个，要求复用已有标签，参考用户示例）；第 8 条加“代码块不算”；新增第 9 条 `suggest_category`、第 10 条 `code_ranges`；输出格式多两个键。其余一字不改。
 
 ````text
 你是个人知识库的入库编辑。你会收到一篇已转成 Markdown 的文档，正文被切成带编号的段落。
@@ -1646,6 +1649,8 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 
 【任务】
 1. title：给出准确的标题（不超过 40 字）。原文有清晰标题就沿用，去掉站点名和“- 知乎”这类后缀。
+   标题用原文的语言：英文文章保留英文标题，不要翻译成中文，也不要在后面加中文说明。
+   原标题离开原网站就看不出讲什么的（如 “Introduction”“Pods”“多线程”），在前面补上产品或主题名（如 “Kubernetes Pods”），章节编号去掉。
 2. category：从【分类表】里选一个最合适的分类名，只能用表里的名字。都不合适时填 "_unsorted"。
 3. confidence：你对分类的把握，0 到 1 的小数。
 4. tags：3 到 6 个标签。
@@ -2365,7 +2370,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 - `LLM` 上是两个回调：`before_call()`（每次请求前，抛 `usage.QuotaExceeded` 就不发）和 `on_usage(route, usage)`（请求成功后）。上限是每次请求前查，所以一篇文档中途也可能撞上限，这时整篇记为失败。
 - 只记成功的调用。
 - 已经入库的文档重新处理时撞了上限：旧文档不动，这次返回 `failed`，状态库不改。
-- 同步：`kb sync` 给流程卡工具传 `--max-calls <当天剩余次数>`；工具用完就停，剩下的文档记 `skipped_quota`（不算失败）。报告里的 `llm` 是 `{"external": {calls, in, out}, "local": {…}}`。
+- 同步：`kb sync` 给流程卡工具传 `--max-calls <当天剩余次数>`；工具用完就停，剩下的文档记 `skipped_quota`（不算失败）。报告里的 `llm` 是 `{"external": {calls, in, out}, "local": {…}}`。 还没有输出的新文档这时先按原文写进检索目录（见第 2 节“生成不出来时”一段），第二天补流程卡〔T32〕。
 - 自动重新排队挂在 `_housekeeping`（空闲时每小时一次）上，函数是 `App.retry_quota`。
 
 **在哪看。** `GET /v1/admin/stats` 多返回 `llm: {"limit": N, "today": {...}, "days": [{"day", "external", "local"}, …]}`（按请求的 `days` 截取）；后台“查询统计”页加一张“模型调用”的小表；`kb status` 加一行“今天调用模型：外部 31 次，本地 4 次（上限 200）”。只显示次数和 token 数，不折算成钱（各家价格不同）。

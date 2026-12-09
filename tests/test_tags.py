@@ -321,6 +321,8 @@ class PromptTest(TagCase):
     def test_mock_keywords_still_present(self):
         self.assertIn("入库编辑", pipeline.ANALYZE_SYSTEM)
         self.assertIn("3 到 6 个标签", pipeline.ANALYZE_SYSTEM)
+        self.assertIn("英文文章保留英文标题，不要翻译", pipeline.ANALYZE_SYSTEM)      # T32：英文标题被译成中文
+        self.assertIn("在前面补上产品或主题名", pipeline.ANALYZE_SYSTEM)              # 只说“沿用”时会得到“Pods”“13.1. Introduction”
         self.assertIn("【已有标签】", pipeline.ANALYZE_SYSTEM)
 
 

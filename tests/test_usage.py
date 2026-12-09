@@ -148,15 +148,16 @@ class UsageTest(UsageCase):
         out = self.sync()
         self.assertEqual(sum(1 for r in self.llm.requests if r["kind"] == "other"), 2)      # 只调用到上限为止
         self.assertEqual(self.today()["external"]["calls"], 2)
-        ready = list(self.cfg.path("ready").rglob("*.md"))
-        self.assertEqual(len(ready), 2)
+        def cards():
+            return sorted("-nocard" not in p.read_text(encoding="utf-8").split("\n---\n")[0] for p in self.cfg.path("ready").rglob("*.md"))
+        self.assertEqual(cards(), [False, True, True])                                      # 第三篇没有流程卡，但原文先写出去了，搜得到
         out = self.sync()
         self.assertIn("今天的外部模型调用次数用完了（上限 2 次）", out)
         self.assertEqual(sum(1 for r in self.llm.requests if r["kind"] == "other"), 2)      # 到了上限：一次都不调用
-        self.assertEqual(len(list(self.cfg.path("ready").rglob("*.md"))), 2)                # 已有的照常留着
+        self.assertEqual(cards(), [False, True, True])                                      # 已有的照常留着
         self.cfg["llm"]["daily_external_calls"] = 0
         self.sync()
-        self.assertEqual(len(list(self.cfg.path("ready").rglob("*.md"))), 3)
+        self.assertEqual(cards(), [True, True, True])                                       # 第二天补上流程卡
 
     def test_status_line(self):
         self.add(1, category="dev")

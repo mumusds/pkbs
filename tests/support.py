@@ -62,7 +62,9 @@ class MockLLM:
                 system, last = msgs[0]["content"], msgs[-1]["content"]
                 kind = ("link" if "给网址写简介" in system else "analyze" if "入库编辑" in system        # 顺序不能反：网址简介的提示词里也有“入库编辑”
                         else "injection" if "入库检查员" in system else "other")
-                mock.requests.append({"kind": kind, "text": last if isinstance(last, str) else "<image>"})
+                mock.requests.append({"kind": kind, "text": last if isinstance(last, str) else "<image>",
+                                      "max_tokens": body.get("max_tokens")})
+                raw, finish = None, "stop"
                 if isinstance(last, str):                # 提示里的【已有标签】【标签示例】原文，供断言
                     m = re.search(r"【已有标签】[^\n]*\n(.*)", last)
                     if m:
@@ -114,8 +116,13 @@ class MockLLM:
                 elif kind == "injection":
                     content = {"suspicious_blocks": [int(i) for i, t in blocks if "MODEL-ONLY-INJECT" in t]}
                 else:
-                    content = {}
-                out = json.dumps({"choices": [{"message": {"content": json.dumps(content, ensure_ascii=False)}}],
+                    content = {"topic": "测试流程卡"}
+                    cut = isinstance(last, str) and ("CARD-ALWAYS-CUT" in last
+                                                     or ("CARD-TOO-LONG" in last and (body.get("max_tokens") or 0) < 4096))
+                    if cut:                              # 流程卡写到一半被长度上限截断
+                        raw, finish = '{"topic": "写到一半', "length"
+                out = json.dumps({"choices": [{"message": {"content": raw if raw is not None else json.dumps(content, ensure_ascii=False)},
+                                               "finish_reason": finish}],
                                   **({"usage": mock.usage} if mock.usage else {})}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

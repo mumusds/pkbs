@@ -1,0 +1,88 @@
+K	agent planning memory	d601594573
+S	大模型做自主智能体需要哪几个组成部分	d601594573
+K	multi-stage build	1f1da92eed
+S	怎么让 Docker 镜像里不带编译工具只留二进制	1f1da92eed
+K	Pod sidecar	4cf6d73ae1
+S	Kubernetes 里最小的部署单元是什么	4cf6d73ae1
+K	AOF rewrite fsync	c7c2835fdd,6574e11f1b
+S	Redis 掉电后数据会丢多少，怎么选持久化方式	c7c2835fdd,6574e11f1b
+K	RDB AOF 混合持久化	6574e11f1b
+K	systemd timer OnCalendar	1753d8bf74
+S	不用 cron 怎么定时跑任务	1753d8bf74
+K	nginx upstream least_conn	3aad1d6f48
+S	nginx 怎么把请求分给多台后端	3aad1d6f48
+K	tailscale 子网路由	21e4199f8e
+S	在外面怎么连回家里的 NAS	21e4199f8e
+K	ripgrep fd bat	1aeb599f81
+S	有哪些新的命令行工具值得试	1aeb599f81
+K	CAP 定理	fe6c27c94f
+S	分区容错和一致性为什么不能同时满足	fe6c27c94f
+K	commit message 格式	b1816d95b9
+S	提交说明怎么写才能自动生成变更日志	b1816d95b9
+K	CQRS	f9ec4d4b56
+S	读和写用不同的模型是什么模式	f9ec4d4b56
+K	curl POST	3388e0a8aa
+S	命令行怎么发带 cookie 的请求	3388e0a8aa
+K	descriptor __get__	23d84f52d7
+S	Python 的 property 底层是怎么实现的	23d84f52d7
+K	变基	0f3bfa40c5
+S	把一个分支的提交挪到另一个分支后面	0f3bfa40c5
+K	slice append cap	b27f67f5be
+S	Go 切片扩容时底层数组怎么变	b27f67f5be
+K	Go map 扩容	05eca237ec
+S	Go 的哈希表怎么解决冲突	05eca237ec
+K	NAT traversal STUN	88ebaacff1
+S	两台都在路由器后面的机器怎么直连	88ebaacff1
+K	SQLite WAL checkpoint	57145e5aba,d6f43ae05d
+S	SQLite 为什么能边写边读	57145e5aba,d6f43ae05d
+K	wal_autocheckpoint	d6f43ae05d
+K	Pingora	4ab611e8d2
+S	Cloudflare 为什么不用 nginx 了	4ab611e8d2
+K	NIO selector	46abf08685
+S	Java 非阻塞 IO 和线程池模型比有什么好处	46abf08685
+K	JVM 垃圾回收	b647ea798b
+S	元空间会不会内存溢出	b647ea798b
+K	Service ClusterIP NodePort	b2d1e48357
+S	Kubernetes 里怎么给一组 Pod 一个固定的访问地址	b2d1e48357
+K	MySQL 索引 最左前缀	fb6b232e62
+S	为什么数据库用 B+ 树而不是二叉树	fb6b232e62
+K	MVCC	e6cd546103
+S	PostgreSQL 读不阻塞写是靠什么	e6cd546103
+K	GIN BRIN	0b75b69d1c
+S	PostgreSQL 全文检索该建哪种索引	0b75b69d1c
+K	pyproject package-data	5e0cee40ee
+S	wheel 里没带上模板文件怎么办	5e0cee40ee
+K	threading Lock	27cb5c0d7a
+S	Python 多线程为什么用不满多核	27cb5c0d7a
+K	ownership move clone	0c97c6f156
+S	Rust 里赋值之后原来的变量为什么不能用了	0c97c6f156
+K	FTS5 tokenizer	90b57f7dd0
+S	SQLite 怎么做全文搜索并按相关度排序	90b57f7dd0
+K	Thinking in React	64c5c2d5d7
+S	React 里状态应该放在哪个组件	64c5c2d5d7
+K	TiKV PD	6d7d9a38a9
+S	TiDB 由哪几个组件组成	6d7d9a38a9
+K	service worker cache	c2d0deaa8d
+S	网页离线也能打开是怎么做的	c2d0deaa8d
+K	computed 计算属性	631b70f5e0
+S	Vue 里计算属性和方法有什么区别	631b70f5e0
+K	LCP INP CLS	1f2734e729
+S	衡量网页加载体验看哪几个指标	1f2734e729
+K	write-ahead log	83261b6912,57145e5aba,d6f43ae05d
+S	服务器崩溃重启后怎么保证已答应的操作不丢	83261b6912
+K	回流 重绘	647d5ebd64
+S	改哪些 CSS 属性会让浏览器重新布局	647d5ebd64
+K	command line options	9ed1535aef
+S	ls 的选项这些年为什么越来越多	9ed1535aef
+K	git config pull.rebase	215e4caa4c
+S	git 有哪些大家常改的设置	215e4caa4c
+K	lsof 端口	08612f920c
+S	怎么看哪个进程占着端口	08612f920c
+K	CORS preflight	6265cf0283
+S	浏览器跨域请求为什么先发一个 OPTIONS	6265cf0283
+K	闭包	da3075d392
+S	函数为什么能记住定义时外面的变量	da3075d392
+K	法定人数 复制	fc58acdea6
+S	读己之写是什么问题	fc58acdea6
+K	pg_stat_statements 慢查询	a377cf5713
+S	订单接口突然变慢怎么查	a377cf5713

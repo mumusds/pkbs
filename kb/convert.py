@@ -223,6 +223,29 @@ def wechat_to_markdown(text: str, url: str, blocks: list | None = None) -> Conve
                       blocks, code_notes)
 
 
+_ANCHOR = r"\[[#¶§🔗\u200b\s]*\]\([^)\s]*#[^)\s]*\)"      # 标题旁边的“本节链接”：文字只有一个符号或是空的，地址带 # 片段
+
+
+def drop_heading_anchors(md: str) -> str:
+    """去掉标题上的“本节链接”（很多文档站和博客主题给每个标题挂一个 # 或 ¶）。它不是正文，留着会混进标题、目录和检索。
+    只动标题行，和紧跟在标题后面、整行只有这样一个链接的行；调用时代码还是占位符，碰不到代码。"""
+    out: list[str] = []
+    after_heading = False
+    for line in md.split("\n"):
+        if re.match(r"#{1,6} ", line):
+            kept = re.sub(r"^(#{1,6}) (?:" + _ANCHOR + r"\s*)+", r"\1 ", re.sub(r"(?:\s*" + _ANCHOR + r")+\s*$", "", line))
+            line = kept if kept.strip("# ") else line
+            after_heading = True
+        elif not line.strip():
+            pass
+        else:
+            if after_heading and re.fullmatch(r"\s*" + _ANCHOR + r"\s*", line):
+                continue
+            after_heading = False
+        out.append(line)
+    return "\n".join(out)
+
+
 def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Converted:
     """网页 → Markdown。代码块不交给提取器：先换成占位符（codeblocks.freeze），提取和文本处理都做完之后再换回来。
     normalized：页面是新版扩展送来的，代码已经在浏览器里归一化过。"""
@@ -264,7 +287,7 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
                 notes.append("为保住代码块的位置，正文只取了站点规则划定的区域")
         meta = trafilatura.extract_metadata(text, default_url=url or None)
         if md.strip():
-            md = _thaw(md, blocks, notes)
+            md = _thaw(drop_heading_anchors(md), blocks, notes)
             date = (meta.date if meta else "") or ""
             m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date)
             # 日期提取器在页面没有日期时会给出猜测值：只有页面里确实出现了这个日期才保留

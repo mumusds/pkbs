@@ -119,6 +119,9 @@ def read_text_strict(path: Path) -> str:
     return path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
 
 
+NO_CARD_SUFFIX = "-nocard"      # 流程卡生成失败时先写出去的那一份，版本号带这个后缀
+
+
 def config_fingerprint(model: str) -> str:
     """提炼配置指纹：提示词、模型或脚本版本变化时，缓存自动失效。"""
     blob = "\n".join([SCRIPT_VERSION, model, ENRICH_SYSTEM_PROMPT, MERGE_SYSTEM_PROMPT])
@@ -330,6 +333,7 @@ class OpenAIClient:
         }
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
         attempt = 0
+        grown = False
         while attempt < self.max_retries:
             attempt += 1
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -340,7 +344,16 @@ class OpenAIClient:
                     data = json.loads(resp.read().decode("utf-8"))
                 self.usage.add(data.get("usage"))
                 content = str(data["choices"][0]["message"].get("content") or "")
-                return extract_json_object(content)
+                try:
+                    return extract_json_object(content)
+                except json.JSONDecodeError:
+                    # 输出写到一半被长度上限截断（长文档的流程卡）：原样再问只会再截一次。上限放宽一倍再问一次，不退避
+                    if data["choices"][0].get("finish_reason") == "length" and not grown:
+                        grown = True
+                        payload["max_tokens"] = max_tokens * 2
+                        attempt -= 1
+                        continue
+                    raise
             except urllib.error.HTTPError as e:
                 err = e.read().decode("utf-8", errors="ignore")
                 if e.code == 400 and "response_format" in payload and "response_format" in err:
@@ -585,7 +598,14 @@ def process_one_file(src: Path, input_dir: Path, output_dir: Path, client: OpenA
         use, model = client, args.model
         if use is None:
             return {"status": "failed", "file": rel_path, "error": "没有配置外部模型"}
-    card = summarize(use, model, args, rel_path, body_for_llm)
+    try:
+        card = summarize(use, model, args, rel_path, body_for_llm)
+    except Exception:
+        # 流程卡没生成出来（模型报错、输出不合格式、今天的次数用完）：这篇还没有输出时，先把原文写出去，让它搜得到。
+        # 版本号后面加 -nocard，和正常的对不上，下次同步会重新生成；已经有旧输出的不动（旧流程卡照常可查）
+        if not out_path.is_file():
+            write_atomic(out_path, render_enriched_markdown(rel_path, src_sha, enrich_version + NO_CARD_SUFFIX, {}, raw_text, 0))
+        raise
     card, issues = verify_card(card, raw_text, args.strict)
 
     kept_unverified = sum(1 for x in issues if not x["dropped"])
@@ -770,7 +790,9 @@ def main() -> int:
           f"私密（无流程卡） {stats['skipped_private']} | "
           f"失败 {stats['failed']} | 未核实条目 {unverified_total}。输出：{output_dir}")
     if stats["skipped_quota"]:
-        print(f"今天的外部模型调用次数用完了：{stats['skipped_quota']} 篇这次没有生成流程卡（已有的旧流程卡照常可查），明天再运行 kb sync。")
+        print(f"今天的外部模型调用次数用完了：{stats['skipped_quota']} 篇这次没有生成流程卡（已有的旧流程卡照常可查，新文档先按原文可查），明天再运行 kb sync。")
+    if stats["failed"]:
+        print(f"{stats['failed']} 篇没有生成流程卡：原文照常可查，下次运行 kb sync 会重试。")
     return 1 if stats["failed"] else 0
 
 

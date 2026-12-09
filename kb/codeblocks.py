@@ -429,7 +429,8 @@ DECOR = re.compile(r"(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos
 _DECOR_TAGS = {"button", "clipboard-copy", "svg", "textarea"}
 _LINE_TAGS = {"div", "p", "li", "tr"}
 _SKIP_ANCESTORS = {"nav", "header", "footer", "aside", "form"}
-_SKIP_NAMES = re.compile(r"(?:^|[-_])(?:comment|comments|reply|sidebar|recommend|related)(?:[-_]|$)", re.I)
+# has-sidebar、with-comments 这类是“页面带有侧栏”的状态名，挂在整页的外层容器上（VitePress 的默认主题就是），不是侧栏本身
+_SKIP_NAMES = re.compile(r"^(?!(?:has|with|without|no|show|hide)[-_])(?:.*[-_])?(?:comment|comments|reply|sidebar|recommend|related)(?:[-_]|$)", re.I)
 _NO_PROMOTE = {"body", "html", "article", "main", "li", "td", "th", "blockquote"}
 _LINENO_TABLES = "table.highlighttable, table.rouge-table, table.lntable, table.hljs-ln"
 _WRAPPED_TABLES = "div.highlight table, figure.highlight table, div.highlighter-rouge table"
