@@ -48,7 +48,7 @@
     "structure": "文件页（2023 年起的界面）：页面上只画出看得见的几十行（div.react-file-line），整份文件在内嵌 JSON 的 rawLines 里",
     "origin": "real",
     "saved": "2026-12-08",
-    "extension": false,
+    "extension": true,
     "text": "原文"
   }
 }

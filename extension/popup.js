@@ -96,6 +96,7 @@ async function init() {
   try {
     const [{ result: got }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: KB.capture });
     page = got;
+    if (page.codePartial && !page.selectionHtml && !readOnly) notice(KB.PARTIAL, 'warn');
     if (page.icon) { const img = $('icon'); img.addEventListener('load', () => { img.dataset.ok = '1'; refresh(); }); img.src = page.icon; }
     if (page.selectionHtml) {
       $('selRow').hidden = false; $('selOnly').checked = true;

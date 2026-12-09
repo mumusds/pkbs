@@ -159,7 +159,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 5 分钟（723 项，其中 54 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 5 分钟（724 项，其中 55 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -352,7 +352,7 @@ kb serve
 
 ## 浏览器扩展
 
-`extension/` 目录是浏览器扩展（0.3.2），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
+`extension/` 目录是浏览器扩展（0.3.3），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
 需要登录才能看的页面也能保存；也能只收藏网址、存图片、用快捷键调出输入框小窗口。安装和用法见 `extension/README.md`。
 Firefox 的包没有在真实的 Firefox 里试过。
 
@@ -380,6 +380,11 @@ Firefox 的包没有在真实的 Firefox 里试过。
 | `rag_ready_mds/` | 加了流程卡的文档，集合 `tech-kb` |
 | `rag_ready_private/` | 私密文档，集合 `private-kb` |
 | `.kb/state.db` | 入库状态 |
+
+## 0.7.0 之后（还没发版）
+
+- **浏览器扩展在 GitHub 文件页上能存下整份文件了**（扩展 0.3.3）。以前只存下屏幕上显示的那一段，而且认不成代码块。在 GitHub 里一路点进来的页面也行：这时扩展会带着你的登录状态把当前页面重新取一次。实在取不到时照旧存屏幕上的部分，并提示“刷新页面后再存”。用本仓库的一个 889 行的文件在真实页面上试过，两种打开方式都和原文件逐字符相同。
+- 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）
 

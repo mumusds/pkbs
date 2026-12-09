@@ -1132,7 +1132,7 @@ class SiteRule:
 - README、issue、评论里的代码：`<div class="highlight highlight-source-python notranslate …"><pre>…<span class="pl-k">def</span>…</pre><div class="zeroclipboard-container"><clipboard-copy …>…</clipboard-copy></div></div>`。没有着色的是 `<div class="snippet-clipboard-content …"><pre><code>…</code></pre><div class="zeroclipboard-container">…</div></div>`。
 - 语言：`highlight-source-x`、`highlight-text-x`（如 `highlight-source-shell` → `bash`，`highlight-text-html-basic` → `html`，`highlight-source-c++` → `cpp`，`highlight-source-cs` → `csharp`，`highlight-text-md` → `markdown`）。
 - 仓库首页不走这里：`kb add <仓库地址>` 用接口取 README 的 Markdown 原文（2.12）。这条规则服务于 issue、讨论、gist、文件页，以及扩展保存的任何 GitHub 页面。
-- 文件页（blob）：旧版是 `table.js-file-line-container > tr > td.blob-num + td.blob-code`。新版是 React 渲染，长文件只渲染可见的行，完整内容在一个 `textarea#read-only-cursor-text-area` 里。【不确定：新版文件页的结构变动频繁，需用真实样本确认；确认前文件页只保证旧版结构和 gist】
+- 文件页（blob）：旧版是 `table.js-file-line-container > tr > td.blob-num + td.blob-code`。新版（2023 年起）是 React 渲染，只画出看得见的那些行（`.react-code-lines` 里的 `.react-file-line[data-line-number]`），整份文件在内嵌 JSON 的 `rawLines` 里。服务器（`_github_blob`，T26）和扩展（07 第 11 节，T30）都从 `rawLines` 取，都用真实页面核对过。
 
 #### stackoverflow.com 及 Stack Exchange 系
 

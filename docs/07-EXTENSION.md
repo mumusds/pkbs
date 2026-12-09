@@ -1,6 +1,6 @@
 # 浏览器扩展规格
 
-用途：浏览器扩展的完整规格。写的时候是“把 `extension/` 从 0.2.0 改到 0.3.0”的规格，现在都已实现，扩展是 0.3.2；文中的“现状”指 0.2.0 时的样子，“目标”就是现在的样子。读者：扩展开发者和 AI 开发者。
+用途：浏览器扩展的完整规格。写的时候是“把 `extension/` 从 0.2.0 改到 0.3.0”的规格，现在都已实现，扩展是 0.3.3；文中的“现状”指 0.2.0 时的样子，“目标”就是现在的样子。读者：扩展开发者和 AI 开发者。
 本文描述的新功能属于 `docs/00-PLAN.md` 的 WP1（扩展端代码归一化）和 WP3。**0.4.0 发版时的状态：T4（第 3 节的代码归一化，请求带 `code_normalized: true`）已经实现，随 0.4.0 发的扩展是 0.2.1；T10（四种动作）、T11（调出输入框、`save-selection` 快捷键）、T12（Chromium 和 Firefox 两个包）在 0.5.0 里实现，随 0.5.0 发的扩展是 0.3.0。本文没有尚未实现的内容。Firefox 的包没有在真实的 Firefox 里试过，`web-ext lint` 也没有运行（开发环境里都没有）。**“现状”一节是已有的。界面样子以 `design/extension.html` 和 `design/SPEC.md` 为准；数据、接口、行为以 `docs/` 为准。
 
 任务分工（`docs/10-WORKPACKAGES.md`）：
@@ -246,6 +246,25 @@ Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e
 | SyntaxHighlighter 渲染后的语言 | 从 `div.syntaxhighlighter` 的类名里取（原来 `pre` 上的 `brush:` 渲染后已经没有了），这个 `div` 包在站点自己的容器里面时也找得到 |
 | 规则表多一个别名 | `bsh` → `bash`（Stack Exchange 的写法），由 `scripts/sync_templates.py` 同步进来 |
 
-**没有做的**：GitHub 文件页（2023 年起的界面）只把看得见的几十行画在页面上，扩展取到的就是这几十行；服务器抓取时从页面内嵌的数据里取整份文件，扩展没有照做（没有真实浏览器可以验证）。在文件页上用扩展保存长文件，代码会不全。
+**GitHub 文件页**：0.3.2 时没有做，0.3.3 做了，见第 11 节。
 
 渲染后的真实结构样本（博客园三份、GitHub 说明页、Stack Overflow、superuser）在 `tests/test_e2e.py::test_samples` 里也走扩展路径，和服务器端一样逐字符核对。清单版本到 `0.3.2`。
+
+---
+
+## 11. 0.7.0 之后的改动（扩展 0.3.3）〔T30〕
+
+GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页面上，整份文件在页面内嵌的 JSON 里（`script[type="application/json"]` 里的 `rawLines`）。`KB.capture` 现在和服务器（`kb/codeblocks.py: _github_blob`）取同一处：
+
+1. 页面是 GitHub 的、有 `.react-code-lines` 时才走这一段。
+2. 从当前页面的内嵌数据里找 `rawLines`。**用之前核对**：画出来的每一行（`.react-file-line[data-line-number]`），去掉空白后都和数据里同一行号的内容一样。
+3. 对不上或没有（在 GitHub 里点进来的页面不会重新加载，内嵌数据是先前那个页面的）：`fetch(location.href)` 重新取一次当前地址，带登录状态、同源、5 秒超时，从取回的页面里再找、再核对。
+4. 成了：代码区的内容换成一个 `pre[data-kb-code]`，里面是整份文件，语言按文件后缀定。外层的 `.react-code-lines` 留着，服务器的站点规则靠它认代码区。
+5. 不成：把画出来的那些行按行拼成一个代码块（以前连代码块都认不成），返回值里 `codePartial: true`。弹窗出一行提示，右键菜单和快捷键的结果文字后面带同一句（`KB.PARTIAL`）。
+6. 选中一段再存的不受影响，只存选中的部分，也不提示。
+
+`KB.capture` 因此变成了异步函数；`chrome.scripting.executeScript` 会等它的结果，三处调用不用改。
+
+测试：`tests/test_e2e.py::ExtCodeE2E.test_github_file_page`（数据新鲜、数据是别的文件而重新取到了、重新取也不对、取不到、选中一行），样本 `github/06` 也进了 `test_samples`。2026-12-09 用无头浏览器在本仓库的真实文件页上试过：直接打开、从目录页点进去（页面里没有内嵌数据，重新取了一次），889 行都逐字符相同。
+
+没有试过的：登录状态下的私有仓库；GitHub Enterprise（域名不是 `github.com`，不走这一段）；真实的 Firefox；特别大的文件（GitHub 自己不内嵌、要点“查看原始文件”的那种，会退回第 5 步）。

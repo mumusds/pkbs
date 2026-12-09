@@ -28,7 +28,8 @@ const KB = {
   /* 在页面里运行：取出渲染后的页面内容。这个函数会被序列化后注入页面，不能引用外部变量。
      代码块在这里就按浏览器实际显示的样子取成纯文本（规格：docs/04-PIPELINE.md 3.11），服务器不用再猜。
      RULES 是 kb/codeblocks.py 里规则的副本，由 scripts/sync_templates.py 重写，不要手改。 */
-  capture: function () {
+  PARTIAL: '这个文件只取到屏幕上显示的那几十行。刷新页面后再存，或把网址粘贴到知识库网页里。',
+  capture: async function () {
     const RULES = /*KB_CODE_RULES_BEGIN*/{"decor": "(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos?|lineno|numbering|line-index|copy|toolbar|code-lang|lang-label)(?:[-_]|$)", "decor_tags": ["button", "clipboard-copy", "svg", "textarea"], "known_langs": ["apache", "asm", "assembly", "auto", "awk", "bash", "bat", "batch", "batchfile", "bsh", "c", "c#", "c++", "cc", "cfg", "cjs", "clojure", "cmd", "code", "console", "cpp", "cs", "csharp", "css", "csv", "cxx", "dart", "default", "diff", "docker", "dockerfile", "dos", "ecmascript", "elixir", "erl", "erlang", "ex", "exs", "f#", "fs", "fsharp", "go", "golang", "graphql", "groovy", "haskell", "hpp", "hs", "htm", "html", "html-basic", "html-php", "html5", "http", "ini", "java", "javascript", "jl", "js", "json", "json5", "jsonc", "jsx", "julia", "kotlin", "ksh", "kt", "kts", "latex", "less", "lisp", "lua", "make", "makefile", "markdown", "matlab", "md", "mdown", "mermaid", "mjs", "mk", "mysql", "nasm", "nginx", "nginxconf", "nim", "no-highlight", "node", "nodejs", "nohighlight", "none", "null", "obj-c", "objc", "objective-c", "objectivec", "ocaml", "perl", "pgsql", "php", "pl", "plain", "plaintext", "plantuml", "plsql", "postgres", "postgresql", "powershell", "properties", "proto", "protobuf", "ps", "ps1", "pwsh", "py", "py3", "python", "python2", "python3", "r", "rb", "regex", "rs", "ruby", "rust", "sass", "scala", "scheme", "scss", "sed", "sh", "shell", "shell-session", "shellscript", "shellsession", "solidity", "sql", "sqlite", "svelte", "swift", "terminal", "tex", "text", "toml", "ts", "tsql", "tsx", "txt", "typescript", "undefined", "vb", "vbnet", "vim", "vue", "wasm", "x86asm", "xhtml", "xml", "yaml", "yml", "zig", "zsh"], "lang_aliases": {"assembly": "asm", "auto": "", "bat": "batch", "batchfile": "batch", "bsh": "bash", "c#": "csharp", "c++": "cpp", "cc": "cpp", "cfg": "ini", "cjs": "javascript", "cmd": "batch", "code": "", "cs": "csharp", "cxx": "cpp", "default": "", "docker": "dockerfile", "dos": "batch", "ecmascript": "javascript", "erl": "erlang", "ex": "elixir", "exs": "elixir", "f#": "fsharp", "fs": "fsharp", "golang": "go", "hpp": "cpp", "hs": "haskell", "htm": "html", "html-basic": "html", "html-php": "php", "html5": "html", "jl": "julia", "js": "javascript", "ksh": "bash", "kt": "kotlin", "kts": "kotlin", "make": "makefile", "md": "markdown", "mdown": "markdown", "mjs": "javascript", "mk": "makefile", "mysql": "sql", "nasm": "asm", "nginxconf": "nginx", "no-highlight": "", "node": "javascript", "nodejs": "javascript", "nohighlight": "", "none": "", "null": "", "obj-c": "objectivec", "objc": "objectivec", "objective-c": "objectivec", "pgsql": "sql", "pl": "perl", "plain": "", "plaintext": "", "plsql": "sql", "postgres": "sql", "postgresql": "sql", "properties": "ini", "proto": "protobuf", "ps": "powershell", "ps1": "powershell", "pwsh": "powershell", "py": "python", "py3": "python", "python2": "python", "python3": "python", "rb": "ruby", "rs": "rust", "sh": "bash", "shell": "bash", "shell-session": "console", "shellscript": "bash", "shellsession": "console", "sqlite": "sql", "terminal": "console", "tex": "latex", "text": "", "ts": "typescript", "tsql": "sql", "txt": "", "undefined": "", "vb": "vbnet", "x86asm": "asm", "xhtml": "html", "yml": "yaml", "zsh": "bash"}, "line_tags": ["div", "li", "p", "tr"], "lineno_tables": "table.highlighttable, table.rouge-table, table.lntable, table.hljs-ln, div.highlight table, figure.highlight table, div.highlighter-rouge table", "max_blocks": 2000, "no_promote": ["article", "blockquote", "body", "html", "li", "main", "td", "th"], "sites": [{"containers": ["section.code-snippet__fix", "pre[data-lang]", "pre.code-snippet__js"], "decorations": ["ul.code-snippet__line-index"], "handler": "", "hosts": ["mp.weixin.qq.com"], "lang_ignore": "^code-snippet", "lines": [], "scope": "#js_content"}, {"containers": ["pre[name=\"code\"]"], "decorations": ["ul.pre-numbering", ".hljs-button", ".hide-preCode-box", ".code-edition", ".opt-box", ".signin"], "handler": "", "hosts": ["blog.csdn.net"], "lang_ignore": "", "lines": [".hljs-ln-code > .hljs-ln-line"], "scope": "#content_views"}, {"containers": [], "decorations": [".copy-code-btn", ".code-block-extension-header"], "handler": "", "hosts": ["juejin.cn"], "lang_ignore": "", "lines": [".code-block-extension-codeLine"], "scope": ".article-viewer, .markdown-body, #article-root"}, {"containers": ["div.highlight"], "decorations": [], "handler": "", "hosts": ["zhihu.com"], "lang_ignore": "", "lines": [], "scope": ".RichText, .Post-RichText, .RichContent-inner"}, {"containers": ["div.cnblogs_code", "div.cnblogs_Highlighter", "pre[class*=\"brush:\"]"], "decorations": [".cnblogs_code_toolbar", ".cnblogs_code_copy", ".cnblogs_code_collapse", "img.code_img_closed", "img.code_img_opened"], "handler": "cnblogs_code", "hosts": ["cnblogs.com"], "lang_ignore": "", "lines": [], "scope": "#cnblogs_post_body"}, {"containers": ["div.highlight", "div.snippet-clipboard-content", "table.js-file-line-container"], "decorations": ["clipboard-copy", ".zeroclipboard-container", "td.blob-num", ".react-line-number"], "handler": "", "hosts": ["github.com"], "lang_ignore": "", "lines": ["td.blob-code", ".react-file-line"], "scope": ".markdown-body, .js-comment-body, .blob-wrapper, .react-code-lines"}, {"containers": ["pre.s-code-block", "pre[class*=\"lang-\"]"], "decorations": [".js-code-copy", ".snippet-ctas", ".snippet-result"], "handler": "", "hosts": ["stackoverflow.com", "stackexchange.com", "superuser.com", "serverfault.com", "askubuntu.com", "mathoverflow.net", "stackapps.com"], "lang_ignore": "", "lines": [], "scope": ".s-prose"}], "skip_ancestors": ["aside", "footer", "form", "header", "nav"], "skip_names": "(?:^|[-_])(?:comment|comments|reply|sidebar|recommend|related)(?:[-_]|$)"}/*KB_CODE_RULES_END*/;
     const abs = (el, attr) => { try { el.setAttribute(attr, new URL(el.getAttribute(attr), location.href).href); } catch (e) { /* 保留原值 */ } };
     const clean = root => {
@@ -234,11 +235,68 @@ const KB = {
       pre.append(code);
       return pre;
     };
+    /* 换掉容器。it.keep 为真时留着容器自己、只换里面：站点规则靠它的类名认“这是正文里的代码区” */
+    const put = (c, it, text) => {
+      const pre = ready(it.lang, text);
+      if (it.keep) { c.replaceChildren(pre); c.removeAttribute(MARK); } else c.replaceWith(pre);
+    };
 
     const sel = window.getSelection();
     const hasSel = !!(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
     let items = [], normalized = true, root, box = null;
     try { items = findCode(); } catch (e) { items = []; normalized = false; }            // 归一化出错不耽误保存：服务器会自己再做一遍
+
+    /* GitHub 文件页：页面上只画出看得见的那几十行，整份文件在内嵌的 JSON（rawLines）里，和 kb/codeblocks.py 的 _github_blob 取同一处。
+       在 GitHub 里点来点去不会重新加载页面，内嵌数据可能还是最初打开的那个文件的：画出来的每一行都和数据里同一行对得上才用；
+       对不上就带着登录状态重新取一次当前地址。还是不行时照旧存屏幕上的部分，codePartial 告诉调用方要提醒人。 */
+    let partial = false;
+    const blobArea = normalized && rule && has(rule.hosts, 'github.com') ? document.querySelector('.react-code-lines') : null;
+    if (blobArea) {
+      const findKey = (o, key, depth) => {
+        if (depth > 12 || !o || typeof o !== 'object') return null;
+        if (!Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, key)) return o[key];
+        for (const v of Array.isArray(o) ? o : Object.values(o)) { const f = findKey(v, key, depth + 1); if (f != null) return f; }
+        return null;
+      };
+      const linesIn = doc => {
+        for (const sc of doc.querySelectorAll('script[type="application/json"]')) {
+          const s = sc.textContent || '';
+          if (!s.includes('"rawLines"')) continue;
+          try { const l = findKey(JSON.parse(s), 'rawLines', 0); if (Array.isArray(l) && l.length && l.every(x => typeof x === 'string')) return l; } catch (e) { /* 看下一个 */ }
+        }
+        return null;
+      };
+      const squeeze = s => (s || '').replace(/\s+/g, '');
+      const shown = all(blobArea, '.react-file-line[data-line-number]');
+      const fits = lines => !!lines && shown.length > 0 && shown.every(el => {
+        const n = Number(el.getAttribute('data-line-number'));
+        return n >= 1 && n <= lines.length && squeeze(textOf(el, false, null)) === squeeze(lines[n - 1]);
+      });
+      let lines = null;
+      try {
+        lines = linesIn(document);
+        if (!fits(lines)) {
+          lines = null;
+          const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 5000);
+          try {
+            const res = await fetch(location.href, { credentials: 'same-origin', signal: stop.signal, headers: { Accept: 'text/html' } });
+            if (res.ok) { const got = linesIn(new DOMParser().parseFromString(await res.text(), 'text/html')); if (fits(got)) lines = got; }
+          } finally { clearTimeout(timer); }
+        }
+      } catch (e) { lines = null; }
+      if (lines) {
+        let name = '';
+        try { name = decodeURIComponent(location.pathname.split('/').pop() || ''); } catch (e) { /* 没有语言 */ }
+        const ext = (name.includes('.') ? name.split('.').pop() : name).toLowerCase();
+        const mine = items.filter(it => blobArea.contains(it.el) || it.el.contains(blobArea));
+        const whole = { el: blobArea, target: blobArea, lang: normLang(ext) || (mine[0] ? mine[0].lang : ''), text: lines.join('\n'), editor: false, keep: true };
+        items = items.filter(it => !has(mine, it)).concat([whole]);
+      } else {
+        partial = true;                                  // 至少把画出来的那些行按行拼成一个代码块
+        if (shown.length && !items.some(it => blobArea.contains(it.el) || it.el.contains(blobArea)))
+          items.push({ el: blobArea, target: blobArea, lang: '', text: shown.map(el => textOf(el, false, null)).join('\n'), editor: false, keep: true });
+      }
+    }
     try {
       items.forEach((it, n) => it.target.setAttribute(MARK, String(n)));
       root = document.documentElement.cloneNode(true);
@@ -259,7 +317,7 @@ const KB = {
             whole.selectNode(it.target);
             const full = r.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && r.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
             const t = full ? it.text : textOf(it.el, it.editor, r);
-            if (t) c.replaceWith(ready(it.lang, t)); else c.remove();
+            if (t) put(c, it, t); else c.remove();
           });
           box.append(frag);
         }
@@ -267,7 +325,7 @@ const KB = {
     } finally {
       document.querySelectorAll('[' + MARK + ']').forEach(el => el.removeAttribute(MARK));   // 实时页面上不留痕迹
     }
-    root.querySelectorAll('[' + MARK + ']').forEach(c => { const it = items[Number(c.getAttribute(MARK))]; c.replaceWith(ready(it.lang, it.text)); });
+    root.querySelectorAll('[' + MARK + ']').forEach(c => { const it = items[Number(c.getAttribute(MARK))]; put(c, it, it.text); });
     const selectionHtml = box ? clean(box).innerHTML : '';
     const selectionText = hasSel ? sel.toString().trim() : '';
     const canonical = document.querySelector('link[rel="canonical"]');
@@ -289,7 +347,7 @@ const KB = {
     } catch (e) { /* 留空 */ }
     return { url, title: document.title, html: '<!doctype html>' + clean(root).outerHTML,
       selectionHtml, selectionChars: selectionText.length, selectionPreview: selectionText.replace(/\s+/g, ' ').slice(0, 240),
-      codeNormalized: normalized, codeBlocks: items.length, description, excerpt, icon };
+      codeNormalized: normalized, codeBlocks: items.length, codePartial: partial, description, excerpt, icon };
   },
   /* 在页面里运行：取一张图片的字节。带着页面的登录状态；跨域又不允许读取的图片会失败，由调用方退回让中心机去抓。
      返回 {filename, content_b64} 或 {error: 'too_big' | 'fetch'}。会被序列化后注入页面，不能引用外部变量。 */

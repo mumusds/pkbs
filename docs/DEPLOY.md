@@ -540,7 +540,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包里有 `kb-extension-chromium-0.3.2.zip` 和 `kb-extension-firefox-0.3.2.zip`；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
+发布包里有 `kb-extension-chromium-0.3.3.zip` 和 `kb-extension-firefox-0.3.3.zip`；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（128 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
@@ -1073,7 +1073,7 @@ cd ~/kb && kb doctor
 - 0.7.0 新增的部分（每项后面是怎么确认）：
   - 卸旧装新：没有在真的装着 0.6.0（旧包名）的机器上试过。照 7.4 做完后 `pip list` 里应当只剩 `pkbs`，`kb --version` 是 0.7.0
   - 公众号、CSDN、掘金、知乎的代码块规则：没有真实页面。各存一篇带代码的文章，对照原页面逐块看代码和语言；对不上的把页面另存下来，按 `tests/samples/code/README.md` 做成样本
-  - 扩展在 GitHub 文件页：只取到屏幕上那几十行。要整份文件就粘贴网址让中心机抓
+  - 扩展在 GitHub 文件页：0.7.0 时只取到屏幕上那几十行；之后的扩展 0.3.3 修了（T30），用无头浏览器在真实页面上试过。没有在你日常用的、登录着的浏览器里试过，私有仓库也没试过：存一个长文件，看行数对不对
   - 耗时：只用造出来的库在一台云端机器上量过。在自己的机器上 `make bench`，和 `docs/09-TESTING.md` 第 7 节的表比
   - `scripts/quality_sample.py`：只在测试里的几篇文档上跑过，没有在真实的库上跑过（10.1）
   - `scripts/kb_sync.sh`：只测了读密钥文件那一段，整条流程没有实际运行

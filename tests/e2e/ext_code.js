@@ -1,6 +1,7 @@
 /* 在真的浏览器里对每个页面执行扩展的 KB.capture，把结果交回 Python 那边去转换和比对。
    用法：node ext_code.js <任务.json> <结果.json>
-   任务：[{name, url, html, setup?}]；setup 是一段在页面里先执行的脚本（比如选中一段文字）。
+   任务：[{name, url, html, setup?, refetch?}]；setup 是一段在页面里先执行的脚本（比如选中一段文字）；
+   refetch 是页面用 fetch 重新取当前地址时给它的内容。
    KB.capture 的传法和扩展里一样：函数被序列化后送进页面，所以它引用了函数外面的变量就会在这里报错。 */
 'use strict';
 const fs = require('fs');
@@ -14,7 +15,7 @@ const { loadKB, openPage } = require('./lib.js');
   const context = await browser.newContext();
   const out = {};
   for (const job of jobs) {
-    const page = await openPage(context, job.url, job.html);
+    const page = await openPage(context, job.url, job.html, job.refetch);
     try {
       if (job.setup) await page.evaluate(job.setup);
       const before = await page.evaluate(() => document.documentElement.outerHTML);

@@ -80,7 +80,8 @@ class ExtCodeE2E(unittest.TestCase):
     URL = "https://example.org/post/1"
 
     def run_cases(self, cases: dict[str, tuple]) -> dict:
-        jobs = [{"name": name, "url": c[0], "html": c[1], "setup": c[2] if len(c) > 2 else ""} for name, c in cases.items()]
+        jobs = [{"name": name, "url": c[0], "html": c[1], "setup": c[2] if len(c) > 2 else "",
+                 **({"refetch": c[3]} if len(c) > 3 else {})} for name, c in cases.items()]
         got = capture(jobs)
         for name, r in got.items():
             self.assertNotIn("error", r, (name, r.get("error")))
@@ -105,6 +106,44 @@ class ExtCodeE2E(unittest.TestCase):
                 self.assertEqual(got[name]["codeBlocks"], len(want[name]))
                 self.assertEqual(code_of(got[name]["html"], url), want[name])
                 self.assertEqual(got[name]["html"].count("data-kb-code="), len(want[name]))
+
+    def test_github_file_page(self):
+        """GitHub 文件页（T30）：页面上只画了几十行，扩展从内嵌数据取整份；数据是别的文件的就重新取；都不行才退回屏幕上的部分并说出来。"""
+        base = Path(__file__).parent / "samples" / "code" / "github"
+        url = json.loads((base / "index.json").read_text(encoding="utf-8"))["06"]["url"]
+        html = (base / "06.html").read_text(encoding="utf-8")
+        want = [(e["lang"], e["code"]) for e in json.loads((base / "06.expected.json").read_text(encoding="utf-8"))]
+        whole = want[0][1]
+        # 样本文件不长，页面上画全了。去掉画出来的后一半，造出“只画了看得见的那些行”的样子
+        rows = [m.start() for m in re.finditer(r'<div class="react-file-line', html)]
+        end = html.index("<script", rows[-1])
+        html = html[:rows[len(rows) // 2]] + "</div></div>" + html[end:]
+        self.assertLess(html.count('class="react-file-line'), len(whole.split("\n")))
+        head, tail = html.split('"rawLines": [', 1)
+        stale = head + '"rawLines": ["# 这是先前打开的另一个文件", "x = 1", ' + tail           # 内嵌数据整体错开两行
+        first = whole.split("\n")[2]
+        got = self.run_cases({
+            "fresh": (url, html),
+            "stale": (url, stale, "", html),
+            "stale_again": (url, stale, "", stale),
+            "no_answer": (url, stale),
+            "selected": (url, html, "(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector"
+                         "('.react-file-line[data-line-number=\"3\"]')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()"),
+        })
+        for name in ("fresh", "stale"):
+            with self.subTest(case=name):
+                self.assertFalse(got[name]["codePartial"])
+                self.assertEqual(got[name]["codeBlocks"], 1)
+                self.assertEqual(code_of(got[name]["html"], url), want)
+        for name in ("stale_again", "no_answer"):
+            with self.subTest(case=name):
+                self.assertTrue(got[name]["codePartial"])
+                part = "\n".join(t for _, t in code_of(got[name]["html"], url))
+                self.assertIn(first, part)
+                self.assertNotIn("这是先前打开的另一个文件", part)
+                self.assertLess(len(part), len(whole))
+        # 选中一行再存：只存选中的，不会因为取了整份文件而变多
+        self.assertEqual(got["selected"]["selectionHtml"], f'<pre data-kb-code="1" data-lang="python"><code>{first}</code></pre>')
 
     def test_flag_is_required(self):
         """没带 code_normalized 时 pre[data-kb-code] 不算数：按普通 pre 重新归一化，结果一样，只是不走“直接采用”。"""

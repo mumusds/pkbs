@@ -119,6 +119,7 @@ async function handleMenu(id, info, tab) {
       const part = id === 'kb-selection' && !!page.selectionHtml;
       out = await submit(cfg, { url: page.url, title: page.title, async: true, selection: part, code_normalized: page.codeNormalized === true,
         html: part ? KB.wrapSelection(page.title, page.selectionHtml) : page.html }, part ? `选中的 ${page.selectionChars} 个字` : '页面', tabId);
+      if (page.codePartial && !part && out.level !== 'bad') out = { ...out, level: 'warn', text: out.text + '。' + KB.PARTIAL };
     } else throw new Error('不认识的菜单项 ' + id);
   } catch (e) {
     out = { level: 'bad', text: '保存失败：' + e.message, setup: !!e.setup };
