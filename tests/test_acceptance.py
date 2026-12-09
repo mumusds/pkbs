@@ -15,12 +15,15 @@ acc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(acc)
 
 QMD_STEPS = {"sync", "find", "find_deep"}
+# 有的机器装了 qmd，有的没装（CI 上没有）。这里一律当作没装，两边跑的是同一条路
+PATH_WITHOUT_QMD = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not (Path(d) / "qmd").exists())
 
 
 def run(*argv: str):
     """跑一遍，返回 (报告, {步骤: 结果})。--no-qmd：自动测试不碰 qmd。"""
     lines: list[str] = []
-    text, rows = acc.run(acc.parser().parse_args(["--no-qmd", *argv]), say=lines.append)
+    with mock.patch.dict(os.environ, {"PATH": PATH_WITHOUT_QMD}):
+        text, rows = acc.run(acc.parser().parse_args(["--no-qmd", *argv]), say=lines.append)
     return text, {key: r for key, _title, r, _took in rows}, lines
 
 
@@ -47,7 +50,7 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_without_model(self):
         """没给模型：要模型的那一步是跳过；退出码 0。"""
-        with mock.patch.object(acc, "run", wraps=acc.run) as spy, mock.patch("builtins.print"):
+        with mock.patch.object(acc, "run", wraps=acc.run) as spy, mock.patch("builtins.print"), mock.patch.dict(os.environ, {"PATH": PATH_WITHOUT_QMD}):
             code = acc.main(["--no-qmd", "--only", "add_plain,add_model,sensitive"])
         self.assertEqual(code, 0)
         _text, res, _ = run("--only", "add_model")
@@ -61,7 +64,7 @@ class AcceptanceTest(unittest.TestCase):
         steps = [(k, t, boom if k == "memo_link" else fn) for k, t, fn in acc.STEPS]
         with mock.patch.object(acc, "STEPS", steps):
             text, res, lines = run("--fake-model")
-            with mock.patch("builtins.print"):
+            with mock.patch("builtins.print"), mock.patch.dict(os.environ, {"PATH": PATH_WITHOUT_QMD}):
                 code = acc.main(["--no-qmd", "--fake-model", "--only", "memo_link"])
         self.assertEqual(code, 1)
         self.assertEqual(res["memo_link"].status, acc.FAIL)

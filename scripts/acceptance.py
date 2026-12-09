@@ -517,7 +517,7 @@ def step_doctor(c: Ctx) -> Result:
     text = p.stdout + p.stderr
     bad = [ln.strip() for ln in text.splitlines() if re.search(r"\[(?:失败|错误)\]", ln)]
     # 临时库里本来就会有的两条：模板带一个“仅本地”的分类而这里没有本地模型；没建索引时 QMD 里没有集合
-    known = [ln for ln in bad if "没有配置本地模型" in ln or (not c.qmd_ready and "QMD" in ln)]
+    known = [ln for ln in bad if "没有配置本地模型" in ln or (not c.qmd_ready and "qmd" in ln.lower())]
     real = [ln for ln in bad if ln not in known]
     if "Traceback (most recent call last)" in text:
         raise Fail("kb doctor 自己出错了：" + tail(text), "把报告发给开发者")
