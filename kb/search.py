@@ -85,6 +85,54 @@ def _filter(category: str | None, source_type: str | None, trust: str | None) ->
     return conds[0] if len(conds) == 1 else {"operator": "and", "operands": conds}
 
 
+IN_MAX, OR_MAX = 64, 32       # QMD 过滤条件的上限：in 的列表最多 64 个值，and/or 最多 32 项
+
+
+def tagged(cfg: Config, tag: str, store: Any = None, private: bool = False) -> tuple[str, dict[str, dict[str, Any]]]:
+    """带这个标签的文档（T39）：(展示用的写法, {相对路径: 头部})。标签按 kb tags 的规则认（不分大小写，
+    区分大小写的那几个词除外；别名认成它指向的标签）。范围是库里全部文档，含网址和清单。
+    private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。"""
+    from . import tags as T
+    index = T.load_index(cfg, store)
+    name = T.clean(tag)
+    target = index.aliases.get(T.alias_key(name))
+    key = index.key(target or name)
+    shown = index.tags[key].name if key in index.tags else (target or name)
+    docs = {rel: h for rel, h in index.heads.items()
+            if key and (h.get("privacy") == "local") == private and any(index.key(t) == key for t in h.get("tags") or [])}
+    return shown, docs
+
+
+def _tag_filter(docs: dict[str, dict[str, Any]]) -> dict | None:
+    """把这些文档的 ID 写成 QMD 的过滤条件。放不下、或者有文档没有 ID 时返回 None（调用方自己筛）。"""
+    ids = sorted({str(h.get("id") or "") for h in docs.values()})
+    if not ids or "" in ids or len(ids) > IN_MAX * OR_MAX:
+        return None
+    groups = [{"field": "id", "operator": "in", "value": ids[i:i + IN_MAX]} for i in range(0, len(ids), IN_MAX)]
+    return groups[0] if len(groups) == 1 else {"operator": "or", "operands": groups}
+
+
+def _listing(cfg: Config, coll: str, docs: dict[str, dict[str, Any]], private: bool) -> list[dict]:
+    """不带查询词、只带标签时：这些文档里已经同步进索引的，做成和 QMD 结果一样的行（没有分数）。
+    metadata 取检索文件头部里 QMD 也会读到的那些字段。"""
+    from .pipeline import read_frontmatter
+    base = cfg.path("ready_private" if private else "ready")
+    rows = []
+    for rel, h in docs.items():
+        p = (base / rel).resolve()
+        if base not in p.parents or not p.is_file():
+            continue
+        try:
+            meta, body = read_frontmatter(p)
+        except (OSError, UnicodeDecodeError):
+            continue
+        h1 = re.search(r"(?m)^# +(.+?)\s*$", body)                   # 和 QMD 一样取第一个一级标题；镜像的头部里没有 title
+        rows.append({"file": f"qmd://{coll}/{rel}", "title": (h1.group(1) if h1 else "") or h.get("title") or rel, "score": None,
+                     "metadata": {k: v for k, v in meta.items() if k not in ("source_file", "source_sha256", "body_sha256",
+                                                                          "enrich_version", "keywords", "topic")}})
+    return rows
+
+
 def _qmd(cfg: Config, mode: str, query: str, coll: str, n: int, flt: dict | None, timeout: int,
          rerank: bool = False) -> list[dict]:
     cmd = ["qmd", mode, query, "-c", coll, "--format", "json", "-n", str(n)]
@@ -167,16 +215,18 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
          trust: str | None = None, n: int = 5, deep: bool = False, private: bool = False,
          device: str = "local", log: bool = True, fallback: bool | None = None,
          rerank: bool | None = None, rescore: bool = True, days: float | None = None,
-         newest: bool = False) -> dict[str, Any]:
+         newest: bool = False, tag: str | None = None, store: Any = None) -> dict[str, Any]:
     """返回 {"mode", "results": [...]}。deep=True 用语义检索（慢）；否则先用关键词，没结果时再试语义。
-    后四个参数给 kb eval 用：不记日志、关掉自动改用语义检索、指定是否重排序、关掉属性微调。"""
+    log、fallback、rerank、rescore 给 kb eval 用：不记日志、关掉自动改用语义检索、指定是否重排序、关掉属性微调。
+    tag：只在带这个标签的文档里找；query 为空时按日期列出它们（mode 是 tag，没有分数）。store 用来认 kb tags alias 记下的别名。"""
     if not shutil.which("qmd"):
         raise KBError("找不到 qmd 命令：先安装 QMD（npm install -g @tobilu/qmd）", 500)
     if category and category not in cfg.categories and category not in BUILTIN_CATEGORIES:
         raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
     # 以 - 开头的词会被 qmd 当成选项或排除条件：去掉前导横线
-    q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query).strip()
-    if not q:
+    q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query or "").strip()
+    tag = (tag or "").strip() or None
+    if not q and not tag:
         raise KBError("查询不能为空")
     coll = cfg["qmd"]["private_collection"] if private else cfg["qmd"]["collection"]
     flt = _filter(category, source_type, trust)
@@ -186,16 +236,37 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     ask = min(n + 5, 25) if use_rescore else n        # 多要几条，微调排序后再截
     if days or newest:
         ask = 25                                       # 按时间筛或排：先多要，再在结果里处理
-    mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
-        else ("search", _qmd(cfg, "search", q, coll, ask, flt, 30))
+    shown, docs, ids = "", None, set()
+    if tag:
+        shown, docs = tagged(cfg, tag, store, private)
+        ids = {str(h.get("id")) for h in docs.values() if h.get("id")}
+        tflt = _tag_filter(docs)
+        if tflt is None:
+            ask = 25                                   # QMD 那边筛不了：多要，再在结果里按标签筛
+        else:
+            flt = tflt if not flt else {"operator": "and", "operands": [flt, tflt]}
     fell_back = False
-    if not rows and not deep and (cfg["qmd"].get("deep_fallback", True) if fallback is None else fallback):
+    if docs is not None and not docs:
+        mode, rows = ("tag" if not q else "search"), []
+    elif tag and not q:
+        mode, rows = "tag", _listing(cfg, coll, docs, private)
+    else:
+        mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
+            else ("search", _qmd(cfg, "search", q, coll, ask, flt, 30))
+    retry = cfg["qmd"].get("deep_fallback", True) if fallback is None else fallback
+    if mode != "tag" and (docs is None or docs) and not rows and not deep and retry:
         try:                               # 关键词没有命中：换语义检索再试一次
             rows, mode, fell_back = _deep(cfg, q, coll, ask, flt, rerank), "query", True
         except KBError:
             pass
+    if docs is not None and mode != "tag":
+        rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") in ids
+                or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs]
     _with_fresh(cfg, rows)
-    if use_rescore:
+    if mode == "tag":
+        cats = [(category, "category"), (source_type, "source_type"), (trust, "trust")]
+        rows = [r for r in rows if all(not v or (r.get("metadata") or {}).get(k) == v for v, k in cats)]
+    elif use_rescore:
         rows = _rescore(cfg, q, rows)
     if source_type not in HIDDEN_TYPES and category != "_memo":
         rows = [r for r in rows if (r.get("metadata") or {}).get("source_type") not in HIDDEN_TYPES]
@@ -203,7 +274,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     if days:
         since = time.strftime("%Y-%m-%d", time.localtime(time.time() - float(days) * 86400))
         rows = [r for r in rows if when(r) >= since]
-    if newest:
+    if newest or mode == "tag":
         rows = sorted(rows, key=when, reverse=True)
     rows = rows[:n]
 
@@ -223,25 +294,37 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                 item[k] = m[k]
         results.append(item)
     if log:
-        log_query(cfg, {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,
-                        "private": private, "fallback": fell_back, "ms": int((time.time() - t0) * 1000),
-                        "hits": [x["id"] or x["ref"] for x in results]})
-    return {"mode": mode, "collection": coll, "results": results}
+        rec = {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,
+               "private": private, "fallback": fell_back, "ms": int((time.time() - t0) * 1000),
+               "hits": [x["id"] or x["ref"] for x in results], **({"tag": shown} if tag else {})}
+        if mode == "tag":
+            del rec["query"]          # 只按标签列出不是一次查询：不进 kb stats 的“查过的词”，也不进 kb eval suggest
+        log_query(cfg, rec)
+    out: dict[str, Any] = {"mode": mode, "collection": coll, "results": results}
+    if tag:
+        out.update(tag=shown, tag_docs=len(docs or {}))
+    return out
 
 
 def format_results(res: dict[str, Any]) -> str:
     rows = res["results"]
+    if not rows and res.get("tag") and not res.get("tag_docs"):
+        return f"没有文档带标签 {res['tag']}。用 kb tags list 查看有哪些标签。"
+    if not rows and res.get("tag"):
+        return (f"带标签 {res['tag']} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
+                + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步，先运行 kb sync。"))
     if not rows:
         return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
                 "只能描述现象时加 --deep 用语义检索。")
-    out = []
+    out = [f"带标签 {res['tag']} 的文档，新的在前：", ""] if res.get("mode") == "tag" else []
     for i, r in enumerate(rows, start=1):
         kind = " · ".join(x for x in (r["category"], r["source_type"], r["trust"]) if x)
         out.append(f"{i}. {r['title']}  （{kind}）")
         handle = r["id"] or r["ref"]
         card = f" · 流程卡 {r['card_lines']} 行" if r.get("card_lines") else ""
         hit = f" · 命中第 {r['line']} 行" if r.get("line") else ""
-        out.append(f"   引用 {handle}{card}{hit} · 相关度 {r['score']}")
+        score = f" · 相关度 {r['score']}" if r.get("score") is not None else ""
+        out.append(f"   引用 {handle}{card}{hit}{score}")
         if r.get("repo"):
             state = "已归档" if r.get("archived") else ("久未更新" if r.get("stale") else "")
             facts = [f"★{r['stars']}" if r.get("stars") is not None else "",

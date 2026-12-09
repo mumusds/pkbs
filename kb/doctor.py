@@ -319,7 +319,7 @@ def check_library(cfg: Config, rep: Report) -> None:
     ready = sum(1 for k in ("ready", "ready_private") if cfg.path(k).is_dir() for _ in cfg.path(k).rglob("*.md"))
     last = store.meta_get("last_sync")
     last_at = json.loads(last)["at"] if last else 0
-    stale = [f for f in lib if f.stat().st_mtime > last_at] if last_at else lib
+    stale = [f for f in lib if f.stat().st_mtime > last_at and not _synced(cfg, f, last_at)] if last_at else lib
     if len(lib) > ready or stale:
         n = max(len(lib) - ready, len(stale))
         rep.warning(f"有 {n} 篇文档入库后还没有同步到索引，暂时搜不到", "运行 kb sync；用 kb serve 时会自动同步")
@@ -579,6 +579,42 @@ def check_layers(cfg: Config, rep: Report, full: bool = False, sample: int = 50)
     stale = [f for d in manage.TMP_DIRS for f in manage.stale_tmp(cfg, d)]      # 8
     if stale:
         rep.warning(f"有 {len(stale)} 个写到一半留下的 .tmp 文件（例如 {stale[0].relative_to(cfg.root)}）", "运行 kb cleanup 清掉")
+
+
+_tool: Any = None
+
+
+def _enrich_tool() -> Any:
+    """kb sync 用的那份流程卡工具（随 kb 安装的），当模块载入，只用它读文件和算哈希的函数。"""
+    global _tool
+    if _tool is None:
+        import importlib.util
+        from pathlib import Path
+        path = Path(__file__).resolve().parent / "templates" / "tools" / "enrich_md_for_rag.py"
+        spec = importlib.util.spec_from_file_location("kb_enrich_tool", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _tool = mod
+    return _tool
+
+
+def _synced(cfg: Config, doc: Any, last_at: float) -> bool:
+    """修改时间晚于上次同步的这篇，检索文件其实已经是它现在的样子（T39）：只改了标签、备注这些常变字段时，
+    检索文件一个字节都不变，不用同步就搜得到。检索文件不存在、哈希对不上、检索文件也是同步之后才写的，都不算。"""
+    rel = doc.relative_to(cfg.path("library"))
+    tool = _enrich_tool()
+    for base in (cfg.path("ready"), cfg.path("ready_private")):
+        out = base / rel
+        if not out.is_file():
+            continue
+        try:
+            if out.stat().st_mtime > last_at:
+                return False
+            text = tool.read_text_strict(doc)
+        except (OSError, UnicodeDecodeError):
+            return False
+        return tool.read_cache_key(out)[0] == tool.sha256_text(tool.stable_source(text))
+    return False
 
 
 def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool = False) -> int:

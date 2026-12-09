@@ -581,11 +581,15 @@ keywords: […]
 
 ### 2.14 检索（`kb/search.py`、`kb/qmdd.py`）
 
-`search.find(cfg, query, *, category, source_type, trust, n, deep, private, …)`：
+`search.find(cfg, query, *, category, source_type, trust, n, deep, private, …, tag, store)`：
 
-1. 查询预处理：去掉每个词前导的 `-`（否则被 qmd 当成选项）。空查询报错。
+1. 查询预处理：去掉每个词前导的 `-`（否则被 qmd 当成选项）。查询和 `tag` 都是空的才报错。
 2. 集合：`[qmd] collection`（默认 `tech-kb`）；`private=True` 用 `private_collection`（`private-kb`）。
 3. 过滤条件（`_filter`）：`category`、`source_type`、`trust` 各是一个 `eq`，多个用 `and`。
+   - **按标签**〔T39〕（`tag`）：`search.tagged` 从 `tags.load_index` 的头部（全部文档，含网址和清单；镜像客户端是 `mirror.json` 的 `heads` 盖过的）里找带这个标签的。标签按 `kb tags` 的规则认（`index.key`，别名先换成它指向的写法，`store` 给了时也认 `kb tags alias` 记下的）；`private` 为假只要非私密的，为真只要私密的。
+   - 带查询词：这些文档的 ID 写成 `{"field": "id", "operator": "in", "value": [...]}`（`_tag_filter`；每组 `IN_MAX` = 64 个，多组用 `or`，最多 `OR_MAX` = 32 组，是 QMD 的上限），和上面的条件 `and` 起来。放不下或者有文档没有 ID 时不交给 QMD，取 25 条。QMD 给回来之后再按 ID 或路径筛一遍。
+   - 不带查询词：不问 QMD。`_listing` 读这些文档的检索文件（只要已经同步了的），做成和 QMD 结果一样的行（标题取正文第一个一级标题，没有分数），`mode` 是 `tag`；第 9 步换成按 `category`、`source_type`、`trust` 筛，第 10 步按日期倒序。
+   - 结果里另带 `tag`（展示用的写法）和 `tag_docs`（带这个标签的篇数）。一篇都没有时 `format_results` 说“没有文档带标签 X”。
 4. 取多少条：`n` 限制在 1–20；开了属性微调取 `min(n + 5, 25)`；按时间筛或排（`days`、`newest`）取 25。
 5. **关键词**（默认）：`qmd search <q> -c <集合> --format json -n <条数> [--filter …]`，超时 30 秒。
 6. **语义**（`--deep`，或关键词没有结果且 `[qmd] deep_fallback` 为真）：`_deep`
@@ -605,7 +609,7 @@ keywords: […]
    | `link_dead` 为真 | `link_dead` | 0.9 |
 
 10. 过滤备忘（见 2.11）；`days` 按 `updated_at` 或 `captured_at` 筛；`newest` 按日期倒序；截到 `n` 条。
-11. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。
+11. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。带标签的另记 `tag`；只按标签列出的（`mode` 是 `tag`）不记 `query`，不算一次查询。
 
 `search.read(cfg, store, spec)`：`spec = 引用[:起始行[:行数]]`。引用可以是文档 ID 的前 4–10 位、相对路径或 `qmd://…`。不带行号只返回流程卡（跳过 frontmatter，到 `raw_start_line` 为止）；`--raw` 从 `raw_start_line` 起读 120 行；带起始行默认读 80 行；一次最多 2000 行。路径必须落在索引目录里（防 `../`）。私密文档要 `allow_private`。原链接失效（头部 `link_dead`，或状态库里是 `gone`）时结果带 `link_dead`，每次都提示。〔T37〕结果另带头部里的 `note stars pushed_at archived stale`（有值的）；`format_read` 在读到流程卡时（起始行在 `raw_start_line` 之前）把它们写进第一行的说明（“项目：★… · 最近提交 … · 作者已归档”“用户备注：…”），不加进正文，行号不变。
 

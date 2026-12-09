@@ -358,7 +358,8 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
-| `query` | 字符串 | 是 | | 查询词。多个词是“且”的关系。以 `-` 开头的词会被去掉前导横线 |
+| `query` | 字符串 | 是（有 `tag` 时否） | | 查询词。多个词是“且”的关系。以 `-` 开头的词会被去掉前导横线 |
+| `tag` | 字符串 | 否 | | 只在带这个标签的文档里找〔T39〕。标签按 `kb tags` 的规则认（不分大小写，别名认成它指向的标签）。不带 `query` 时按日期列出这些文档（只列已经同步了的） |
 | `category` | 字符串 | 否 | | 只在这个分类里找。必须是分类表里的名字，或内置的 `_collections`、`_links`、`_memo` |
 | `type` | 字符串 | 否 | | 只找这种来源类型（文档头部的 `source_type`），见 6.2。不校验取值 |
 | `trust` | 字符串 | 否 | | `own` 或 `external`。不校验取值 |
@@ -373,15 +374,17 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 - 不带 `deep` 时先用关键词（`qmd search`）；零结果且 `[qmd] deep_fallback` 没关（默认开）时自动改用语义检索再试一次。
 - 备忘（`source_type = memo`）默认不出现在结果里，除非 `type` 是 `memo` 或 `category` 是 `_memo`。
 - `days` 和 `sort` 是在取回的前 25 条里再筛、再排，不是全库范围。
+- 带 `tag` 和 `query`：带这个标签的文档的 ID 交给 QMD 做过滤（超过 2048 篇、或者有文档没有 ID 时改成取 25 条再筛）。只带 `tag`：不问 QMD，按更新日期（没有就用入库日期）从新到旧；`"both"` 合并时按入库日期。
 - 每次查询记一行日志（`.kb/queries.jsonl`），`device` 是令牌名。
 
 返回：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `mode` | 字符串 | `search`（关键词）或 `query`（语义） |
+| `mode` | 字符串 | `search`（关键词）、`query`（语义），或 `tag`（只带 `tag`、按日期列出） |
 | `collection` | 字符串 | 查的是哪个 QMD 集合 |
 | `results` | 数组 | 见下 |
+| `tag`、`tag_docs` | 字符串、整数 | 带了 `tag` 时才有：展示用的标签写法、带这个标签的篇数（0 表示没有这个标签） |
 
 `results` 每项：
 
@@ -390,7 +393,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | `id` | 字符串 | 文档 ID（10 位十六进制）；索引里没有时是空串 |
 | `ref` | 字符串 | 相对路径形式的引用，如 `dev/xxx-259b28.md` |
 | `title` | 字符串 | |
-| `score` | 数字 / null | 相关度（经过属性微调，三位小数） |
+| `score` | 数字 / null | 相关度（经过属性微调，三位小数）；`mode` 是 `tag` 时为 null |
 | `category` | 字符串 | |
 | `source_type` | 字符串 | |
 | `trust` | 字符串 | `own` / `external` / 空 |
@@ -401,7 +404,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | `snippet` | 字符串 | 命中处的一小段 |
 | 可选字段 | | 有值才出现：`source_url`、`repo`、`stars`、`pushed_at`、`archived`、`stale`、`note`、`verified_at`、`applies_to`、`link_dead`、`excerpt`、`captured_at` |
 
-错误：400 `查询不能为空`、`没有分类 '...'`；500 找不到 qmd 命令；502 qmd 失败；504 语义检索超时。
+错误：400 `查询不能为空`（`query` 和 `tag` 都没有）、`没有分类 '...'`；500 找不到 qmd 命令；502 qmd 失败；504 语义检索超时。
 
 ```bash
 curl -s $KB/v1/find -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -1872,7 +1875,8 @@ kb refresh --type web --limit 20
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `query` | 必填 | 查询词，一般 1 到 3 个，多个词是“且” |
+| `query` | 必填（带 `--tag` 时可以不给） | 查询词，一般 1 到 3 个，多个词是“且” |
+| `--tag <标签>` | | 只在带这个标签的文档里找；不给查询词时按日期列出这些文档〔T39〕 |
 | `--category <名>` | | 只在这个分类里找 |
 | `--type <类型>` | | 只找这种来源：`repo`、`web`、`pdf`、`link`、`memo` … |
 | `--trust own\|external` | | |
@@ -1885,6 +1889,8 @@ kb refresh --type web --limit 20
 ```bash
 kb find "CUDA out of memory" --category dev -n 8
 kb find "代码评审" --type repo --json
+kb find --tag 待读 -n 10                 # 列出标了“待读”的，新的在前
+kb find "缓存" --tag Redis
 ```
 
 - 中心机：本地执行，不加锁。
@@ -2316,7 +2322,8 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
-| `query` | 字符串 | 是 | | 查询词，1 到 3 个，多个词是“且” |
+| `query` | 字符串 | 和 `tag` 至少给一个 | | 查询词，1 到 3 个，多个词是“且” |
+| `tag` | 字符串 | 和 `query` 至少给一个 | | 只在带这个标签的文档里找；只给它时按日期列出〔T39〕 |
 | `category` | 字符串 | 否 | | 只在这个分类里找 |
 | `type` | 字符串 | 否 | | 只找这种来源：`repo`、`web`、`pdf`、`md` 等 |
 | `deep` | 布尔 | 否 | false | 用语义检索 |
@@ -2328,7 +2335,7 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 返回：和 `kb find` 不带 `--json` 时一样的文本。每条结果两到数行：标题和（分类 · 类型 · 可信度）、`引用 <ID> · 流程卡 N 行 · 命中第 N 行 · 相关度 X`、项目信息、各种“注意”、用户备注、摘录。末尾一行提示改成了 `读流程卡：kb_read(ref)    读原文片段：kb_read(ref, start, count)`。
 没有结果时是一段“没有找到。换一组更少、更准的词再试……”的文字，`isError` 仍是 false。
 
-失败：`query 不能为空`、`没有分类 '...'`、qmd 相关的错误。
+失败：`query 和 tag 至少给一个`、`没有分类 '...'`、qmd 相关的错误。只给 `tag` 而没有文档带它时不算失败，返回“没有文档带标签 X……”的文字。
 
 #### kb_read — 读知识库里的文档
 

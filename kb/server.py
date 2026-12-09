@@ -285,17 +285,20 @@ class App:
             for r in b["results"]:
                 r["private"] = True
             rows = a["results"] + b["results"]
-            if body.get("sort") == "new":
+            mode = "query" if "query" in (a["mode"], b["mode"]) else a["mode"]
+            if body.get("sort") == "new" or mode == "tag":          # 只按标签列出的没有相关度：按日期
                 rows.sort(key=lambda r: str(r.get("captured_at") or ""), reverse=True)
             else:
                 rows.sort(key=lambda r: -(r.get("score") or 0))
-            return {"mode": "query" if "query" in (a["mode"], b["mode"]) else "search", "collection": a["collection"],
-                    "results": rows[:n]}
+            out = {"mode": mode, "collection": a["collection"], "results": rows[:n]}
+            if "tag" in a:
+                out.update(tag=a["tag"], tag_docs=a["tag_docs"] + b["tag_docs"])
+            return out
         return search.find(self.cfg, str(body.get("query") or ""), category=body.get("category") or None,
                            source_type=body.get("type") or None, trust=body.get("trust") or None,
                            n=num(body.get("n") or None, 5, "n"), deep=bool(body.get("deep")), private=private,
                            device=who["name"], days=num(body.get("days") or None, None, "days", float),
-                           newest=body.get("sort") == "new")
+                           newest=body.get("sort") == "new", tag=str(body.get("tag") or "") or None, store=self.store)
 
     def read(self, who: dict[str, Any], ref: str, q: dict[str, str]) -> dict[str, Any]:
         self.need(who, "read")

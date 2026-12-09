@@ -528,11 +528,13 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
 
 
 def cmd_find(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
+    if not (args.query or "").strip() and not (args.tag or "").strip():
+        raise KBError("给出查询词，或者用 --tag 指定标签")
     kw = dict(category=args.category, source_type=args.type, trust=args.trust, n=args.n, deep=args.deep,
-              private=args.private)
+              private=args.private, tag=args.tag, store=store)
     if via_hub(cfg, args):
-        res = client.find(cfg, args.query, category=args.category, type=args.type, trust=args.trust, n=args.n,
-                          deep=args.deep, private=args.private)
+        res = client.find(cfg, args.query or "", category=args.category, type=args.type, trust=args.trust, n=args.n,
+                          deep=args.deep, private=args.private, tag=args.tag)
     else:
         note = ""
         if cfg.mirror:
@@ -540,7 +542,7 @@ def cmd_find(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
             note = mirror.maybe_pull(cfg)
             if note:
                 cfg = Config(cfg.file)             # 分类表可能跟着更新了
-        res = search.find(cfg, args.query, **kw)
+        res = search.find(cfg, args.query or "", **kw)
         if note:
             print(note, file=sys.stderr)
     print(json.dumps(res, ensure_ascii=False, indent=1) if args.json else search.format_results(res))
@@ -1302,10 +1304,11 @@ def main() -> int:
     sub.add_parser("cleanup", help="清理上传的临时文件和过大的日志（kb sync 和 kb serve 会自动做）").set_defaults(fn=cmd_cleanup)
 
     f = sub.add_parser("find", help="查找文档")
-    f.add_argument("query", help="查询词。关键词之间是“且”的关系，一般用 1 到 3 个词")
+    f.add_argument("query", nargs="?", default="", help="查询词。关键词之间是“且”的关系，一般用 1 到 3 个词；带 --tag 时可以不给")
     f.add_argument("--category", help="只在这个分类里找")
     f.add_argument("--type", help="只找这种来源，例如 repo（GitHub 项目）、web、pdf")
     f.add_argument("--trust", choices=["own", "external"], help="只找这种可信度的文档")
+    f.add_argument("--tag", help="只在带这个标签的文档里找；不给查询词时按日期列出这些文档")
     f.add_argument("-n", type=int, default=5, help="返回条数（默认 5）")
     f.add_argument("--deep", action="store_true", help="用语义检索（慢，适合只能描述现象的情况）")
     f.add_argument("--private", action="store_true", help="查私密文档集合")

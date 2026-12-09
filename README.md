@@ -56,6 +56,7 @@ kb eval                                    # 检索评测；kb eval add "问题"
 kb mcp                                     # MCP 入口（给支持 MCP 的 Agent 用）
 kb watch ~/kb-inbox --sync                 # 监视文件夹；子目录名就是分类
 kb find "关键词" [--category X] [--type repo] [--deep]   # 查找
+kb find --tag 待读                                     # 列出带这个标签的，新的在前；加查询词就只在它们里面找
 kb read <引用>[:起始行:行数]                 # 读流程卡或原文片段
 kb status                                  # 入库状态与待确认队列
 kb approve <id> [--category X] [--reject]  # 处理待确认的文档
@@ -165,7 +166,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（828 项，其中 58 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（842 项，其中 58 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -419,6 +420,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 流程卡里不再有“维护状态”“收藏时的备注”“原链接已失效”这几行，GitHub 项目一行只写项目名、语言、许可证。`kb read` 读流程卡时，备注和项目状态写在第一行的说明里；查找结果里照旧有。
   - 升级后第一次 `kb sync` 把整库的向量重算一次，不调用模型（试用库 49 篇里变了 46 篇，CPU 上 5 分 41 秒）。0.4.0 以前生成、之后一直没变过的文档没有存流程卡，会各调一次模型。
   - 用 Git 镜像的：标签、备注这些放在 `mirror.json` 里带过去。中心机和各台机器都要升级；只升级了中心机时，没升级的机器上查找结果里没有星标数和备注。
+- **按标签查找：`kb find --tag <标签>`**。上一条之后标签不在检索的文字里了，只出现在标签里的词（比如自己起的“待读”、清单的主题）搜不到。现在 `kb find --tag 待读` 列出带这个标签的文档，新的在前；`kb find "缓存" --tag Redis` 只在带这个标签的文档里找。标签和 `kb tags` 一样不分大小写、认别名；改了标签马上能用，不用同步。网页接口（`/v1/find` 的 `tag`）、远程查询、给 Agent 用的 MCP（`kb_find` 的 `tag`）都能带。网页上还没有加。
+- 修了一个问题：只改了标签、备注之后，`kb doctor` 以前提示“有 N 篇文档入库后还没有同步到索引，暂时搜不到”，其实搜得到，同步一次才消失。现在看检索文件是不是已经是这篇现在的样子，改了正文、标题这些才提示。
 - 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）
