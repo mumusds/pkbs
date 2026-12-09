@@ -1997,6 +1997,23 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 
 - 只在测试里跑过。`kb refresh` 没有连真实的 GitHub 接口和网页（测试里换成了假的）。
 
+### T44 网页和扩展里认标签和服务器一样
+
+- 现状：服务器认两个标签是不是同一个用 `tags.norm_key`：不分大小写、空白和 `- _ . /` 这些符号，区分大小写的表（内置 ReAct、LoRA、LoRa、PaLM，加 `kb.toml` 的 `[tags] case_sensitive`）里的写法原样比（T34）。网页和扩展里还有几处只是转小写比，ReAct 和 React 在那里算一个：
+  - 网页标签输入框的补全（编辑抽屉、添加时的标签栏、手动并入的对话框）：已经输入了 React，补全里就不再列 ReAct。
+  - 网页查找时打 `#react` 再打空格：菜单里有 React 也有 ReAct 时，选中的是排在前面的那个，可能是 ReAct。
+  - 网址旁边的文字分标签（网页 `rules.js` 的 `splitTags`、命令行 `kb link` 用的 `quick.split_tags`）和扩展标签栏（`lib.js` 的 `splitTags`）去重：“React ReAct”只留下前一个。
+- 主人 2026-12-09 说：做，写成 T44。
+- 改法：
+  1. `GET /v1/me` 多一个 `case_sensitive_tags`：区分大小写的写法（内置的加 `[tags] case_sensitive`），排好序。
+  2. `rules.js` 加 `tagNorm(t, exact)`，和 `tags.norm_key` 同一套规则（`exact` 不给时用内置表）。`splitTags(text, loose, exact)` 去重改用它；`quick.split_tags(text, loose, exact)` 去重改用 `norm_key`，`kb link` 传 `case_sensitive(cfg)`。顺带：“claude-code claude_code”这类以前留两个，现在也只留一个（服务器入库时本来就会并成一个）。
+  3. 网页：标签输入框的补全按 `tagNorm` 去掉已经输入过的；`#词` 加空格时先找写法完全相同的，没有再按 `tagNorm` 找；`parseLinkLine` 传 `exact`。`exact` 用 `/v1/me` 的 `case_sensitive_tags`，没有（旧服务器）时用内置表。
+  4. 扩展：`lib.js` 加 `KB.tagNorm`（同一套规则），`KB.splitTags(text, exact)` 去重用它；弹窗从 `/v1/me` 取 `case_sensitive_tags` 传进去，没有时用内置表。
+  - 用例：新文件 `tests/vectors/tag_norm.json`，一对对“是不是同一个标签”（可以带 `exact`），Python 的 `norm_key`、网页的 `tagNorm`、扩展的 `KB.tagNorm` 三份都要通过；`link_tags.json` 加 ReAct 和 React、大小写不同、`-` 和 `_` 不同的去重。
+- 测试：三份规则跑用例；扩展 `KB.splitTags` 带 `exact`；`/v1/me` 的新字段（含 `kb.toml` 追加的）；`kb link` 的去重。浏览器：编辑抽屉的标签栏输入“React，Re”，补全里有 ReAct、没有 React；查找时打 `#react ` 选中的是 React；扩展存网址时标签栏填的、`kb.toml` 里追加的区分大小写的写法，两种写法都存下了。
+- 不做的：网页“标签”页的筛选框、查找菜单里的排序和高亮还是不分大小写（只是找字，不是认成同一个）。
+- 文档：04 的 7.3、05 的 `/v1/me`、06、`tests/vectors/README.md`、README、12。
+
 ---
 
 ## 每个任务的完成定义
