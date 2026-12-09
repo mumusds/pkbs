@@ -47,13 +47,57 @@ _SP_LIVE = ('<div class="sandpack sandpack--playground my-8"><div class="sp-wrap
             f'<pre class=" sp-pre-placeholder">{esc(chr(10).join(SANDPACK_LINES))}</pre></div></div></div>'
             '<div class=" order-last xl:order-2 sp-stack"><div class="sp-preview-container"></div></div>'
             '<button class="sandpack-expand flex">Show more</button></div></div></div></div>')
-# 在线示例在浏览器里渲染后：CodeMirror 6 编辑器（按 CodeMirror 6 的结构手写，没有用真实页面核对过）
-_SP_HYDRATED = ('<div class="sp-layout"><div class="sp-editor sp-stack"><div class="sp-tabs"><button class="sp-tab-button">styles.css</button></div>'
-                '<div class="sp-code-editor"><div class="sp-cm sp-pristine sp-css" translate="no"><div class="cm-editor ͼ1 ͼ2">'
-                '<div class="cm-scroller"><div class="cm-gutters" aria-hidden="true"><div class="cm-gutter cm-lineNumbers">'
-                '<div class="cm-gutterElement">1</div><div class="cm-gutterElement">2</div><div class="cm-gutterElement">3</div>'
-                '<div class="cm-gutterElement">4</div></div></div><div class="cm-content" contenteditable="true" role="textbox">'
-                f'{_cm_lines(["td {", "", "  padding: 4px;", "}"])}</div></div></div></div></div></div></div>')
+# 在线示例在浏览器里渲染后：CodeMirror 6 编辑器。照真实的 react.dev 写（T38 用无头浏览器核对过）：
+#   编辑器最前面一个给读屏软件播报用的空 div[aria-live]；行号列里第一个是隐藏的“99”（量宽度用）；
+#   有字的行末尾没有 <br>，空行是一个 <br>；光标所在的行多一个 cm-activeLine；
+#   只画看得见的那几十行，没画的用一个空的 div[contenteditable=false] 占着高度。
+def _cm6_line(x, active=False):
+    cls = "cm-activeLine cm-line" if active else "cm-line"
+    if not x:
+        return f'<div class="{cls}"><br></div>'
+    body = re.sub(r"\b(function|return|const|export|default|if|else)\b", r'<span class="sp-syntax-keyword">\1</span>', esc(x))
+    return f'<div class="{cls}">{body}</div>'
+
+
+def cm6_editor(rows, lang="javascript", name="App.js", shown=None):
+    """渲染后的 Sandpack 编辑器。shown：画出来的行的范围 [(开始, 结束)]（下标，不含结束），其余的用占位块；不给就全画。"""
+    shown = shown or [(0, len(rows))]
+    gap = lambda n: f'<div contenteditable="false" style="height: {24 * n}px;"></div>'
+    nums, lines, pos = ['<div class="cm-gutterElement" style="height: 0px; visibility: hidden; pointer-events: none;">99</div>'], [], 0
+    for a, b in shown:
+        if a > pos:
+            lines.append(gap(a - pos))
+            nums.append(f'<div class="cm-gutterElement" style="height: {24 * (a - pos)}px;"></div>')
+        lines += [_cm6_line(rows[i], active=i == shown[0][0]) for i in range(a, b)]
+        nums += [f'<div class="cm-gutterElement" style="height: 24px;">{i + 1}</div>' for i in range(a, b)]
+        pos = b
+    if pos < len(rows):
+        lines.append(gap(len(rows) - pos))
+    return (f'<div class="sp-pristine sp-{lang} sp-cm" translate="no"><div class="cm-editor ͼ1 ͼ2 ͼ1m">'
+            '<div aria-live="polite" style="position: fixed; top: -10000px;"></div><div tabindex="-1" class="cm-scroller">'
+            f'<div class="cm-gutters" aria-hidden="true" style="min-height: {24 * len(rows)}px; position: sticky;">'
+            f'<div class="cm-gutter cm-lineNumbers">{"".join(nums)}</div></div>'
+            '<div spellcheck="false" autocorrect="off" autocapitalize="off" translate="no" contenteditable="true" class="cm-content" '
+            f'style="tab-size: 4;" role="textbox" aria-multiline="true" data-language="{lang}" data-gramm="false" '
+            f'data-lt-active="false" aria-label="Code Editor for {name}" tabindex="-1">{"".join(lines)}</div></div></div></div>')
+
+
+def sp_playground(editor, name="App.js"):
+    """在线示例外面的几层：文件名标签、编辑器、预览、按钮。editor 是 cm6_editor 或 sp_server 的结果。"""
+    return ('<div class="sandpack sandpack--playground w-full my-8"><div class="sp-wrapper"><div class="shadow-lg rounded-lg">'
+            f'<div class="sp-tabs"><button role="tab" class="sp-tab-button">{name}</button></div>'
+            f'<div class="sp-layout"><div class="sp-editor sp-stack"><div class="sp-code-editor">{editor}</div></div>'
+            '<div class="order-last xl:order-2 sp-stack"><div class="sp-preview-container"></div></div>'
+            '<button class="sandpack-expand flex">Show more</button></div></div></div></div>')
+
+
+def sp_server(rows, lang="javascript", name="App.js"):
+    """同一个在线示例在服务器给的原始页面里：div.sp-cm 里一个 pre，换行是真的换行。"""
+    return (f'<div aria-label="Code Editor for {name}" class="sp-pristine sp-{lang}   sp-cm" role="textbox" translate="no">'
+            f'<pre class=" sp-pre-placeholder" style="margin-left:var(--sp-space-11)">{esc(chr(10).join(rows))}</pre></div>')
+
+
+_SP_HYDRATED = sp_playground(cm6_editor(["td {", "", "  padding: 4px;", "}"], lang="css", name="styles.css"), name="styles.css")
 # react.dev 正文外层的布局类：名字里有 sidebar，但不是侧栏
 SANDPACK = ('<div class="grid grid-cols-only-content lg:grid-cols-sidebar-content"><div class="max-w-4xl">'
             + _SP_STATIC + "<p>中间的说明。</p>" + _SP_LIVE + _SP_HYDRATED + "</div></div>")
@@ -202,6 +246,24 @@ class Structures(unittest.TestCase):
         self.assertEqual([(b.lang, b.text) for b in blocks], SANDPACK_WANT)
         self.assertNotIn("Show more", "".join(b.text for b in blocks))
         self.assertNotIn("styles.css", "".join(b.text for b in blocks))      # 文件名标签不进代码
+
+    def test_codemirror6_drawn_in_part(self):
+        """T38：CodeMirror 6 只画了一部分时，占位块不算空行，记一条说明；画全了的不记。播报区不进代码，开头没有空行。"""
+        rows = [f"const v{i} = {i};" if i % 5 != 3 else "" for i in range(30)]          # 中间有空行
+        note = "在线编辑器里的代码只取到了页面上画出来的部分"
+        for shown in ([(0, 8)], [(0, 2), (12, 20)], [(6, 12)]):
+            with self.subTest(shown=shown):
+                frozen, blocks, notes = cb.freeze(page(sp_playground(cm6_editor(rows, shown=shown))), "https://react.dev/learn/x")
+                want = "\n".join(rows[i] for a, b in shown for i in range(a, b))
+                self.assertEqual([(b.lang, b.text) for b in blocks], [("javascript", want)])
+                self.assertIn(note, notes)
+        frozen, blocks, notes = cb.freeze(page(sp_playground(cm6_editor(rows))), "https://react.dev/learn/x")
+        self.assertEqual(blocks[0].text, "\n".join(rows))
+        self.assertNotIn(note, notes)
+
+    def test_live_region_is_not_code(self):
+        """T38：代码容器里给读屏软件播报用的 aria-live 区域（“已复制”这类）不进代码。"""
+        self.check(f'<pre><code class="language-python">{esc(CODE)}</code><span aria-live="polite" class="sr-only">已复制</span></pre>')
 
     def test_code_inside_a_paragraph_keeps_the_order_of_everything(self):
         html = page("<p>one <code>a<br>b</code> mid <b>bold</b> <code>c<br>d</code> end</p>"

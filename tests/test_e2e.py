@@ -24,7 +24,7 @@ from kb import convert
 from kb import pipeline
 from kb.llm import LLM
 from kb.pipeline import Options, process_source
-from tests.test_codeblocks import SANDPACK, SANDPACK_WANT, samples
+from tests.test_codeblocks import SANDPACK, SANDPACK_WANT, cm6_editor, samples, sp_playground, sp_server
 from tests.support import VALID_ID
 from tests.test_server import ServerCase
 
@@ -81,7 +81,7 @@ class ExtCodeE2E(unittest.TestCase):
 
     def run_cases(self, cases: dict[str, tuple]) -> dict:
         jobs = [{"name": name, "url": c[0], "html": c[1], "setup": c[2] if len(c) > 2 else "",
-                 **({"refetch": c[3]} if len(c) > 3 else {})} for name, c in cases.items()]
+                 **({"refetch": c[3]} if len(c) > 3 else {}), **({"probe": c[4]} if len(c) > 4 else {})} for name, c in cases.items()]
         got = capture(jobs)
         for name, r in got.items():
             self.assertNotIn("error", r, (name, r.get("error")))
@@ -118,6 +118,49 @@ class ExtCodeE2E(unittest.TestCase):
         self.assertEqual(code_of(got["react"]["html"], "https://react.dev/learn/x"), SANDPACK_WANT)
         self.assertEqual(got["react"]["codeBlocks"], 3)
         self.assertEqual(code_of(got["book"]["html"], "https://doc.rust-lang.org/book/x.html"), [("rust", "fn main() {\n\n}")])
+
+    def test_codemirror6_drawn_in_part(self):
+        """T38：react.dev 的在线示例在浏览器里只画了看得见的几十行。重新取一次当前地址，在原始页面里按顺序找对得上的那一份换成全文；
+        画全了的不重新取；对不上、取不到时照旧用画出来的行，codePartial 为真。"""
+        url = "https://react.dev/learn/x"
+        a = ["h1 {", "  color: teal;", "}"]
+        b = [f"const b{i} = {i};" if i % 7 != 6 else "" for i in range(40)]
+        c = b[:20] + [f"const c{i} = {i};" for i in range(20, 45)]                  # 开头 20 行和 b 一样
+        d = [f"let d{i} = {i};" for i in range(50)]
+        static = '<pre><code class="language-bash">npm start</code></pre>'
+
+        def build(editor, c_rows=c):
+            return page(sp_playground(editor(a, "css", "styles.css"), "styles.css") + sp_playground(editor(b, "javascript", "App.js", [(0, 12)]))
+                        + "<p>中间的说明。</p>" + static + sp_playground(editor(c_rows, "javascript", "App.js", [(0, 12)]))
+                        + sp_playground(editor(d, "javascript", "App.js", [(0, 2), (20, 32)])))      # 光标那段在最前面，看得见的在中间
+        live = build(lambda rows, lang, name, shown=None: cm6_editor(rows, lang, name, shown))
+        server = build(lambda rows, lang, name, shown=None: sp_server(rows, lang, name))
+        edited = build(lambda rows, lang, name, shown=None: sp_server(rows, lang, name), c[:5] + ["const changed = 1;"] + c[6:])
+        only_full = page(sp_playground(cm6_editor(a, "css", "styles.css"), "styles.css") + static)
+        count = ("(() => { window.__kbFetches = 0; const f = window.fetch.bind(window);"
+                 " window.fetch = (...x) => { window.__kbFetches++; return f(...x); }; })()")
+        got = self.run_cases({
+            "refetched": (url, live, count, server, "window.__kbFetches"),
+            "edited": (url, live, "", edited),
+            "no_answer": (url, live),
+            "only_full": (url, only_full, count, server, "window.__kbFetches"),
+            "selected": (url, live, select("b2 = 2;", "b4 = 4;")),
+        })
+        j = "\n".join
+        full = [("css", j(a)), ("javascript", j(b)), ("bash", "npm start"), ("javascript", j(c)), ("javascript", j(d))]
+        drawn = [("css", j(a)), ("javascript", j(b[:12])), ("bash", "npm start"), ("javascript", j(c[:12])), ("javascript", j(d[:2] + d[20:32]))]
+        self.assertFalse(got["refetched"]["codePartial"])
+        self.assertEqual(got["refetched"]["probe"], 1)                     # 几个编辑器只重新取一次
+        self.assertEqual(code_of(got["refetched"]["html"], url), full)
+        self.assertTrue(got["edited"]["codePartial"])                      # 在线改过的那个对不上，别的照样取全
+        self.assertEqual(code_of(got["edited"]["html"], url), full[:3] + [drawn[3], full[4]])
+        self.assertTrue(got["no_answer"]["codePartial"])
+        self.assertEqual(code_of(got["no_answer"]["html"], url), drawn)    # 占位块不算空行
+        self.assertFalse(got["only_full"]["codePartial"])
+        self.assertEqual(got["only_full"]["probe"], 0)                     # 画全了的不重新取
+        self.assertEqual(code_of(got["only_full"]["html"], url), [full[0], full[2]])
+        self.assertEqual(got["selected"]["selectionHtml"],
+                         '<pre data-kb-code="1" data-lang="javascript"><code>b2 = 2;\nconst b3 = 3;\nconst b4 = 4;</code></pre>')
 
     def test_github_file_page(self):
         """GitHub 文件页（T30）：页面上只画了几十行，扩展从内嵌数据取整份；数据是别的文件的就重新取；都不行才退回屏幕上的部分并说出来。"""

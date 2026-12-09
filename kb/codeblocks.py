@@ -361,7 +361,7 @@ def rules_json() -> str:
     data = {
         "sites": [{"hosts": list(r.hosts), "scope": r.scope, "containers": list(r.containers), "decorations": list(r.decorations),
                    "lines": list(r.lines), "lang_ignore": r.lang_ignore, "handler": r.handler} for r in SITE_RULES],
-        "decor": DECOR.pattern, "decor_tags": sorted(_DECOR_TAGS), "line_tags": sorted(_LINE_TAGS),
+        "decor": DECOR.pattern, "decor_tags": sorted(_DECOR_TAGS), "decor_attrs": sorted(_DECOR_ATTRS), "line_tags": sorted(_LINE_TAGS),
         "skip_ancestors": sorted(_SKIP_ANCESTORS), "skip_names": _SKIP_NAMES.pattern, "no_promote": sorted(_NO_PROMOTE),
         "lineno_tables": _LINENO_TABLES + ", " + _WRAPPED_TABLES, "lang_aliases": LANG_ALIASES, "known_langs": sorted(KNOWN_LANGS),
         "max_blocks": MAX_BLOCKS,
@@ -427,6 +427,8 @@ def _select(root: Any, selector: str, include_root: bool = True) -> list[Any]:
 DECOR = re.compile(r"(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos?|lineno|numbering|line-index|copy|toolbar|code-lang|lang-label)(?:[-_]|$)",
                    re.I)
 _DECOR_TAGS = {"button", "clipboard-copy", "svg", "textarea"}
+# 带这些属性的元素不是代码：CodeMirror 6 编辑器最前面给读屏软件播报用的空 div[aria-live]（T38）
+_DECOR_ATTRS = {"aria-live"}
 _LINE_TAGS = {"div", "p", "li", "tr"}
 _SKIP_ANCESTORS = {"nav", "header", "footer", "aside", "form"}
 # 说的是“页面现在什么样”、不是“这里是侧栏”的名字不算，它们常挂在整页的外层容器上：
@@ -447,8 +449,15 @@ def _is_el(node: Any) -> bool:
     return isinstance(node.tag, str)
 
 
+def _cm_gap(el: Any) -> bool:
+    """CodeMirror 6 只画看得见的那几十行，其余的用 .cm-content 里一个空的 div[contenteditable=false] 占着高度（T38）。"""
+    parent = el.getparent()
+    return (el.get("contenteditable") == "false" and "cm-line" not in _classes(el) and parent is not None
+            and "cm-content" in _classes(parent) and not (el.text_content() or "").strip())
+
+
 def _is_decor(el: Any) -> bool:
-    if el.tag in _DECOR_TAGS:
+    if el.tag in _DECOR_TAGS or any(el.get(a) is not None for a in _DECOR_ATTRS) or _cm_gap(el):
         return True
     cls = _classes(el)
     if el.tag == "span" and ("ln" in cls or "lnt" in cls):          # Hugo chroma 的行号
@@ -753,6 +762,10 @@ def freeze(html: str, url: str = "", normalized: bool = False) -> tuple[str, lis
         else:
             work = copy.deepcopy(el)
             work.tail = None
+            if kind == "editor" and any(_cm_gap(k) for k in work.iterdescendants() if _is_el(k)):
+                note = "在线编辑器里的代码只取到了页面上画出来的部分"
+                if note not in notes:
+                    notes.append(note)
             _strip_decor(work, rule)
             if rule and rule.handler and HANDLERS[rule.handler](work) is False:
                 note = "博客园代码块的行号没能识别"

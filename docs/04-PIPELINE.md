@@ -1176,9 +1176,13 @@ class SiteRule:
 
 #### 通用规则里的两个编辑器（没有固定域名）
 
-- **CodeMirror 5**（`.CodeMirror`）：每行一个 `pre.CodeMirror-line`（或 `div > pre`），行号在 `div.CodeMirror-gutter-wrapper` / `div.CodeMirror-linenumber`（装饰表达式命中）。空行里有一个零宽空格 U+200B，**仅在这类容器里**删掉。长文档只渲染可见的行：容器所在的父元素里有 `textarea` 且它的值比渲染出来的文本长时，用 `textarea` 的值。
-- **CodeMirror 6**（`.cm-editor`）：行是 `div.cm-line`，行号在 `div.cm-gutters`。同样有只渲染可见行的问题。react.dev 的 Sandpack 在线示例在浏览器里渲染后就是这种，外面一层 `div.sp-cm.sp-<语言>`；服务器渲染的页面里同一处是 `div.sp-cm > pre.sp-pre-placeholder`（G4）。T36 按这两种结构写了测试，渲染后的那种没有用真实页面核对过。
-- 这两类只可能出现在扩展保存的页面里。取不全时记说明“编辑器里的代码只取到当前渲染的部分”。【需用真实样本确认】
+- **CodeMirror 5**（`.CodeMirror`）：每行一个 `pre.CodeMirror-line`（或 `div > pre`），行号在 `div.CodeMirror-gutter-wrapper` / `div.CodeMirror-linenumber`（装饰表达式命中）。空行里有一个零宽空格 U+200B，**仅在这类容器里**删掉。长文档只渲染可见的行：原来打算在容器所在的父元素里有 `textarea`、且它的值比渲染出来的文本长时用 `textarea` 的值，**没有实现**（`textarea` 照旧算装饰），也没有遇到实例。
+- **CodeMirror 6**（`.cm-editor`）：行是 `div.cm-line`，行号在 `div.cm-gutters`。react.dev 的 Sandpack 在线示例在浏览器里渲染后就是这种，T38 用真实页面核对过：
+  - 外面一层 `div.sp-cm.sp-<语言>`。服务器渲染的页面里同一处是 `div.sp-cm > pre.sp-pre-placeholder`（G4），里面是完整的代码。
+  - 编辑器最前面有一个给读屏软件播报用的空 `div[aria-live]`，挪在屏幕外。带 `aria-live` 的元素算装饰（`_DECOR_ATTRS`，导出给扩展），不然它被当成开头的一个空行。代码容器里“已复制”这类播报也一样。
+  - 有字的行末尾没有 `<br>`，空行是一个 `<br>`；行号列第一个是隐藏的“99”（量宽度用），整列是装饰。
+  - 只画看得见的那几十行（react.dev 上编辑器高 406 像素，约 36 行），没画的用 `.cm-content` 里一个空的 `div[contenteditable=false]` 占着高度，没有类名。这种占位块算装饰（`_cm_gap`），不算空行。
+- 这两类只可能出现在扩展保存的页面里。扩展遇到有占位块的 CodeMirror 6 会重新取一次当前地址，在原始页面里找对得上的全文（07 第 11 节）；扩展没有归一化成功、页面里还是有占位块时，服务器端照画出来的行取，记说明“在线编辑器里的代码只取到了页面上画出来的部分”。
 
 #### 新增一条站点规则的固定步骤
 

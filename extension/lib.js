@@ -28,9 +28,9 @@ const KB = {
   /* 在页面里运行：取出渲染后的页面内容。这个函数会被序列化后注入页面，不能引用外部变量。
      代码块在这里就按浏览器实际显示的样子取成纯文本（规格：docs/04-PIPELINE.md 3.11），服务器不用再猜。
      RULES 是 kb/codeblocks.py 里规则的副本，由 scripts/sync_templates.py 重写，不要手改。 */
-  PARTIAL: '这个文件只取到屏幕上显示的那几十行。刷新页面后再存，或把网址粘贴到知识库网页里。',
+  PARTIAL: '有的代码只取到屏幕上显示的那几十行。刷新页面后再存，或把网址粘贴到知识库网页里。',
   capture: async function () {
-    const RULES = /*KB_CODE_RULES_BEGIN*/{"decor": "(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos?|lineno|numbering|line-index|copy|toolbar|code-lang|lang-label)(?:[-_]|$)", "decor_tags": ["button", "clipboard-copy", "svg", "textarea"], "known_langs": ["apache", "asm", "assembly", "auto", "awk", "bash", "bat", "batch", "batchfile", "bsh", "c", "c#", "c++", "cc", "cfg", "cjs", "clojure", "cmd", "code", "console", "cpp", "cs", "csharp", "css", "csv", "cxx", "dart", "default", "diff", "docker", "dockerfile", "dos", "ecmascript", "elixir", "erl", "erlang", "ex", "exs", "f#", "fs", "fsharp", "go", "golang", "graphql", "groovy", "haskell", "hpp", "hs", "htm", "html", "html-basic", "html-php", "html5", "http", "ini", "java", "javascript", "jl", "js", "json", "json5", "jsonc", "jsx", "julia", "kotlin", "ksh", "kt", "kts", "latex", "less", "lisp", "lua", "make", "makefile", "markdown", "matlab", "md", "mdown", "mermaid", "mjs", "mk", "mysql", "nasm", "nginx", "nginxconf", "nim", "no-highlight", "node", "nodejs", "nohighlight", "none", "null", "obj-c", "objc", "objective-c", "objectivec", "ocaml", "perl", "pgsql", "php", "pl", "plain", "plaintext", "plantuml", "plsql", "postgres", "postgresql", "powershell", "properties", "proto", "protobuf", "ps", "ps1", "pwsh", "py", "py3", "python", "python2", "python3", "r", "rb", "regex", "rs", "ruby", "rust", "sass", "scala", "scheme", "scss", "sed", "sh", "shell", "shell-session", "shellscript", "shellsession", "solidity", "sql", "sqlite", "svelte", "swift", "terminal", "tex", "text", "toml", "ts", "tsql", "tsx", "txt", "typescript", "undefined", "vb", "vbnet", "vim", "vue", "wasm", "x86asm", "xhtml", "xml", "yaml", "yml", "zig", "zsh"], "lang_aliases": {"assembly": "asm", "auto": "", "bat": "batch", "batchfile": "batch", "bsh": "bash", "c#": "csharp", "c++": "cpp", "cc": "cpp", "cfg": "ini", "cjs": "javascript", "cmd": "batch", "code": "", "cs": "csharp", "cxx": "cpp", "default": "", "docker": "dockerfile", "dos": "batch", "ecmascript": "javascript", "erl": "erlang", "ex": "elixir", "exs": "elixir", "f#": "fsharp", "fs": "fsharp", "golang": "go", "hpp": "cpp", "hs": "haskell", "htm": "html", "html-basic": "html", "html-php": "php", "html5": "html", "jl": "julia", "js": "javascript", "ksh": "bash", "kt": "kotlin", "kts": "kotlin", "make": "makefile", "md": "markdown", "mdown": "markdown", "mjs": "javascript", "mk": "makefile", "mysql": "sql", "nasm": "asm", "nginxconf": "nginx", "no-highlight": "", "node": "javascript", "nodejs": "javascript", "nohighlight": "", "none": "", "null": "", "obj-c": "objectivec", "objc": "objectivec", "objective-c": "objectivec", "pgsql": "sql", "pl": "perl", "plain": "", "plaintext": "", "plsql": "sql", "postgres": "sql", "postgresql": "sql", "properties": "ini", "proto": "protobuf", "ps": "powershell", "ps1": "powershell", "pwsh": "powershell", "py": "python", "py3": "python", "python2": "python", "python3": "python", "rb": "ruby", "rs": "rust", "sh": "bash", "shell": "bash", "shell-session": "console", "shellscript": "bash", "shellsession": "console", "sqlite": "sql", "terminal": "console", "tex": "latex", "text": "", "ts": "typescript", "tsql": "sql", "txt": "", "undefined": "", "vb": "vbnet", "x86asm": "asm", "xhtml": "html", "yml": "yaml", "zsh": "bash"}, "line_tags": ["div", "li", "p", "tr"], "lineno_tables": "table.highlighttable, table.rouge-table, table.lntable, table.hljs-ln, div.highlight table, figure.highlight table, div.highlighter-rouge table", "max_blocks": 2000, "no_promote": ["article", "blockquote", "body", "html", "li", "main", "td", "th"], "sites": [{"containers": ["section.code-snippet__fix", "pre[data-lang]", "pre.code-snippet__js"], "decorations": ["ul.code-snippet__line-index"], "handler": "", "hosts": ["mp.weixin.qq.com"], "lang_ignore": "^code-snippet", "lines": [], "scope": "#js_content"}, {"containers": ["pre[name=\"code\"]"], "decorations": ["ul.pre-numbering", ".hljs-button", ".hide-preCode-box", ".code-edition", ".opt-box", ".signin"], "handler": "", "hosts": ["blog.csdn.net"], "lang_ignore": "", "lines": [".hljs-ln-code > .hljs-ln-line"], "scope": "#content_views"}, {"containers": [], "decorations": [".copy-code-btn", ".code-block-extension-header"], "handler": "", "hosts": ["juejin.cn"], "lang_ignore": "", "lines": [".code-block-extension-codeLine"], "scope": ".article-viewer, .markdown-body, #article-root"}, {"containers": ["div.highlight"], "decorations": [], "handler": "", "hosts": ["zhihu.com"], "lang_ignore": "", "lines": [], "scope": ".RichText, .Post-RichText, .RichContent-inner"}, {"containers": ["div.cnblogs_code", "div.cnblogs_Highlighter", "pre[class*=\"brush:\"]"], "decorations": [".cnblogs_code_toolbar", ".cnblogs_code_copy", ".cnblogs_code_collapse", "img.code_img_closed", "img.code_img_opened"], "handler": "cnblogs_code", "hosts": ["cnblogs.com"], "lang_ignore": "", "lines": [], "scope": "#cnblogs_post_body"}, {"containers": ["div.highlight", "div.snippet-clipboard-content", "table.js-file-line-container"], "decorations": ["clipboard-copy", ".zeroclipboard-container", "td.blob-num", ".react-line-number"], "handler": "", "hosts": ["github.com"], "lang_ignore": "", "lines": ["td.blob-code", ".react-file-line"], "scope": ".markdown-body, .js-comment-body, .blob-wrapper, .react-code-lines"}, {"containers": ["pre.s-code-block", "pre[class*=\"lang-\"]"], "decorations": [".js-code-copy", ".snippet-ctas", ".snippet-result"], "handler": "", "hosts": ["stackoverflow.com", "stackexchange.com", "superuser.com", "serverfault.com", "askubuntu.com", "mathoverflow.net", "stackapps.com"], "lang_ignore": "", "lines": [], "scope": ".s-prose"}], "skip_ancestors": ["aside", "footer", "form", "header", "nav"], "skip_names": "^(?![^:]*:)(?!(?:has|with|without|no|show|hide)[-_])(?:.*[-_])?(?:comment|comments|reply|sidebar|recommend|related)(?:[-_](?!(?:visible|open|opened|closed|collapsed|expanded|hidden|shown|active)$)|$)"}/*KB_CODE_RULES_END*/;
+    const RULES = /*KB_CODE_RULES_BEGIN*/{"decor": "(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos?|lineno|numbering|line-index|copy|toolbar|code-lang|lang-label)(?:[-_]|$)", "decor_attrs": ["aria-live"], "decor_tags": ["button", "clipboard-copy", "svg", "textarea"], "known_langs": ["apache", "asm", "assembly", "auto", "awk", "bash", "bat", "batch", "batchfile", "bsh", "c", "c#", "c++", "cc", "cfg", "cjs", "clojure", "cmd", "code", "console", "cpp", "cs", "csharp", "css", "csv", "cxx", "dart", "default", "diff", "docker", "dockerfile", "dos", "ecmascript", "elixir", "erl", "erlang", "ex", "exs", "f#", "fs", "fsharp", "go", "golang", "graphql", "groovy", "haskell", "hpp", "hs", "htm", "html", "html-basic", "html-php", "html5", "http", "ini", "java", "javascript", "jl", "js", "json", "json5", "jsonc", "jsx", "julia", "kotlin", "ksh", "kt", "kts", "latex", "less", "lisp", "lua", "make", "makefile", "markdown", "matlab", "md", "mdown", "mermaid", "mjs", "mk", "mysql", "nasm", "nginx", "nginxconf", "nim", "no-highlight", "node", "nodejs", "nohighlight", "none", "null", "obj-c", "objc", "objective-c", "objectivec", "ocaml", "perl", "pgsql", "php", "pl", "plain", "plaintext", "plantuml", "plsql", "postgres", "postgresql", "powershell", "properties", "proto", "protobuf", "ps", "ps1", "pwsh", "py", "py3", "python", "python2", "python3", "r", "rb", "regex", "rs", "ruby", "rust", "sass", "scala", "scheme", "scss", "sed", "sh", "shell", "shell-session", "shellscript", "shellsession", "solidity", "sql", "sqlite", "svelte", "swift", "terminal", "tex", "text", "toml", "ts", "tsql", "tsx", "txt", "typescript", "undefined", "vb", "vbnet", "vim", "vue", "wasm", "x86asm", "xhtml", "xml", "yaml", "yml", "zig", "zsh"], "lang_aliases": {"assembly": "asm", "auto": "", "bat": "batch", "batchfile": "batch", "bsh": "bash", "c#": "csharp", "c++": "cpp", "cc": "cpp", "cfg": "ini", "cjs": "javascript", "cmd": "batch", "code": "", "cs": "csharp", "cxx": "cpp", "default": "", "docker": "dockerfile", "dos": "batch", "ecmascript": "javascript", "erl": "erlang", "ex": "elixir", "exs": "elixir", "f#": "fsharp", "fs": "fsharp", "golang": "go", "hpp": "cpp", "hs": "haskell", "htm": "html", "html-basic": "html", "html-php": "php", "html5": "html", "jl": "julia", "js": "javascript", "ksh": "bash", "kt": "kotlin", "kts": "kotlin", "make": "makefile", "md": "markdown", "mdown": "markdown", "mjs": "javascript", "mk": "makefile", "mysql": "sql", "nasm": "asm", "nginxconf": "nginx", "no-highlight": "", "node": "javascript", "nodejs": "javascript", "nohighlight": "", "none": "", "null": "", "obj-c": "objectivec", "objc": "objectivec", "objective-c": "objectivec", "pgsql": "sql", "pl": "perl", "plain": "", "plaintext": "", "plsql": "sql", "postgres": "sql", "postgresql": "sql", "properties": "ini", "proto": "protobuf", "ps": "powershell", "ps1": "powershell", "pwsh": "powershell", "py": "python", "py3": "python", "python2": "python", "python3": "python", "rb": "ruby", "rs": "rust", "sh": "bash", "shell": "bash", "shell-session": "console", "shellscript": "bash", "shellsession": "console", "sqlite": "sql", "terminal": "console", "tex": "latex", "text": "", "ts": "typescript", "tsql": "sql", "txt": "", "undefined": "", "vb": "vbnet", "x86asm": "asm", "xhtml": "html", "yml": "yaml", "zsh": "bash"}, "line_tags": ["div", "li", "p", "tr"], "lineno_tables": "table.highlighttable, table.rouge-table, table.lntable, table.hljs-ln, div.highlight table, figure.highlight table, div.highlighter-rouge table", "max_blocks": 2000, "no_promote": ["article", "blockquote", "body", "html", "li", "main", "td", "th"], "sites": [{"containers": ["section.code-snippet__fix", "pre[data-lang]", "pre.code-snippet__js"], "decorations": ["ul.code-snippet__line-index"], "handler": "", "hosts": ["mp.weixin.qq.com"], "lang_ignore": "^code-snippet", "lines": [], "scope": "#js_content"}, {"containers": ["pre[name=\"code\"]"], "decorations": ["ul.pre-numbering", ".hljs-button", ".hide-preCode-box", ".code-edition", ".opt-box", ".signin"], "handler": "", "hosts": ["blog.csdn.net"], "lang_ignore": "", "lines": [".hljs-ln-code > .hljs-ln-line"], "scope": "#content_views"}, {"containers": [], "decorations": [".copy-code-btn", ".code-block-extension-header"], "handler": "", "hosts": ["juejin.cn"], "lang_ignore": "", "lines": [".code-block-extension-codeLine"], "scope": ".article-viewer, .markdown-body, #article-root"}, {"containers": ["div.highlight"], "decorations": [], "handler": "", "hosts": ["zhihu.com"], "lang_ignore": "", "lines": [], "scope": ".RichText, .Post-RichText, .RichContent-inner"}, {"containers": ["div.cnblogs_code", "div.cnblogs_Highlighter", "pre[class*=\"brush:\"]"], "decorations": [".cnblogs_code_toolbar", ".cnblogs_code_copy", ".cnblogs_code_collapse", "img.code_img_closed", "img.code_img_opened"], "handler": "cnblogs_code", "hosts": ["cnblogs.com"], "lang_ignore": "", "lines": [], "scope": "#cnblogs_post_body"}, {"containers": ["div.highlight", "div.snippet-clipboard-content", "table.js-file-line-container"], "decorations": ["clipboard-copy", ".zeroclipboard-container", "td.blob-num", ".react-line-number"], "handler": "", "hosts": ["github.com"], "lang_ignore": "", "lines": ["td.blob-code", ".react-file-line"], "scope": ".markdown-body, .js-comment-body, .blob-wrapper, .react-code-lines"}, {"containers": ["pre.s-code-block", "pre[class*=\"lang-\"]"], "decorations": [".js-code-copy", ".snippet-ctas", ".snippet-result"], "handler": "", "hosts": ["stackoverflow.com", "stackexchange.com", "superuser.com", "serverfault.com", "askubuntu.com", "mathoverflow.net", "stackapps.com"], "lang_ignore": "", "lines": [], "scope": ".s-prose"}], "skip_ancestors": ["aside", "footer", "form", "header", "nav"], "skip_names": "^(?![^:]*:)(?!(?:has|with|without|no|show|hide)[-_])(?:.*[-_])?(?:comment|comments|reply|sidebar|recommend|related)(?:[-_](?!(?:visible|open|opened|closed|collapsed|expanded|hidden|shown|active)$)|$)"}/*KB_CODE_RULES_END*/;
     const abs = (el, attr) => { try { el.setAttribute(attr, new URL(el.getAttribute(attr), location.href).href); } catch (e) { /* 保留原值 */ } };
     const clean = root => {
       root.querySelectorAll('script,style,noscript,iframe,svg,canvas,video,audio,template,link[rel="stylesheet"]').forEach(n => n.remove());
@@ -60,8 +60,11 @@ const KB = {
     const lineWord = el => classes(el).some(c => has(c.split(/[-_]/), 'line'));
     const digitsOnly = el => /^[\d\s]*$/.test(el.textContent || '');
     const carriesCode = el => (tag(el) === 'code' || tag(el) === 'pre') && !digitsOnly(el);   // code.has-numbering、pre.line-numbers：类名像装饰，里面是代码
+    /* CodeMirror 6 只画看得见的那几十行，其余的用 .cm-content 里一个空的 div[contenteditable=false] 占着高度（T38） */
+    const cmGap = el => el.getAttribute('contenteditable') === 'false' && !has(classes(el), 'cm-line') && !!el.parentElement
+      && has(classes(el.parentElement), 'cm-content') && !(el.textContent || '').trim();
     const isDecor = el => has(RULES.decor_tags, tag(el)) || (tag(el) === 'span' && (has(classes(el), 'ln') || has(classes(el), 'lnt')))
-      || classes(el).some(c => DECOR.test(c));
+      || classes(el).some(c => DECOR.test(c)) || RULES.decor_attrs.some(a => el.hasAttribute(a)) || cmGap(el);
     const dropped = el => (isDecor(el) && !carriesCode(el)) || ruleDecor.has(el);
     const noSelect = el => { const s = css(el); return !!s && (s.userSelect || s.webkitUserSelect) === 'none'; };
     /* 看不见的不算代码；选不中的（行号）也不算。但整段代码都被站点设成“禁止选中”时不能当装饰：只认“自己不可选、父元素可选”的。 */
@@ -252,6 +255,15 @@ const KB = {
        在 GitHub 里点来点去不会重新加载页面，内嵌数据可能还是最初打开的那个文件的：画出来的每一行都和数据里同一行对得上才用；
        对不上就带着登录状态重新取一次当前地址。还是不行时照旧存屏幕上的部分，codePartial 告诉调用方要提醒人。 */
     let partial = false;
+    const squeeze = s => (s || '').replace(/\s+/g, '');
+    /* 带着登录状态重新取一次当前地址（同源，5 秒超时）。取不到返回 null。 */
+    const refetch = async () => {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 5000);
+      try {
+        const res = await fetch(location.href, { credentials: 'same-origin', signal: stop.signal, headers: { Accept: 'text/html' } });
+        return res.ok ? new DOMParser().parseFromString(await res.text(), 'text/html') : null;
+      } catch (e) { return null; } finally { clearTimeout(timer); }
+    };
     const blobArea = normalized && rule && has(rule.hosts, 'github.com') ? document.querySelector('.react-code-lines') : null;
     if (blobArea) {
       const findKey = (o, key, depth) => {
@@ -268,7 +280,6 @@ const KB = {
         }
         return null;
       };
-      const squeeze = s => (s || '').replace(/\s+/g, '');
       const shown = all(blobArea, '.react-file-line[data-line-number]');
       const fits = lines => !!lines && shown.length > 0 && shown.every(el => {
         const n = Number(el.getAttribute('data-line-number'));
@@ -278,12 +289,8 @@ const KB = {
       try {
         lines = linesIn(document);
         if (!fits(lines)) {
-          lines = null;
-          const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 5000);
-          try {
-            const res = await fetch(location.href, { credentials: 'same-origin', signal: stop.signal, headers: { Accept: 'text/html' } });
-            if (res.ok) { const got = linesIn(new DOMParser().parseFromString(await res.text(), 'text/html')); if (fits(got)) lines = got; }
-          } finally { clearTimeout(timer); }
+          const doc = await refetch(), got = doc && linesIn(doc);
+          lines = fits(got) ? got : null;
         }
       } catch (e) { lines = null; }
       if (lines) {
@@ -297,6 +304,60 @@ const KB = {
         partial = true;                                  // 至少把画出来的那些行按行拼成一个代码块
         if (shown.length && !items.some(it => blobArea.contains(it.el) || it.el.contains(blobArea)))
           items.push({ el: blobArea, target: blobArea, lang: '', text: shown.map(el => textOf(el, false, null)).join('\n'), editor: false, keep: true });
+      }
+    }
+    /* CodeMirror 6（react.dev 的在线示例等）：编辑器里有占位块，就是只画了一部分。重新取一次当前地址，在原始页面的 pre、textarea 里
+       按顺序找画出来的那几段都对得上的一份，换成它的全文；几个编辑器按页面上的顺序配，每个从上一个配上的后面接着找（T38）。
+       配不上或取不到：照旧用画出来的行，codePartial 告诉调用方要提醒人。 */
+    const cut = items.filter(it => it.editor && all(it.el, '.cm-content > *').some(cmGap));
+    if (cut.length) {
+      /* 画出来的行按占位块分段：segs 是每段每行去掉空白后的文字，lead/tail 是最前面、最后面有没有占位块 */
+      const shapeOf = el => {
+        const content = el.querySelector('.cm-content'), segs = [[]];
+        let lead = false, tail = false;
+        for (const k of content ? [...content.children] : []) {
+          if (cmGap(k)) { if (segs.length === 1 && !segs[0].length) lead = true; else if (segs[segs.length - 1].length) segs.push([]); tail = true; continue; }
+          if (!has(classes(k), 'cm-line')) continue;
+          segs[segs.length - 1].push(squeeze(textOf(k, true, null)));
+          tail = false;
+        }
+        if (!segs[segs.length - 1].length) segs.pop();
+        const drop = (a, front) => { while (a.length && a[front ? 0 : a.length - 1] === '') front ? a.shift() : a.pop(); };
+        if (segs.length && !lead) drop(segs[0], true);              // 原始页面里开头、末尾的空行可能被吃掉，两边都不比
+        if (segs.length && !tail) drop(segs[segs.length - 1], false);
+        return { segs: segs.filter(g => g.length), lead, tail };
+      };
+      const at = (seg, lines, i) => i >= 0 && i + seg.length <= lines.length && seg.every((x, j) => x === lines[i + j]);
+      const fits = (shape, lines) => {
+        if (!shape.segs.length) return false;
+        let pos = 0;
+        for (let k = 0; k < shape.segs.length; k++) {
+          const seg = shape.segs[k], from = k === 0 ? (shape.lead ? 1 : 0) : pos + 1, last = k === shape.segs.length - 1;
+          let i = -1;
+          if (last && !shape.tail) { if (at(seg, lines, lines.length - seg.length) && lines.length - seg.length >= from) i = lines.length - seg.length; }
+          else for (let j = from; j + seg.length <= lines.length; j++) if (at(seg, lines, j)) { i = j; break; }
+          if (i < 0 || (k === 0 && !shape.lead && i !== 0)) return false;
+          pos = i + seg.length;
+        }
+        return shape.tail ? pos < lines.length : pos === lines.length;
+      };
+      let cands = [];
+      try {
+        const doc = await refetch();
+        if (doc) cands = [...doc.querySelectorAll('pre, textarea')].filter(el => !(el.parentElement && el.parentElement.closest('pre'))).map(el => {
+          const text = tag(el) === 'textarea' ? (el.value || '').replace(/\r\n?/g, '\n').replace(/(?:\n[ \t]*)+$/, '') : textOf(el, false, null);
+          const lines = text.split('\n').map(squeeze);
+          while (lines.length && lines[0] === '') lines.shift();
+          while (lines.length && lines[lines.length - 1] === '') lines.pop();
+          return { text, lines };
+        });
+      } catch (e) { cands = []; }
+      let next = 0;
+      for (const it of cut) {
+        const shape = shapeOf(it.el);
+        let k = next;
+        while (k < cands.length && !fits(shape, cands[k].lines)) k++;
+        if (k < cands.length) { it.text = cands[k].text; next = k + 1; } else partial = true;
       }
     }
     try {
