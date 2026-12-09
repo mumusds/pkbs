@@ -223,12 +223,13 @@ function catSelect(value, firstLabel) {
 /* ---------- 把 Markdown 画成 DOM（只支持常用语法，不解析 HTML） ---------- */
 /* pics = { id, assets }：这篇文档存在本地的正文图片（正文里的地址 → 文件名）。存下来的显示本机那份；
    没存下来的只给说明和原地址的链接，不去加载外站（页面的安全策略也不允许）。 */
+const unesc = s => s.replace(/\\([\\`*_{}\[\]()#+\-.!|<>~])/g, '$1');   // Markdown 里转义的 \* \| 这些，显示时去掉反斜杠
 function inline(text, pics) {
   const out = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|!\[([^\]]*)\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）】]+)/g;
+  const re = /(`[^`]+`)|(\*\*(?:\\\*|[^*])+\*\*)|!\[([^\]]*)\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）】]+)/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(unesc(text.slice(last, m.index)));
     if (m[1]) out.push(h('code', {}, m[1].slice(1, -1)));
     else if (m[4] !== undefined) {
       const file = pics && pics.assets && pics.assets[m[4]];
@@ -239,11 +240,11 @@ function inline(text, pics) {
       else out.push(h('span', { class: 'img-missing' }, '图片' + (m[3] ? `「${m[3]}」` : '') + '（没有存下来）',
         /^https?:\/\//.test(m[4]) ? [' ', h('a', { href: m[4], target: '_blank', rel: 'noopener noreferrer' }, '原地址')] : null));
     }
-    else if (m[2]) out.push(h('strong', {}, m[2].slice(2, -2)));
-    else out.push(h('a', { href: m[6] || m[7], target: '_blank', rel: 'noopener noreferrer' }, m[5] || m[7]));
+    else if (m[2]) out.push(h('strong', {}, unesc(m[2].slice(2, -2))));
+    else out.push(h('a', { href: m[6] || m[7], target: '_blank', rel: 'noopener noreferrer' }, m[5] ? unesc(m[5]) : m[7]));
     last = re.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(unesc(text.slice(last)));
   return out;
 }
 function md(text, pics) {
@@ -275,9 +276,10 @@ function md(text, pics) {
       const rows = [];
       for (; i < lines.length && /^\|.*\|$/.test(lines[i].trim()); i++) rows.push(lines[i].trim());
       i--;
-      const cells = r => r.slice(1, -1).split('|').map(c => c.trim());
+      const cells = r => r.slice(1, -1).split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));   // 格子里的 \| 是字，不是分隔
+      const cell = c => c.split(/<br\s*\/?>/i).map((x, j) => [j ? h('br') : null, inline2(x)]);          // 格子里的换行写成 <br>
       const body = rows.filter(r => !/^\|[\s:|-]+\|$/.test(r));
-      root.append(h('table', {}, body.map((r, k) => h('tr', {}, cells(r).map(c => h(k === 0 && rows.length > body.length ? 'th' : 'td', {}, inline2(c)))))));
+      root.append(h('table', {}, body.map((r, k) => h('tr', {}, cells(r).map(c => h(k === 0 && rows.length > body.length ? 'th' : 'td', {}, cell(c)))))));
     } else if (/^([-*+]|\d+[.)])\s/.test(t)) {
       flush();
       const ordered = /^\d/.test(t), list = h(ordered ? 'ol' : 'ul');

@@ -159,7 +159,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 6 分钟（740 项，其中 55 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（781 项，其中 56 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -392,6 +392,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 英文文章的标题不再被翻译成中文；“Pods”“Introduction”这种太短的标题会补上产品名。
   - 标题后面多出来的 `[#](…)` 去掉了。
   - 已经入库的文档不会自动变：想更新某一篇，`kb add <网址> --force` 重新入库。
+- **网页里的图片和表格不再丢**（试用里发现的另外两个问题）。以前 SVG 图（MDN、Kubernetes、Rust 书这类文档站的示意图）、地址没有扩展名的图（思否）、包在某些容器里的图在转换时会丢，有的表格整张丢掉或散成一格一段。试用的 40 页里，正文图片从 121 张变成 152 张，表格从 18 张变成 21 张，没有多出导航、logo、头像。SVG 仍然不存到本地，网页上显示说明和原地址的链接。网页上的表格，格子里的 `|` 和换行也显示对了。
+  - 已经入库的文档不会自动补：`kb reprocess --mode code` 只换代码块，不补图片和表格。要补的用 `kb reprocess <ID> --mode full`（用存下来的原件重新入库一遍，会调用模型），或者 `kb add <网址> --force`。
 - 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）

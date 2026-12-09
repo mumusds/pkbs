@@ -592,6 +592,21 @@ const CASES = {
       external: [...document.querySelectorAll('#probe img')].filter(i => !i.getAttribute('src').startsWith('/v1/items/')).length,
     })));
   },
+  /* 网页里的表格转成 Markdown 存下来以后，页面上画成表格：格子里的 | 和换行都对（T33） */
+  async table_shows(page, job) {
+    await page.evaluate(async id => {
+      const d = await api('GET', '/v1/items/' + id);
+      const box = md(d.body || d.preview, { id: d.id, assets: d.assets || {} });
+      box.id = 'probe';
+      document.body.append(box);
+    }, job.id);
+    if (process.env.KB_SHOTS) await page.screenshot({ path: require('path').join(process.env.KB_SHOTS, 'doc-table.png') });
+    return page.evaluate(() => ({
+      rows: [...document.querySelectorAll('#probe table tr')].map(tr => [...tr.children].map(c => ({ tag: c.tagName.toLowerCase(), text: c.textContent, br: c.querySelectorAll('br').length, code: c.querySelectorAll('code').length, links: c.querySelectorAll('a').length }))),
+      missing: [...document.querySelectorAll('#probe .img-missing')].map(e => e.textContent),
+      text: document.querySelector('#probe').textContent,
+    }));
+  },
   /* 概览和系统页里“备份”那一行：已验证 / 验证没过 */
   async backup_badge(page, job) {
     const out = {};

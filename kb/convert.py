@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 from xml.etree import ElementTree
 
-from . import codeblocks
+from . import codeblocks, media
 
 EXT_KIND = {
     ".html": "html", ".htm": "html", ".mhtml": "html",
@@ -104,7 +104,7 @@ def decode_bytes(data: bytes, content_type: str = "") -> str:
 # ---------- HTML ----------
 
 class _SimpleExtractor(HTMLParser):
-    """没有 trafilatura 时的后备：只保留标题、段落、列表、代码块。"""
+    """没有 trafilatura 时的后备：只保留标题、段落、列表、代码块，和 media.freeze 换下来的图片、表格。"""
     SKIP = {"script", "style", "nav", "header", "footer", "aside", "form", "noscript", "svg", "iframe", "button"}
     BLOCK = {"p", "div", "section", "article", "br", "tr", "table", "ul", "ol", "blockquote"}
 
@@ -130,6 +130,10 @@ class _SimpleExtractor(HTMLParser):
             self.out.append("\n\n```\n")
         elif tag == "li":
             self.out.append("\n- ")
+        elif tag == "img":                        # media.freeze 留下的图片（假地址），提取完由 media.thaw 换回真地址
+            src = dict(attrs).get("src") or ""
+            if src.startswith(f"https://{media.FAKE_HOST}/"):
+                self.out.append(f"![]({src})")
         elif tag in self.BLOCK:
             self.out.append("\n\n")
 
@@ -246,6 +250,24 @@ def drop_heading_anchors(md: str) -> str:
     return "\n".join(out)
 
 
+def page_base(text: str, url: str) -> str:
+    """补全相对地址用的网址。存下来的 source_url 去掉了结尾的 /（canonical_url）：重新处理时按它补全，
+    posts/abc/ 页面里的 x.png 会变成 posts/x.png。页面自己声明的规范地址（canonical、og:url）
+    和它只差结尾一个 / 时，按带 / 的补全。别的情况一律用 url。"""
+    p = urllib.parse.urlsplit(url)
+    if not p.scheme or p.path.endswith("/"):
+        return url
+    for tag in re.findall(r"<link\b[^>]*>|<meta\b[^>]*>", text[:300_000], re.I):
+        if not re.search(r"""rel\s*=\s*["']?canonical\b|property\s*=\s*["']og:url["']""", tag, re.I):
+            continue
+        m = re.search(r"""(?:href|content)\s*=\s*["']([^"']+)["']""", tag, re.I)
+        decl = html.unescape(m.group(1)).strip() if m else ""
+        if decl.endswith("/") and urllib.parse.urlsplit(decl).path.rstrip("/") == p.path.rstrip("/") \
+                and canonical_url(decl) == canonical_url(url):
+            return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path + "/", p.query, ""))
+    return url
+
+
 def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Converted:
     """网页 → Markdown。代码块不交给提取器：先换成占位符（codeblocks.freeze），提取和文本处理都做完之后再换回来。
     normalized：页面是新版扩展送来的，代码已经在浏览器里归一化过。"""
@@ -254,6 +276,8 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
         conv = wechat_to_markdown(frozen, url, blocks)
         if conv is not None:
             return _with_code(conv, blocks, notes)
+    base = page_base(text, url)                     # 补全相对地址用（T33：重新处理时图片地址补错）
+    frozen, pics = media.freeze(frozen, base)       # 图片和表格也换成占位符（T33）：提取器会丢 SVG、包在 span 里的图和一些表格
     try:
         import trafilatura
     except ImportError:
@@ -261,7 +285,7 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
     if trafilatura is not None:
         def extract(page: str = frozen, **kw) -> str:
             # trafilatura 会转义下划线，破坏参数名和变量名。这时代码还是占位符，改不到代码里的字符
-            return (trafilatura.extract(page, url=url or None, output_format="markdown", include_links=True, include_images=True,     # 图片留在正文里（T6a 把它们存到本地）
+            return (trafilatura.extract(page, url=base or None, output_format="markdown", include_links=True, include_images=True,     # 图片留在正文里（T6a 把它们存到本地）
                                         include_tables=True, include_comments=False, **kw) or "").replace("\\_", "_")
 
         def lost(md: str) -> int:
@@ -287,7 +311,7 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
                 notes.append("为保住代码块的位置，正文只取了站点规则划定的区域")
         meta = trafilatura.extract_metadata(text, default_url=url or None)
         if md.strip():
-            md = _thaw(drop_heading_anchors(md), blocks, notes)
+            md = _thaw(media.thaw(drop_heading_anchors(md), pics), blocks, notes)
             date = (meta.date if meta else "") or ""
             m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date)
             # 日期提取器在页面没有日期时会给出猜测值：只有页面里确实出现了这个日期才保留
@@ -299,7 +323,7 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
                                         site=(meta.sitename if meta else "") or "", source_url=url), blocks, notes)
     ex = _SimpleExtractor()
     ex.feed(frozen)
-    md = _thaw(re.sub(r"\n{3,}", "\n\n", "".join(ex.out)).strip(), blocks, notes)
+    md = _thaw(media.thaw(re.sub(r"\n{3,}", "\n\n", "".join(ex.out)).strip(), pics), blocks, notes)
     note = "trafilatura 未提取到正文，使用了内置简易提取器" if trafilatura else "未安装 trafilatura，使用了内置简易提取器"
     return _with_code(Converted("html", md, title=html.unescape(ex.title.strip()), source_url=url, notes=[note]), blocks, notes)
 

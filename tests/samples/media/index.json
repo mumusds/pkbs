@@ -1,0 +1,138 @@
+{
+ "tidb-span": {
+  "url": "https://docs.pingcap.com/zh/tidb/stable/tidb-architecture",
+  "structure": "图片包在 span.expandable-image 里，页面外层容器叫 doc-feature-banner：提取器按类名把图丢了",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]"
+  ],
+  "before": {
+   "images": 0,
+   "tables": 0
+  },
+  "images": [
+   "https://img.example/01.png"
+  ],
+  "tables": 0
+ },
+ "k8s-figure": {
+  "url": "https://kubernetes.io/docs/concepts/workloads/pods",
+  "structure": "SVG 图放在 figure.diagram-medium 里：提取器按类名把图丢了",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]"
+  ],
+  "before": {
+   "images": 0,
+   "tables": 0
+  },
+  "images": [
+   "https://kubernetes.io/img/02.svg"
+  ],
+  "tables": 0
+ },
+ "mdn-svg": {
+  "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS",
+  "structure": "四张 SVG 图（提取器只认 .png、.jpg 这类地址）；页尾一张单列的“规范”表不换，照旧由提取器处理",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]"
+  ],
+  "before": {
+   "images": 0,
+   "tables": 1
+  },
+  "images": [
+   "https://img.example/01.svg",
+   "https://img.example/02.svg",
+   "https://img.example/03.svg",
+   "https://img.example/04.svg"
+  ],
+  "tables": 1
+ },
+ "webdev-tables": {
+  "url": "https://web.dev/articles/vitals?hl=zh-cn",
+  "structure": "三张 SVG 图；两张对照表，第一列是链接、其余格子是图标文字：提取器整张丢掉",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]"
+  ],
+  "before": {
+   "images": 1,
+   "tables": 0
+  },
+  "images": [
+   "https://img.example/05.png?w=600",
+   "https://img.example/06.svg?w=600",
+   "https://img.example/07.svg?w=600",
+   "https://img.example/08.svg?w=600"
+  ],
+  "tables": 2
+ },
+ "segmentfault-noext": {
+  "url": "https://segmentfault.com/a/1190000017329980",
+  "structure": "图片地址没有扩展名（/img/remote/1460000017329983 这种）",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]"
+  ],
+  "before": {
+   "images": 0,
+   "tables": 0
+  },
+  "images": [
+   "https://segmentfault.com/img/02?w=600",
+   "https://segmentfault.com/img/03?w=600",
+   "https://segmentfault.com/img/04",
+   "https://segmentfault.com/img/05?w=600",
+   "https://segmentfault.com/img/06?w=600"
+  ],
+  "tables": 0
+ },
+ "python-table": {
+  "url": "https://docs.python.org/3/howto/descriptor.html",
+  "structure": "docutils 的表格，表头格子里有换行：提取器把它散成一格一段的引用",
+  "origin": "real",
+  "saved": "2026-12-08",
+  "text": "已换掉（reduce.py）",
+  "reduce_drop": [
+   "//nav",
+   "//aside",
+   "//footer",
+   "//*[@role=\"navigation\"]",
+   "//section[not(.//table)][not(.//section//table)][ancestor::section]",
+   "//div[contains(@class,\"highlight\")][not(ancestor::table)]"
+  ],
+  "before": {
+   "images": 0,
+   "tables": 0
+  },
+  "images": [],
+  "tables": 1
+ }
+}

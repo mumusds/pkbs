@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Xxxx | Xxxxxxxxxx</title><link rel="canonical" href="https://kubernetes.io/docs/concepts/workloads/pods"></head>
+<body class="td-section"><header><section class="header-hero text-white pb-4 light-text"><div class="main-section"><div id="headlineWrapper"><h1>Xxxx</h1></div></div></section></header><div class="container-fluid td-outer"><div class="td-main"><div class="row flex-xl-nowrap"><main class="col-12 col-md-9 col-xl-8 ps-md-5"><div class="td-content"><h1>Xxxx</h1><header class="article-meta"></header><p><em>Xxxx</em> xxx xxx xxxxxxxx xxxxxxxxxx xxxxx xx xxxxxxxxx xxxx xxx xxx xxxxxx and xxxxxx in Xxxxxxxxxx.</p><p>X <em>Xxx</em> (as in x xxx xx xxxxxx or xxx xxx) is x xxxxx xx xxx or xxxx
+<a class="glossary-tooltip" title="X xxxxxxxxxxx and xxxxxxxx xxxxxxxxxx xxxxx xxxx xxxxxxxx xxxxxxxx and xxx xx xxx xxxxxxxxxxxx." href="#">xxxxxxxxxx</a>, with xxxxxx xxxxxxx and xxxxxxx xxxxxxxxx, and x xxxxxxxxxxxxx for xxx xx xxx xxx xxxxxxxxxx. X Xxx'x xxxxxxxx xxx xxxxxx xx-xxxxxxx and
+xx-xxxxxxxxx, and xxx in x xxxxxx xxxxxxx. X Xxx xxxxxx xx
+xxxxxxxxxxx-xxxxxxxx "xxxxxxx xxxx": xx xxxxxxxx xxx or xxxx xxxxxxxxxxx
+xxxxxxxxxx xxxxx xxx xxxxxxxxxx xxxxxxx xxxxxxx.
+Xx xxx-xxxxx xxxxxxxx, xxxxxxxxxxxx xxxxxxxx xx xxx xxxx xxxxxxxx or xxxxxxx xxxxxxx xxx xxxxxxxxx xx xxxxx xxxxxxxxxxxx xxxxxxxx xx xxx xxxx xxxxxxx xxxx.</p><p>Xx xxxx as xxxxxxxxxxx xxxxxxxxxx, x Xxx xxx xxxxxxx
+<a class="glossary-tooltip" title="Xxx or xxxx xxxxxxxxxxxxxx xxxxxxxxxx xxxx xxxx xxx xx xxxxxxxxxx xxxxxx xxx xxx xxxxxxxxxx xxx." href="#">xxxx xxxxxxxxxx</a> xxxx xxx
+xxxxxx Xxx xxxxxxx. Xxx xxx xxxx xxxxxx
+<a class="glossary-tooltip" title="X xxxx xx xxxxxxxxx xxxx xxx xxx xxxxxxxxxxx xxx xxxxxx x Xxx." href="#">xxxxxxxxx xxxxxxxxxx</a>
+for xxxxxxxxx x xxxxxxx Xxx.</p><h2 id="what-is-a-pod">Xxxx is x Xxx?<a class="td-heading-self-link" href="#"></a></h2><div class="alert alert-info" role="note"><h4 class="alert-heading">Xxxx:</h4>Xxx xxxx xx xxxxxxx x <a href="#">xxxxxxxxx xxxxxxx</a>
+xxxx xxxx node in xxx xxxxxxx xx xxxx Xxxx xxx xxx xxxxx.</div><p>Xxx xxxxxx xxxxxxx xx x Xxx is x xxx xx Xxxxx xxxxxxxxxx, xxxxxxx, and
+xxxxxxxxxxx xxxxx xxxxxx xx xxxxxxxxx - xxx xxxx xxxxxx xxxx xxxxxxx x <a class="glossary-tooltip" title="X xxxxxxxxxxx and xxxxxxxx xxxxxxxxxx xxxxx xxxx xxxxxxxx xxxxxxxx and xxx xx xxx xxxxxxxxxxxx." href="#">xxxxxxxxx</a>. Xxxxxx x Xxx'x xxxxxxx, xxx xxxxxxxxxx xxxxxxxxxxxx xxx xxxx
+xxxxxxx xxx-xxxxxxxxxx xxxxxxx.</p><p>X Xxx is xxxxxxx xx x xxx xx xxxxxxxxxx with xxxxxx xxxxxxxxxx and xxxxxx xxxxxxxxxx xxxxxxx.</p><p>Xxxx in x Xxxxxxxxxx xxxxxxx xxx xxxx in xxx xxxx xxxx:</p><ul><li><p><strong>Xxxx xxxx xxx x xxxxxx xxxxxxxxx</strong>. Xxx "xxx-xxxxxxxxx-xxx-Xxx" xxxxx is xxx
+xxxx xxxxxx Xxxxxxxxxx xxx case; in this case, xxx xxx xxxxx xx x Xxx as x
+xxxxxxx xxxxxx x xxxxxx xxxxxxxxx; Xxxxxxxxxx xxxxxxx Xxxx xxxxxx xxxx xxxxxxxx
+xxx xxxxxxxxxx xxxxxxxx.</p></li><li><p><strong>Xxxx xxxx xxx xxxxxxxx xxxxxxxxxx xxxx xxxx xx xxxx xxxxxxxx</strong>. X Xxx xxx
+xxxxxxxxxxx xx xxxxxxxxxxx xxxxxxxx xx
+<a href="#">xxxxxxxx xx-xxxxxxx xxxxxxxxxx</a> xxxx xxx
+xxxxxxx xxxxxxx and xxxx xx xxxxx xxxxxxxxx. Xxxxx xx-xxxxxxx xxxxxxxxxx
+xxxx x xxxxxx xxxxxxxx xxxx.</p><p>Xxxxxxxx xxxxxxxx xx-xxxxxxx and xx-xxxxxxx xxxxxxxxxx in x xxxxxx Xxx is x
+xxxxxxxxxx xxxxxxxx xxx case. Xxx xxxxxx xxx this xxxxxxx xxxx in xxxxxxxx
+xxxxxxxxx in xxxxx xxxx xxxxxxxxxx xxx xxxxxxx xxxxxxx.</p><p>Xxx xxx'x xxxx xx xxx xxxxxxxx xxxxxxxxxx xx xxxxxxx xxxxxxxxxxx (for xxxxxxxxxx
+or xxxxxxxx); if xxx xxxx xxxxxxxx xxxxxxxx, xxx
+<a href="#">Xxxxxxxx xxxxxxxxxx</a>.</p></li></ul><h2 id="using-pods">Xxxxx Xxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xxx xxxxxxxxx is xx xxxxxxx xx x Xxx xxxxx xxxxxxxx xx x xxxxxxxxx xxxxxxx xxx xxxxx <code>xxxxx:1.14.2</code>.</p><div class="highlight code-sample"><div class="copy-code-icon"><a href="#"><code>xxxx/xxxxxx-xxx.xxxx</code>
+</a><img src="/img/01.svg" class="icon-copycode" title="Xxxx xxxx/xxxxxx-xxx.xxxx xx xxxxxxxxx"></div><div class="includecode" id="pods-simple-pod-yaml"><div class="highlight"><pre class="chroma"><code class="language-yaml"><span class="line"><span class="cl"><span class="nt">xxxXxxxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">x1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">Xxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx:1.14.2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">xxxxxxxxxXxxx</span><span class="p">:</span><span class="w"> </span><span class="m">80</span><span class="w">
+</span></span></span></code></pre></div></div></div><p>Xx xxxxxx xxx Xxx xxxxx xxxxx, xxx xxx xxxxxxxxx xxxxxxx:</p><div class="highlight"><pre class="chroma"><code class="language-shell"><span class="line"><span class="cl">xxxxxxx xxxxx -x xxxxx://x8x.xx/xxxxxxxx/xxxx/xxxxxx-xxx.xxxx
+</span></span></code></pre></div><p>Xxxx xxx xxxxxxxxx not xxxxxxx xxxxxxxx and xxx xxxxxxx xxxxx xxxxxxxx xxxxxxxxx.
+Xxx <a href="#">Xxxxxxx with Xxxx</a> for xxxx xxxxxxxxxxx xx xxx Xxxx xxx xxxx
+with xxxxxxxx xxxxxxxxx.</p><h3 id="workload-resources-for-managing-pods">Xxxxxxxx xxxxxxxxx for xxxxxxxx xxxx<a class="td-heading-self-link" href="#"></a></h3><p>Xxxxxxx xxx xxx'x xxxx xx xxxxxx Xxxx xxxxxxxx, xxxx xxxxxxxxx Xxxx. Xxxxxxx, xxxxxx xxxx xxxxx xxxxxxxx xxxxxxxxx xxxx as <a class="glossary-tooltip" title="Xxxxxxx x xxxxxxxxxx xxxxxxxxxxx xx xxxx xxxxxxx." href="#">Xxxxxxxxxx</a> or <a class="glossary-tooltip" title="X xxxxxx or xxxxx xxxx xxxx xxxx xx xxxxxxxxxx." href="#">Xxx</a>.
+Xx xxxx Xxxx xxxx xx xxxxx xxxxx, xxxxxxxx xxx
+<a class="glossary-tooltip" title="X XxxxxxxxXxx xxxxxxx xxxxxxxxxx and xxxxxxx xx x xxx xx Xxxx, with xxxxxxx xxxxxxx and xxxxxxxxxx xxxxxxxxxxx for xxxx Xxx." href="#">XxxxxxxxXxx</a> xxxxxxxx.</p><p>Xxxx Xxx is xxxxx xx xxx x xxxxxx xxxxxxxx xx x xxxxx xxxxxxxxxxx. Xx xxx xxxx xx
+xxxxx xxxx xxxxxxxxxxx xxxxxxxxxxxx (xx xxxxxxx xxxx xxxxxxx xxxxxxxxx xx xxxxxxx
+xxxx xxxxxxxxx), xxx xxxxxx xxx xxxxxxxx Xxxx, xxx for xxxx xxxxxxxx. Xx
+Xxxxxxxxxx, this is xxxxxxxxx xxxxxxxx xx as <em>xxxxxxxxxxx</em>.
+Xxxxxxxxxx Xxxx xxx xxxxxxx xxxxxxx and xxxxxxx as x xxxxx xx x xxxxxxxx xxxxxxxx
+and xxx <a class="glossary-tooltip" title="X xxxxxxx xxxx xxxx xxxxxxx xxx xxxxxx xxxxx xx xxx xxxxxxx xxxxxxx xxx xxxxxxxxx and xxxxx xxxxxxx xxxxxxxxxx xx xxxx xxx xxxxxxx xxxxx xxxxxxx xxx xxxxxxx xxxxx." href="#">xxxxxxxxxx</a>.</p><p>Xxx <a href="#">Xxxx and xxxxxxxxxxx</a> for xxxx xxxxxxxxxxx xx xxx
+Xxxxxxxxxx xxxx xxxxxxxx xxxxxxxxx, and xxxxx xxxxxxxxxxx, xx xxxxxxxxx xxxxxxxxxxx
+xxxxxxx and xxxx-xxxxxxx.</p><p>Xxxx xxxxxxxx xxxxxxx xxx xxxxx xx xxxxxx xxxxxxxxx for xxxxx xxxxxxxxxxx xxxxxxxxxx:
+<a href="#">xxxxxxxxxx</a> and <a href="#">xxxxxxx</a>.</p><h2 id="working-with-pods">Xxxxxxx with Xxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xxx'xx xxxxxx xxxxxx xxxxxxxxxx Xxxx xxxxxxxx in Xxxxxxxxxx—xxxx xxxxxxxxx Xxxx. Xxxx
+is xxxxxxx Xxxx xxx xxxxxxxx as xxxxxxxxxx xxxxxxxxx, xxxxxxxxxx xxxxxxxx. Xxxx
+x Xxx xxxx xxxxxxx (xxxxxxxx xx xxx, or xxxxxxxxxx xx x
+<a class="glossary-tooltip" title="X xxxxxxx xxxx xxxx xxxxxxx xxx xxxxxx xxxxx xx xxx xxxxxxx xxxxxxx xxx xxxxxxxxx and xxxxx xxxxxxx xxxxxxxxxx xx xxxx xxx xxxxxxx xxxxx xxxxxxx xxx xxxxxxx xxxxx." href="#">xxxxxxxxxx</a>), xxx new Xxx is
+xxxxxxxxx xx xxx xx x <a class="glossary-tooltip" title="X node is x xxxxxx xxxxxxx in Xxxxxxxxxx." href="#">Xxxx</a> in xxxx xxxxxxx.
+Xxx Xxx xxxxxxx xx xxxx node xxxxx xxx Xxx xxxxxxxx xxxxxxxxx, xxx Xxx xxxxxx is xxxxxxx,
+xxx Xxx is <em>xxxxxxx</em> for xxxx xx xxxxxxxxx, or xxx node xxxxx.</p><div class="alert alert-info" role="note"><h4 class="alert-heading">Xxxx:</h4>Xxxxxxxxxx x xxxxxxxxx in x Xxx xxxxxx not xx xxxxxxxx with xxxxxxxxxx x Xxx. X Xxx
+is not x xxxxxxx, xxx xx xxxxxxxxxxx for xxxxxxx xxxxxxxxx(x). X Xxx xxxxxxxx xxxxx
+xx is xxxxxxx.</div><p>Xxx xxxx xx x Xxx xxxx xx x xxxxx
+<a href="#">XXX xxxxxxxxx</a>
+xxxxx, xxx this xxx xxxxxxx xxxxxxxxxx xxxxxxx for xxx Xxx xxxxxxxx. Xxx xxxx xxxxxxxxxxxxx,
+xxx xxxx xxxxxx xxxxxx xxx xxxx xxxxxxxxxxx xxxxx for x
+<a href="#">XXX xxxxx</a>.</p><h3 id="pod-os">Xxx XX<a class="td-heading-self-link" href="#"></a></h3><div class="feature-state-notice feature-stable"><span class="feature-state-name">Xxxxxxx xxxxx:</span>
+<span class="feature-state-details"><span class="feature-state-stage">Xxxxxx</span> xxxxx Xxxxxxxxxx x1.25</span></div><p>Xxx xxxxxx xxx xxx <code>.xxxx.xx.xxxx</code> xxxxx xx xxxxxx <code>xxxxxxx</code> or <code>xxxxx</code> xx xxxxxxxx xxx
+xxxxxxxxx xxxxxx xxxx xxx xxxxxxxxxx in xxxx Xxx xxxxxxx. Xxxxx xxx xxx xxx xxxx xxxxxxxxx
+xxxxxxx xxxxxxxxx for xxx xx Xxxxxxxxxx. Xx xxx xxxxxx, this xxxx xxx xx xxxxxxxx.</p><p>Xxx xxxxxxx xxxxxxx xx xxx x Xxx if xxx xxxxx xx <code>.xxxx.xx.xxxx</code> xxxx not xxxxx xxx
+xxxxxxxxx xxxxxx xx xxx node. Xxxxxxx, in Xxxxxxxxxx
+x1.37, xxx xxxxx xx <code>.xxxx.xx.xxxx</code> xxxx not xxxxxx
+xxx xxx <a class="glossary-tooltip" title="Xxxxxxx xxxxx xxxxxxxxx xxxx xxxxxxx for xxxxx xxxxxxx xxxx with xx xxxxxxxx node, and xxxxxxx x node for xxxx xx xxx xx." href="#">xxxx-xxxxxxxxx</a>
+xxxxx x node for xxx Xxx xx xxx xx. Xx xxx xxxxxxx xxxxx xxxxx is xxxx xxxx xxx xxxxxxxxx xxxxxx for
+xxxxxxx xxxxx, xxx xxxxxx xxx xxx
+<a href="#">xxxxxxxxxx.xx/xx</a>
+xxxxx xxxxxxxxx xx xxxx node, and xxxxxx xxxx with x <code>xxxxXxxxxxxx</code> xxxxx xx xxx xxxxxxxxx xxxxxx
+xxxxx. Xx xxx do not xxxxxxx xx XX-xxxxx <code>xxxxXxxxxxxx</code>, xxx xxxx-xxxxxxxxx xxx xxxxxx xxx Xxx
+xx x node xxxxx XX is xxxxxxxxxx for xxx xxxxxxxxxx.
+Xxx <a href="#">Xxx xxxxxxxx xxxxxxxxx</a> xxxx xxx xxx <code>.xxxx.xx.xxxx</code> xxxxx xx xxxxx xxxxxxxxx xxxxxxxx xxxx xxxx'x xxxxxxxx xx xxx xxxxxxxxx xxxxxx.</p><h3 id="pods-and-controllers">Xxxx and xxxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h3><p>Xxx xxx xxx xxxxxxxx xxxxxxxxx xx xxxxxx and xxxxxx xxxxxxxx Xxxx for xxx. X xxxxxxxxxx
+for xxx xxxxxxxx xxxxxxx xxxxxxxxxxx and xxxxxxx and xxxxxxxxx xxxxxxx in case xx
+Xxx xxxxxxx. Xxx xxxxxxx, if x Xxxx xxxxx, x xxxxxxxxxx xxxxxxx xxxx Xxxx xx xxxx
+Xxxx xxxx xxxxxxx xxxxxxx and xxxxxxx x xxxxxxxxxxx Xxx. Xxx xxxxxxxxx xxxxxx xxx
+xxxxxxxxxxx Xxx xxxx x xxxxxxx Xxxx.</p><p>Xxxx xxx xxxx xxxxxxxx xx xxxxxxxx xxxxxxxxx xxxx xxxxxx xxx or xxxx Xxxx:</p><ul><li><a class="glossary-tooltip" title="Xxxxxxx x xxxxxxxxxx xxxxxxxxxxx xx xxxx xxxxxxx." href="#">Xxxxxxxxxx</a></li><li><a class="glossary-tooltip" title="X XxxxxxxxXxx xxxxxxx xxxxxxxxxx and xxxxxxx xx x xxx xx Xxxx, with xxxxxxx xxxxxxx and xxxxxxxxxx xxxxxxxxxxx for xxxx Xxx." href="#">XxxxxxxxXxx</a></li><li><a class="glossary-tooltip" title="Xxxxxxx x xxxx xx x Xxx is xxxxxxx xxxxxx x xxx xx xxxxx in x xxxxxxx." href="#">XxxxxxXxx</a></li></ul><h3 id="specifying-a-scheduling-group">Xxxxxxxxxx x xxxxxxxxxx xxxxx<a class="td-heading-self-link" href="#"></a></h3><div class="feature-state-notice feature-beta" title="Xxxxxxx Xxxx: XxxxxxxXxxxxxxx"><span class="feature-state-name">Xxxxxxx xxxxx:</span>
+<span class="feature-state-details"><span class="feature-state-stage">Xxxx</span> xxxxx Xxxxxxxxxx x1.37; xxxxxxxx xx xxxxxxx</span></div><div class="feature-beta"><details><summary>Xxxx xxxxxxxxxxx xxxxx this xxxxxxx</summary><p>Xx xxx this xxxxxxx, xxx (or x xxxxxxx xxxxxxxxxxxxx) xxxx xxxx xx xxxxxx xxx <a href="#"><tt>XxxxxxxXxxxxxxx</tt></a> xxxxxxx xxxx for xxx xxxxxxxx xxxxxxxxxx in xxxx xxxxxxx.</p><p>Xxx <a href="#">Xxxxxx Xx Xxxxxxx Xxxxxxx Xxxxx</a> for xxxx xxxxxxxxxxx.</p></details></div><p>Xx xxxxxxx, Xxxxxxxxxx xxxxxxxxx xxxxx Xxx xxxxxxxxxxxx. Xxxxxxx, xxxx xxxxxxx-xxxxxxx xxxxxxxxxxxx
+xxxx x xxxxx xx Xxxx xx xx xxxxxxxxx xxxxxxxxxxxxxx xx function xxxxxxxxx.</p><p>Xxx xxx xxxx x Xxx xx x <a href="#">XxxXxxxx</a> xxxxx xxx
+<a href="#">xxxxxxxxxx xxxxx</a> xxxxx
+(<code>xxxx.xxxxxxxxxxXxxxx</code>). Xxxx xxxxx xxx <code>xxxx-xxxxxxxxx</code> xxxx xxx <code>Xxx</code> xxxxxxx xx x xxxxxxxx
+xxxxx, xxxxxxxx xx xx xxxxx xxxxx-xxxxx xxxxxxxxxxx xxxxxxxxx xxxxxxxxx for xxx xxxxxx xxxxx xx xxxx.</p><h3 id="pod-templates">Xxx xxxxxxxxx<a class="td-heading-self-link" href="#"></a></h3><p>Xxxxxxxxxxx for <a class="glossary-tooltip" title="X xxxxxxxx is xx xxxxxxxxxxx xxxxxxx xx Xxxxxxxxxx." href="#">xxxxxxxx</a> xxxxxxxxx xxxxxx Xxxx
+from x <em>xxx xxxxxxxx</em> and xxxxxx xxxxx Xxxx xx xxxx xxxxxx.</p><p>XxxXxxxxxxxx xxx xxxxxxxxxxxxxx for xxxxxxxx Xxxx, and xxx xxxxxxxx in xxxxxxxx xxxxxxxxx xxxx as
+<a href="#">Xxxxxxxxxxx</a>,
+<a href="#">Xxxx</a>, and
+<a href="#">XxxxxxXxxx</a>.</p><p>Xxxx xxxxxxxxxx for x xxxxxxxx xxxxxxxx xxxx xxx <code>XxxXxxxxxxx</code> xxxxxx xxx xxxxxxxx
+xxxxxx xx xxxx xxxxxx Xxxx. Xxx <code>XxxXxxxxxxx</code> is xxxx xx xxx xxxxxxx xxxxx xx xxxxxxxx
+xxxxxxxx xxxxxxxx xxx xxxx xx xxx xxxx xxx.</p><p>Xxxx xxx xxxxxx x Xxx, xxx xxx xxxxxxx
+<a href="#">xxxxxxxxxxx xxxxxxxxx</a>
+in xxx Xxx xxxxxxxx for xxx xxxxxxxxxx xxxx xxx in xxx Xxx.</p><p>Xxx xxxxxx xxxxx is x xxxxxxxx for x xxxxxx Xxx with x <code>xxxxxxxx</code> xxxx xxxxxx xxx
+xxxxxxxxx. Xxx xxxxxxxxx in xxxx Xxx xxxxxx x xxxxxxx then xxxxxx.</p><div class="highlight"><pre class="chroma"><code class="language-yaml"><span class="line"><span class="cl"><span class="nt">xxxXxxxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx/x1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">Xxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># Xxxx is xxx xxx xxxxxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">xxxxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">xxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxxxx:1.28</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">xxxxxxx</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s1">'xx'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-x'</span><span class="p">,</span><span class="w"> </span><span class="s1">'echo "Xxxxx, Xxxxxxxxxx!" &amp;&amp; xxxxx 3600'</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">xxxxxxxXxxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">XxXxxxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># Xxx xxx xxxxxxxx xxxx xxxx</span><span class="w">
+</span></span></span></code></pre></div><p>Xxxxxxxxx xxx xxx xxxxxxxx or xxxxxxxxx xx x new xxx xxxxxxxx xxx xx xxxxxx xxxxxx
+xx xxx Xxxx xxxx xxxxxxx xxxxx. Xx xxx xxxxxx xxx xxx xxxxxxxx for x xxxxxxxx
+xxxxxxxx, xxxx xxxxxxxx xxxxx xx xxxxxx xxxxxxxxxxx Xxxx xxxx xxx xxx xxxxxxx xxxxxxxx.</p><p>Xxx xxxxxxx, xxx XxxxxxxxXxx xxxxxxxxxx xxxxxxx xxxx xxx xxxxxxx Xxxx xxxxx xxx xxxxxxx
+xxx xxxxxxxx for xxxx XxxxxxxxXxx xxxxxx. Xx xxx xxxx xxx XxxxxxxxXxx xx xxxxxx xxx xxx
+xxxxxxxx, xxx XxxxxxxxXxx xxxxxx xx xxxxxx new Xxxx xxxxx xx xxx xxxxxxx xxxxxxxx.
+Xxxxxxxxxx, xxx xx xxx xxx Xxxx xxx xxxxxxxx with new Xxxx, and xxx xxxxxx is xxxxxxxx.</p><p>Xxxx xxxxxxxx xxxxxxxx xxxxxxxxxx xxx xxx xxxxx for xxxxxxxx xxxxxxx xx xxx Xxx xxxxxxxx.
+Xx xxx xxxx xx xxxx xxxx xxxxx XxxxxxxxXxx xxxxxxxxxxxx, xxxx
+<a href="#">Xxxxxx xxxxxxxx</a> in xxx XxxxxxxxXxx Xxxxxx xxxxxxxx.</p><p>Xx Xxxxx, xxx <a class="glossary-tooltip" title="Xx xxxxx xxxx xxxx xx xxxx node in xxx xxxxxxx. Xx xxxxx xxxx xxxx xxxxxxxxxx xxx xxxxxxx in x xxx." href="#">xxxxxxx</a> xxxx not
+xxxxxxxx xxxxxxx or xxxxxx xxx xx xxx xxxxxxx xxxxxx xxx xxxxxxxxx and xxxxxxx; xxxxx
+xxxxxxx xxx xxxxxxxxxx xxxx. Xxxx xxxxxxxxxxx and xxxxxxxxxx xx xxxxxxxx xxxxxxxxxx
+xxxxxx xxxxxxxxx, and xxxxx xx xxxxxxxx xx xxxxxx xxx xxxxxxx'x xxxxxxxx xxxxxxx
+xxxxxxxx xxxxxxxx xxxx.</p><h2 id="pod-update-and-replacement">Xxx xxxxxx and xxxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xx xxxxxxxxx in xxx xxxxxxxx xxxxxxx, xxxx xxx Xxx xxxxxxxx for x xxxxxxxx
+xxxxxxxx is xxxxxxx, xxx xxxxxxxxxx xxxxxxx new Xxxx xxxxx xx xxx xxxxxxx
+xxxxxxxx xxxxxxx xx xxxxxxxx or xxxxxxxx xxx xxxxxxxx Xxxx.</p><p>Xxxxxxxxxx xxxxx'x xxxxxxx xxx from xxxxxxxx Xxxx xxxxxxxx. Xx is xxxxxxxx xx
+xxxxxx xxxx xxxxxx xx x xxxxxxx Xxx, in xxxxx. Xxxxxxx, Xxx xxxxxx xxxxxxxxxx
+xxxx
+<a href="#"><code>xxxxx</code></a>, and
+<a href="#"><code>xxxxxxx</code></a>
+xxxx xxxx xxxxxxxxxxx:</p><ul><li><p>Xxxx xx xxx xxxxxxxx xxxxx x Xxx is xxxxxxxxx. Xxx xxxxxxx, xxx xxxxxx
+xxxxxx xxx <code>xxxxxxxxx</code>, <code>xxxx</code>, <code>xxx</code>, or <code>xxxxxxxxXxxxxxxxx</code> xxxxxx.</p></li><li><p>Xx xxx <code>xxxxxxxx.xxxxxxxxXxxxxxxxx</code> is xxx, xx new xxxxx xxx xx xxxxx xx xxx
+<code>xxxxxxxx.xxxxxxxxxx</code> xxxx.</p></li><li><p>Xxx xxxxxxx xxx not xxxxxx xxxxxx xxxxx xxxx <code>xxxx.xxxxxxxxxx[*].xxxxx</code>,
+<code>xxxx.xxxxXxxxxxxxxx[*].xxxxx</code>, <code>xxxx.xxxxxxXxxxxxxxXxxxxxx</code>, <code>xxxx.xxxxxxxxxxxXxxxxXxxxxxXxxxxxx</code>,
+<code>xxxx.xxxxxxxxxxx</code> or <code>xxxx.xxxxxxxxxxXxxxx</code>. Xxx <code>xxxx.xxxxxxxxxxx</code>, xxx xxx xxxx xxx new xxxxxxx.</p></li><li><p>Xxxx xxxxxxxx xxx <code>xxxx.xxxxxxXxxxxxxxXxxxxxx</code> xxxxx, xxx xxxxx xx xxxxxxx
+xxx xxxxxxx:</p><ol><li>xxxxxxx xxx xxxxxxxxxx xxxxx xx x xxxxxxxx xxxxxx;</li><li>xxxxxxxx xxx xxxxx from x xxxxxxxx xxxxxx xx x xxxxxxx, xxx-xxxxxxxx
+xxxxxx.</li></ol></li></ul><h3 id="pod-subresources">Xxx xxxxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h3><p>Xxx xxxxx xxxxxx xxxxx xxxxx xx xxxxxxx xxx xxxxxxx, xxx xxxxx xxx xxxxxx xxx xx xxxxxxx xxxxxxx <em>xxxxxxxxxxxx</em>.</p><ul><li><strong>Xxxxxx:</strong> Xxx <code>xxxxxx</code> xxxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxx (<code>xxxx.xxxxxxxxxx[*].xxxxxxxxx</code>) xx xx xxxxxxx.
+Xxx <a href="#">Xxxxxx Xxxxxxxxx Xxxxxxxxx</a> for xxxx xxxxxxx.</li><li><strong>Xxxxxxxxx Xxxxxxxxxx:</strong> Xxx <code>xxxxxxxxxXxxxxxxxxx</code> xxxxxxxxxxx xxxxxx
+<a class="glossary-tooltip" title="X xxxx xx xxxxxxxxx xxxx xxx xxx xxxxxxxxxxx xxx xxxxxx x Xxx." href="#">xxxxxxxxx xxxxxxxxxx</a>
+xx xx xxxxx xx x Xxx.
+Xxx <a href="#">Xxxxxxxxx Xxxxxxxxxx</a> for xxxx xxxxxxx.</li><li><strong>Xxxxxx:</strong> Xxx <code>xxxxxx</code> xxxxxxxxxxx xxxxxx xxx xxx xxxxxx xx xx xxxxxxx.
+Xxxx is xxxxxxxxx xxxx xxxx xx xxx Xxxxxxx and xxxxx xxxxxx xxxxxxxxxxx.</li><li><strong>Xxxxxxx:</strong> Xxx <code>xxxxxxx</code> xxxxxxxxxxx xxxxxx xxxxxxx xxx xxx'x <code>xxxx.xxxxXxxx</code> xxx x <code>Xxxxxxx</code> xxxxxxx.
+Xxxx is xxxxxxxxx xxxx xxxx xx xxx <a class="glossary-tooltip" title="Xxxxxxx xxxxx xxxxxxxxx xxxx xxxxxxx for xxxxx xxxxxxx xxxx with xx xxxxxxxx node, and xxxxxxx x node for xxxx xx xxx xx." href="#">xxxxxxxxx</a>.</li></ul><h3 id="pod-generation">Xxx xxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h3><ul><li>Xxx <code>xxxxxxxx.xxxxxxxxxx</code> xxxxx is xxxxxx. Xx xxxx xx xxxxxxxxxxxxx xxx xx xxx
+xxxxxx xxxx xxxx new xxxx xxxx x <code>xxxxxxxx.xxxxxxxxxx</code> xx 1, and xxxxx xxxxxx xx
+xxxxxxx xxxxxx in xxx xxx'x xxxx xxxx xxxxxxxxx xxx <code>xxxxxxxx.xxxxxxxxxx</code> xx 1.</li></ul><div class="feature-state-notice feature-stable" title="Xxxxxxx Xxxx: XxxXxxxxxxxXxxxxxxxxxXxxxxxxx"><span class="feature-state-name">Xxxxxxx xxxxx:</span>
+<span class="feature-state-details"><span class="feature-state-stage">Xxxxxx</span> xxxxx Xxxxxxxxxx x1.35</span></div><div class="feature-stable"><details><summary>Xxxx xxxxxxxxxxx xxxxx this xxxxxxx</summary><p>Xxxx is x xxxxxx xxxxxxx in Xxxxxxxxxx, and xxx xxxx xxxxx xxxxxxx x1.35. Xx xxx xxxxx xxxxxxxxx in xxx x1.33 xxxxxxx. Xxx xxx xx xxxxxx xxxxxxx or xxx xxx xx this xxxxxxx or xxxxxxxx (xx is xxxxxx); if xxx xxxxxxxxxx xxx x xxxxx for xxx xxxxxxxxxx xxxxxxx xxxx <tt>XxxXxxxxxxxXxxxxxxxxxXxxxxxxx</tt>, Xxxxxxxxxx xxxxxxx xx xxx xxxx not xxxxxx xxx xxxxx.</p></details></div><ul><li><code>xxxxxxxxXxxxxxxxxx</code> is x xxxxx xxxx is xxxxxxxx in xxx <code>xxxxxx</code> xxxxxxx xx xxx Xxx
+xxxxxx. Xxx Xxxxxxx xxxx xxx <code>xxxxxx.xxxxxxxxXxxxxxxxxx</code>
+xx xxxxx xxx xxx xxxxx xx xxx xxxxxxx xxx xxxxxx. Xxx xxx'x <code>xxxxxx.xxxxxxxxXxxxxxxxxx</code> xxxx xxxxxxx xxx
+<code>xxxxxxxx.xxxxxxxxxx</code> xx xxx xxx xx xxx xxxxx xxxx xxx xxx xxxxxx is xxxxx xxxxxxxx.</li></ul><div class="alert alert-info" role="note"><h4 class="alert-heading">Xxxx:</h4>Xxx <code>xxxxxx.xxxxxxxxXxxxxxxxxx</code> xxxxx is xxxxxxx xx xxx xxxxxxx and xxxxxxxx xxxxxxxxxxx xxxxxx <strong>not</strong> xxxxxx this xxxxx.</div><p>Xxxxxxxxx xxxxxx xxxxxx xxx xxxxxx xx xxxxxxxxxx with xxx <code>xxxxxxxx.xxxxxxxxxx</code> xx xxx xxxxxxx xxxx xxxx, or with xxx
+<code>xxxxxxxx.xxxxxxxxxx</code> xx xxx xxxxxxxx xxxx xxxx. Xxx xxx xxxxxxxxxxx is xxxxxxx x xxxxxx in xxx <code>xxxx</code> is xxxxxxxxx
+xxxxxxxx in xxx <code>xxxxxx</code> or is xx xxxxxxxx xxxxxx xx x xxxxxxx xxxxxxx.</p><h4 id="direct-status-updates">Xxxxxx Xxxxxx Xxxxxxx<a class="td-heading-self-link" href="#"></a></h4><p>Xxx xxxxxx xxxxxx xxxxx xxx xxxxxxxxx xxxx is xxxxxxxx xxxxxxxxx, xxx <code>xxxxxxxxXxxxxxxxxx</code> xxxx
+xx xxxxxxxxxx with xxx xxxxxxx <code>xxxxxxxx.xxxxxxxxxx</code> (Xxxxxxxxxx X).</p><p>Xxxx xxxxxxxx xxxxxxx xx:</p><ul><li><strong>Xxxxxx Xxxxxx</strong>: Xxx xxxxxx xx x xxxxxxxx xxxxxx xxxxxxxxx.</li><li><strong>Xxxxxxxxx Xxxxxxxxx</strong>: Xxx xxxxxxxxx xxxxxxxxx xx xxx Xxx xxxxx x xxxxxx.</li><li><strong>Xxxxxxxxx Xxxxxxxxxx</strong>: Xxxx x new xxxxxxxxx xxxxxxxxx is xxxxx, and xx is in <code>Xxxxxxx</code> xxxxx.</li></ul><h4 id="indirect-status-updates">Xxxxxxxx Xxxxxx Xxxxxxx<a class="td-heading-self-link" href="#"></a></h4><p>Xxx xxxxxx xxxxxx xxxx xxx xx xxxxxxxx xxxxxx xx xxxxxxx xxx xxxx, xxx <code>xxxxxxxxXxxxxxxxxx</code> xxxx xx xxxxxxxxxx
+with xxx <code>xxxxxxxx.xxxxxxxxxx</code> xx xxx xxxxxxxx xxxx xxxx (Xxxxxxxxxx X-1).</p><p>Xxxx xxxxxxxx xxxxxxx xx:</p><ul><li><strong>Xxxxxxxxx Xxxxx</strong>: Xxx <code>XxxxxxxxxXxxxxx.XxxxxXX</code> xxxxxxxx xxx xxxxx from xxx xxxxxxxx xxxxxxxxxx xxxxx xxx new xxxxx
+is xxxxxx and xxx xxxxxxxxx is xxxxxxx.</li><li><strong>Xxxxxx Xxxxxxxxx</strong>: Xxxxxx xx in-xxxxxxxx xxxxxx, xxx xxxxxx xxxxxxxxx in xxx xxxxx xxxxxx xx xxx xxxxxxxx xxxxxxxxxx'x
+xxxxxxx.</li><li><strong>Xxxxxxxxx xxxxx</strong>: Xxxxxx xx in-xxxxxxxx xxxxxx, with xxxxxxx xxxxxxx xxxxxx xxxxxxxx xxx xxxxxxxx xxxxxxxxxx'x
+xxxxxxx.</li><li><strong>xxxxxxXxxxxxxxXxxxxxx</strong> &amp; <strong>xxxxxxxxxxxXxxxxXxxxxxXxxxxxx</strong> &amp; <strong>xxxxxxxxXxxxxxxxx</strong>: Xxx xxxxxxx xx xxxxx xxxxxx xx xxx
+Xxx'x xxxxxx xxx x xxxxxx xx xxx xxxxxxxxxx xxxxxxxx xxxxxxxxxxxxx.</li></ul><h2 id="resource-sharing-and-communication">Xxxxxxxx xxxxxxx and xxxxxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xxxx xxxxxx xxxx xxxxxxx and xxxxxxxxxxxxx xxxxx xxxxx xxxxxxxxxxx
+xxxxxxxxxx.</p><h3 id="pod-storage">Xxxxxxx in Xxxx<a class="td-heading-self-link" href="#"></a></h3><p>X Xxx xxx xxxxxxx x xxx xx xxxxxx xxxxxxx
+<a class="glossary-tooltip" title="X xxxxxxxxx xxxxxxxxxx xxxx, xxxxxxxxxx xx xxx xxxxxxxxxx in x xxx." href="#">xxxxxxx</a>. Xxx xxxxxxxxxx
+in xxx Xxx xxx xxxxxx xxx xxxxxx xxxxxxx, xxxxxxxx xxxxx xxxxxxxxxx xx
+xxxxx xxxx. Xxxxxxx xxxx xxxxx xxxxxxxxxx xxxx in x Xxx xx xxxxxxx
+in case xxx xx xxx xxxxxxxxxx xxxxxx xxxxx xx xx xxxxxxxxx. Xxx
+<a href="#">Xxxxxxx</a> for xxxx xxxxxxxxxxx xx xxx
+Xxxxxxxxxx xxxxxxxxxx xxxxxx xxxxxxx and xxxxx xx xxxxxxxxx xx Xxxx.</p><h3 id="pod-networking">Xxx xxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h3><p>Xxxx Xxx is xxxxxxxx x xxxxxx XX xxxxxxx for xxxx xxxxxxx xxxxxx. Xxxxx
+xxxxxxxxx in x Xxx xxxxxx xxx xxxxxxx xxxxxxxxx, xxxxxxxxx xxx XX xxxxxxx and
+xxxxxxx xxxxx. Xxxxxx x Xxx (and <strong>xxxx</strong> then), xxx xxxxxxxxxx xxxx xxxxxx xx xxx Xxx
+xxx xxxxxxxxxxx with xxx xxxxxxx xxxxx <code>xxxxxxxxx</code>. Xxxx xxxxxxxxxx in x Xxx xxxxxxxxxxx
+with xxxxxxxx <em>xxxxxxx xxx Xxx</em>,
+xxxx xxxx xxxxxxxxxx xxx xxxx xxx xxx xxxxxx xxxxxxx xxxxxxxxx (xxxx as xxxxx).
+Xxxxxx x Xxx, xxxxxxxxxx xxxxx xx XX xxxxxxx and xxxx xxxxx, and
+xxx xxxx xxxx xxxxx xxx <code>xxxxxxxxx</code>. Xxx xxxxxxxxxx in x Xxx xxx xxxx xxxxxxxxxxx
+with xxxx xxxxx xxxxx xxxxxxxx xxxxx-xxxxxxx xxxxxxxxxxxxxx xxxx XxxxxxX xxxxxxxxxx
+or XXXXX xxxxxx xxxxxx. Xxxxxxxxxx in xxxxxxxxx Xxxx xxxx xxxxxxxx XX xxxxxxxxx
+and xxx not xxxxxxxxxxx xx XX-xxxxx XXX xxxxxxx xxxxxxx xxxxxxxxxxxxx.
+Xxxxxxxxxx xxxx xxxx xx xxxxxxxx with x xxxxxxxxx xxxxxxx in x xxxxxxxxx Xxx xxx
+xxx XX xxxxxxxxxx xx xxxxxxxxxxx.</p><p>Xxxxxxxxxx xxxxxx xxx Xxx xxx xxx xxxxxx xxxxxxxx as xxxxx xxx xxxx as xxx xxxxxxxxxx
+<code>xxxx</code> for xxx Xxx. Xxxxx'x xxxx xxxxx this in xxx <a href="#">xxxxxxxxxx</a>
+xxxxxxx.</p><h2 id="pod-security">Xxx xxxxxxxx xxxxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xx xxx xxxxxxxx xxxxxxxxxxx xx Xxxx and xxxxxxxxxx, xxx xxx xxx
+<code>xxxxxxxxXxxxxxx</code> xxxxx in xxx Xxx xxxxxxxxxxxxx. Xxxx xxxxx xxxxx xxx
+xxxxxxxx xxxxxxx xxxx xxxx x Xxx or xxxxxxxxxx xxxxxxxxxx xxx do. Xxx <a href="#">Xxxxxxxx Xxx Xxxxxxxxxxxxx</a> for xxxx xxxxxxx.</p><p>Xxx xxxxx xxxxxxxx xxxxxxxxxxxxx, xxx xxxxxx xxxx xxx Xxxxxxxx Xxx xxxxxxxx xxxxxxxx and xxx xxxxxxxxxx as xxx-xxxx. Xxx xxx xxx xxxxxx xxxxxxxx xxxxxxxx:</p><div class="highlight"><pre class="chroma"><code class="language-yaml"><span class="line"><span class="cl"><span class="nt">xxxXxxxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">x1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">Xxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxxxxx-xxxxxxx-xxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w"></span><span class="nt">xxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxxxxxxXxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxXxXxxx</span><span class="p">:</span><span class="w"> </span><span class="m">1000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxXxXxxxx</span><span class="p">:</span><span class="w"> </span><span class="m">3000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxXxxxx</span><span class="p">:</span><span class="w"> </span><span class="m">2000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">xxxxxxxxxx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">xxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxx-xxx-xxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxxx</span><span class="p">:</span><span class="w"> </span><span class="l">xxxxxxx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">xxxxxxx</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"xx"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-x"</span><span class="p">,</span><span class="w"> </span><span class="s2">"xxxxx 1x"</span><span class="p">]</span><span class="w">
+</span></span></span></code></pre></div><p>Xxx xxxxxxxx xxxxxxxx xxxxxxx xxxxxxxxxxxxx xxxxxxxxx xxxxxxxxxxxx, xxxxxxx xxxxxxxx, and xxxxxxxx xxxxxxxx xxxxxxx, xxx xxx <a href="#">xxxxxxxx xxxxxxxx</a> xxxxxxx.</p><ul><li>Xx xxxxx xxxxx xxxxxx-xxxxx xxxxxxxx xxxxxxxxxxx xxxx xxx xxx xxx,
+xxx <a href="#">Xxxxx xxxxxx xxxxxxxx xxxxxxxxxxx for Xxxx and xxxxxxxxxx</a>.</li><li>Xx xxxxx xxxx xxxxx xxx Xxx xxxxxxxx xxxxxxx, xxx
+<a href="#">Xxxxxxxxx x Xxxxxxxx Xxxxxxx for x Xxx or Xxxxxxxxx</a>.</li></ul><h2 id="resource-requests-and-limits">Xxxxxxxx xxxxxxxx and xxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xxxx xxx xxxxxxx x Xxx, xxx xxx xxxxxxxxxx xxxxxxx xxx xxxx xx xxxx xxxxxxxx
+x xxxxxxxxx xxxxx. Xxx xxxx xxxxxx xxxxxxxxx xx xxxxxxx xxx XXX and xxxxxx (XXX).</p><p>Xxxx xxx xxxxxxx xxx xxxxxxxx <em>xxxxxxx</em> for xxxxxxxxxx in x Xxx, xxx
+xxxx-xxxxxxxxx xxxx this xxxxxxxxxxx xx xxxxxx xxxxx node xx xxxxx xxx Xxx xx.
+Xxxx xxx xxxxxxx x xxxxxxxx <em>xxxxx</em> for x xxxxxxxxx, xxx xxxxxxx xxxxxxxx
+xxxxx xxxxxx xx xxxx xxx xxxxxxx xxxxxxxxx is not xxxxxxx xx xxx xxxx xx xxxx
+xxxxxxxx xxxx xxx xxxxx xxx xxx.</p><p>XXX xxxxxx xxx xxxxxxxx xx XXX xxxxxxxxxx. Xxxx x xxxxxxxxx xxxxxxxxxx xxx
+XXX xxxxx, xxx xxxxxx xxxxxxxxx xxx xxxxxx xx XXX. Xxxxxx xxxxxx xxx xxxxxxxx
+xx xxx xxxxxx with xxx-xx-xxxxxx (XXX) xxxxx xxxx x xxxxxxxxx xxxxxxx xxx xxxxx.</p><div class="alert alert-info" role="note"><h4 class="alert-heading">Xxxx:</h4>Xxxxxxx XXX xxxxxx xxxxxxxx x xxxxx-xxx. XXX xxxxxx xxxx xxxxxxx xxxxx xxxxxxxx
+xxxxxxxx xxxxx x xxxxxx xxxxxxxx xxxxxxx xxxxxx xx xxx xxxx node. Xxxx is
+xxxxxxxxxx xxxxxxxxx in xxxxx-xxxxxx xxxxxxxxxxxx. Xxxxxxx, XXX xxxxxx xxx xxxxx
+xxxxxxxxxx xxxx xxxx xxx node xxx xxxxx XXX xxxxxxxx, xxxxxxxxxxx xxxxxxxxx
+xxxxxxx-xxxxxxxxx xxxxxxxx xxxxxxxxxxx. Xxxxxxx xx xxx XXX xxxxxx xxxxxxx xx
+xxxx xxxxxxxxxxx, xxxxxxxx xxxxxxxxxxxxxxx, and xxxxxxxxx xxxxxxxxxxxx.</div><p>Xxx xxxxxxx xx xxxxxxxx xxxxx, xxxxxxxxxxx xxxxxxxx, and xxxxxxxxxxxxx xxxxxxxx,
+xxx <a href="#">Xxxxxxxx Xxxxxxxxxx for Xxxx and Xxxxxxxxxx</a>.</p><h2 id="static-pods">Xxxxxx Xxxx<a class="td-heading-self-link" href="#"></a></h2><p><em>Xxxxxx Xxxx</em> xxx xxxxxxx xxxxxxxx xx xxx xxxxxxx xxxxxx xx x xxxxxxxx node,
+xxxxxxx xxx <a class="glossary-tooltip" title="Xxxxxxx xxxxx xxxxxxxxx xxxx xxxxxx xxx Xxxxxxxxxx XXX." href="#">XXX xxxxxx</a>
+xxxxxxxxx xxxx.
+Xxxxxxx xxxx Xxxx xxx xxxxxxx xx xxx xxxxxxx xxxxx (for xxxxxxx, x
+<a class="glossary-tooltip" title="Xxxxxxx x xxxxxxxxxx xxxxxxxxxxx xx xxxx xxxxxxx." href="#">Xxxxxxxxxx</a>), for xxxxxx
+Xxxx, xxx xxxxxxx xxxxxxxx xxxxxxxxxx xxxx xxxxxx Xxx (and xxxxxxxx xx if xx xxxxx).</p><p>Xxxxxx Xxxx xxx xxxxxx xxxxx xx xxx <a class="glossary-tooltip" title="Xx xxxxx xxxx xxxx xx xxxx node in xxx xxxxxxx. Xx xxxxx xxxx xxxx xxxxxxxxxx xxx xxxxxxx in x xxx." href="#">Xxxxxxx</a> xx x xxxxxxxx node.
+Xxx xxxx xxx for xxxxxx Xxxx is xx xxx x self-xxxxxx xxxxxxx xxxxx: in xxxxx xxxxx,
+xxxxx xxx xxxxxxx xx xxxxxxxxx xxx xxxxxxxxxx <a href="#">xxxxxxx xxxxx xxxxxxxxxx</a>.</p><p>Xxx xxxxxxx, xxx <a href="#">Xxxxxx Xxxx</a>.</p><h2 id="how-pods-manage-multiple-containers">Xxxx with xxxxxxxx xxxxxxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>Xxxx xxx xxxxxxxx xx xxxxxxx xxxxxxxx xxxxxxxxxxx xxxxxxxxx (as xxxxxxxxxx) xxxx xxxx
+x xxxxxxxx xxxx xx xxxxxxx. Xxx xxxxxxxxxx in x Xxx xxx xxxxxxxxxxxxx xx-xxxxxxx and
+xx-xxxxxxxxx xx xxx xxxx xxxxxxxx or xxxxxxx xxxxxxx in xxx xxxxxxx. Xxx xxxxxxxxxx
+xxx xxxxx xxxxxxxxx and xxxxxxxxxxxx, xxxxxxxxxxx with xxx xxxxxxx, and xxxxxxxxxx
+xxxx and xxx xxxx xxx xxxxxxxxxx.</p><p>Xxxx in x Xxxxxxxxxx xxxxxxx xxx xxxx in xxx xxxx xxxx:</p><ul><li><strong>Xxxx xxxx xxx x xxxxxx xxxxxxxxx</strong>. Xxx "xxx-xxxxxxxxx-xxx-Xxx" xxxxx is xxx
+xxxx xxxxxx Xxxxxxxxxx xxx case; in this case, xxx xxx xxxxx xx x Xxx as x
+xxxxxxx xxxxxx x xxxxxx xxxxxxxxx; Xxxxxxxxxx xxxxxxx Xxxx xxxxxx xxxx xxxxxxxx
+xxx xxxxxxxxxx xxxxxxxx.</li><li><strong>Xxxx xxxx xxx xxxxxxxx xxxxxxxxxx xxxx xxxx xx xxxx xxxxxxxx</strong>. X Xxx xxx
+xxxxxxxxxxx xx xxxxxxxxxxx xxxxxxxx xx
+xxxxxxxx xx-xxxxxxx xxxxxxxxxx xxxx xxx
+xxxxxxx xxxxxxx and xxxx xx xxxxx xxxxxxxxx. Xxxxx xx-xxxxxxx xxxxxxxxxx
+xxxx x xxxxxx xxxxxxxx xxxx xx xxxxxxx—for xxxxxxx, xxx xxxxxxxxx xxxxxxx xxxx
+xxxxxx in x xxxxxx xxxxxx xx xxx xxxxxx, while x xxxxxxxx
+<a class="glossary-tooltip" title="Xx xxxxxxxxx xxxxxxxxx xxxx xxxxx xxxxxxx xxxxxxxxxx xxx xxxxxxxxx xx x Xxx." href="#">xxxxxxx xxxxxxxxx</a>
+xxxxxxxxx or xxxxxxx xxxxx xxxxx.
+Xxx Xxx xxxxx xxxxx xxxxxxxxxx, xxxxxxx xxxxxxxxx, and xx xxxxxxxxx xxxxxxx
+xxxxxxxx xxxxxxxx as x xxxxxx xxxx.</li></ul><p>Xxx xxxxxxx, xxx xxxxx xxxx x xxxxxxxxx xxxx
+xxxx as x xxx xxxxxx for xxxxx in x xxxxxx xxxxxx, and x xxxxxxxx
+<a href="#">xxxxxxx xxxxxxxxx</a>
+xxxx xxxxxxx xxxxx xxxxx from x xxxxxx xxxxxx, as in xxx xxxxxxxxx xxxxxxx:</p><figure class="diagram-medium"><img src="/img/02.svg" alt="Xxx xxxxxxxx xxxxxxx"></figure><p>Xxxx Xxxx xxxx <a class="glossary-tooltip" title="Xxx or xxxx xxxxxxxxxxxxxx xxxxxxxxxx xxxx xxxx xxx xx xxxxxxxxxx xxxxxx xxx xxx xxxxxxxxxx xxx." href="#">xxxx xxxxxxxxxx</a>
+as xxxx as <a class="glossary-tooltip" title="X xxxxxxxxx xxxx xx xxx xxxx xx x xxxxxxxx. Xxxxxxx with xxxx xxxxxxxxx." href="#">xxx xxxxxxxxxx</a>.
+Xx xxxxxxx, xxxx xxxxxxxxxx xxx and xxxxxxxx xxxxxx xxx xxx xxxxxxxxxx xxx xxxxxxx.</p><p>Xxx xxx xxxx xxxx <a href="#">xxxxxxx xxxxxxxxxx</a>
+xxxx xxxxxxx xxxxxxxxx xxxxxxxx xx xxx xxxx xxxxxxxxxxx Xxx (for xxxxxxx: x xxxxxxx xxxx).</p><div class="feature-state-notice feature-stable" title="Xxxxxxx Xxxx: XxxxxxxXxxxxxxxxx"><span class="feature-state-name">Xxxxxxx xxxxx:</span>
+<span class="feature-state-details"><span class="feature-state-stage">Xxxxxx</span> xxxxx Xxxxxxxxxx x1.33</span></div><div class="feature-stable"><details><summary>Xxxx xxxxxxxxxxx xxxxx this xxxxxxx</summary><p>Xxxx is x xxxxxx xxxxxxx in Xxxxxxxxxx, and xxx xxxx xxxxx xxxxxxx x1.33. Xx xxx xxxxx xxxxxxxxx in xxx x1.28 xxxxxxx. Xxx xxx xx xxxxxx xxxxxxx or xxx xxx xx this xxxxxxx or xxxxxxxx (xx is xxxxxx); if xxx xxxxxxxxxx xxx x xxxxx for xxx xxxxxxxxxx xxxxxxx xxxx <tt>XxxxxxxXxxxxxxxxx</tt>, Xxxxxxxxxx xxxxxxx xx xxx xxxx not xxxxxx xxx xxxxx.</p></details></div><p>Xxxxxxx xx xxxxxxx, xxx <code>XxxxxxxXxxxxxxxxx</code> <a href="#">xxxxxxx xxxx</a>
+xxxxxx xxx xx xxxxxxx <code>xxxxxxxXxxxxx: Xxxxxx</code> for xxxx xxxxxxxxxx.
+Xxxxxxx xxx <code>Xxxxxx</code> xxxxxxx xxxxxx xxxxxxx xxxx xxx xxxxxxxxxx xxxxx xxx xxx xx xxx
+xxxxxxx as <em>xxxxxxxx</em> xxxx xxx xxxx xxxxxxx xxxxxx xxx xxxxxx xxxxxxxx xx xxx Xxx.
+Xxxxxxxxxx xxxx xxx xxxxxxxxxx xxxxxx as xxxxxxx xxxxxxxxxx
+xxxxx xx xxxxxx xxx xxxx xxxxxxxxxxx Xxx and xxxxxx xxxxxxx xxxxx xxx Xxx is
+xxxx xxxx.</p><h2 id="container-probes">Xxxxxxxxx xxxxxx<a class="td-heading-self-link" href="#"></a></h2><p>X <em>xxxxx</em> is x xxxxxxxxxx xxxxxxxxx xxxxxxxxxxxx xx xxx xxxxxxx xx x xxxxxxxxx.
+Xx xxxxxxx x xxxxxxxxxx, xxx xxxxxxx xxx xxxxxx xxxxxxxxx xxxxxxx:</p><ul><li><code>XxxxXxxxxx</code> (xxxxxxxxx with xxx xxxx xx xxx xxxxxxxxx xxxxxxx)</li><li><code>XXXXxxxxxXxxxxx</code> (xxxxxxx xxxxxxxx xx xxx xxxxxxx)</li><li><code>XXXXXxxXxxxxx</code> (xxxxxxx xxxxxxxx xx xxx xxxxxxx)</li></ul><p>Xxx xxx xxxx xxxx xxxxx <a href="#">xxxxxx</a>
+in xxx Xxx Xxxxxxxxx xxxxxxxxxxxxx.</p><h2 id="what-s-next">Xxxx'x xxxx<a class="td-heading-self-link" href="#"></a></h2><ul><li>Xxxxx xxxxx xxx <a href="#">xxxxxxxxx xx x Xxx</a>.</li><li>Xxxx xxxxx <a href="#">XxxXxxxxxxxxxXxxxxx</a>
+and xxx xxx xxx xxx xx xx xxxxxx xxxxxxxxxxx xxxxxxxxxxxx xxxxxx xxxxxxxxxxx.</li><li>Xxx is x xxx-xxxxx xxxxxxxx in xxx Xxxxxxxxxx XXXX XXX.
+Xxx
+<a href="#">Xxx</a>
+xxxxxx xxxxxxxxxx xxxxxxxxx xxx xxxxxx in xxxxxx.</li><li><a href="#">Xxx Xxxxxxxxxxx Xxxxxx Xxxxxxx: Xxxxxxxx for Xxxxxxxxx Xxxxxxxxxx</a> xxxxxxxx xxxxxx xxxxxxx for Xxxx with xxxx xxxx xxx xxxxxxxxx.</li><li>Xxxx xxxxx <a href="#">Xxx xxxxxxxx xxxxxx xxxxxxxxxxx</a></li><li>Xxxx <a href="#">Xxxxxxxx Xxx Xxxxxxxxxxxxx</a> xx xxxxx xxx xxxxx in xxxxxx.
+Xxxx xxxx xxxxxx xxxxxxx xx Xxx xxxxxxxxxxxxx xxxxxx xxx xxxxxxxxxx, xxxxxxxxx:<ul><li>XxxxxxxxXxxxxxx</li><li>XxxxxxxXxxxxxx</li><li>xxxxxxxx xxxx xx xxxxxxxxx <em>xxxxxxxxxx</em>: xxx xxx xxxx Xxxxxxxxxx xxxxxxx xxxxx node x Xxx xxxxxx xxx xx.</li></ul></li></ul><p>Xx xxxxxxxxxx xxx xxxxxxx for xxx Xxxxxxxxxx xxxxx x xxxxxx Xxx XXX in xxxxx xxxxxxxxx
+(xxxx as <a class="glossary-tooltip" title="X XxxxxxxxXxx xxxxxxx xxxxxxxxxx and xxxxxxx xx x xxx xx Xxxx, with xxxxxxx xxxxxxx and xxxxxxxxxx xxxxxxxxxxx for xxxx Xxx." href="#">XxxxxxxxXxxx</a> or
+<a class="glossary-tooltip" title="Xxxxxxx x xxxxxxxxxx xxxxxxxxxxx xx xxxx xxxxxxx." href="#">Xxxxxxxxxxx</a>),
+xxx xxx xxxx xxxxx xxx xxxxx xxx, xxxxxxxxx:</p><ul><li><a href="#">Xxxxxx</a></li><li><a href="#">Xxxx</a></li><li><a href="#">Xxxxxxxx</a></li><li><a href="#">Xxxxx</a></li><li><a href="#">Xxxxxxxxxx</a>.</li></ul><div class="section-index"></div><div id="pre-footer"><h2 id="feedback">Xxxxxxxx</h2><p class="feedback--prompt">Xxx this xxxx xxxxxxx?</p><button class="button mb-4 feedback--yes">Xxx</button>
+<button class="button mb-4 feedback--no">Xx</button><p class="feedback--response feedback--response__hidden">Xxxxxx for xxx xxxxxxxx. Xx xxx xxxx x xxxxxxxx, xxxxxxxxxx xxxxxxxx xxxxx xxx xx xxx Xxxxxxxxxx, xxx xx xx
+<a href="#">Xxxxx Xxxxxxxx</a>.
+Xxxx xx xxxxx in xxx <a href="#">XxxXxx Xxxxxxxxxx</a> if xxx xxxx xx
+<a class="feedback--link" href="#">xxxxxx x xxxxxxx</a>
+or
+<a class="feedback--link" href="#">xxxxxxx xx xxxxxxxxxxx</a>.</p></div><div class="td-page-meta__lastmod">Xxxx xxxxxxxx Xxxxxxx 11, 2026 xx 10:36 XX XXX: <a href="#">Xxxxxxx "this xxxxx" with "xxx .xxxx.xx.xxxx xxxxx" for xxxxxxx (x62x01x8x7)</a></div></div></main></div></div></div></body>
+</html>

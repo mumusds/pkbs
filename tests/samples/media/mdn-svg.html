@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx (XXXX) - XXXX | XXX</title><link rel="canonical" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS"></head>
+<body class="page-layout">
+        <ul class="a11y-menu">
+      <li>
+        <a href="#">Xxxx xx xxxx xxxxxxx</a>
+      </li>
+      <li>
+        <a href="#">Xxxx xx xxxxxx</a>
+      </li>
+    </ul>
+        <div class="page-layout__banner">
+          <mdn-placement-top></mdn-placement-top>
+        </div>
+        <header class="page-layout__header">
+          
+      
+      <mdn-search-modal id="mdn-search"></mdn-search-modal>
+     
+      <div class="breadcrumbs-bar">
+        <mdn-toggle-sidebar></mdn-toggle-sidebar> 
+      <ol class="breadcrumbs">
+        
+            <li>
+              <a href="#"><span>Xxx</span></a>
+              
+            </li>
+          
+            <li>
+              <a href="#"><span>XXXX</span></a>
+              
+            </li>
+          
+            <li>
+              <a href="#"><span>Xxxxxx</span></a>
+              
+            </li>
+          
+            <li>
+              <a href="#"><span>Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx (XXXX)</span></a>
+              
+            </li>
+          
+      </ol>
+    
+        <mdn-collection-save-button></mdn-collection-save-button>
+        <mdn-color-theme></mdn-color-theme>
+        <mdn-language-switcher></mdn-language-switcher>
+      </div>
+    
+        </header>
+        <div class="page-layout__main">
+      <div class="layout__2-sidebars-inline reference-layout">
+        <main id="content" class="layout__content">
+          <div class="layout__header reference-layout__header">
+            
+            
+            <mdn-survey></mdn-survey>
+            <h1>Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx (XXXX)</h1>
+            <details class="baseline-indicator high">
+      <summary>
+        <span class="indicator" role="img"></span>
+        <div class="status-title">
+          Xxxxxxxx
+        </div>
+        <div class="pill">Xxxxxx xxxxxxxxx</div>
+        
+        <div class="browsers">
+                <span class="engine" title="Xxxxxxxxx in Xxxxxx and Xxxx">
+                      <span class="browser chrome supported" role="img"></span><span class="browser edge supported" role="img"></span>
+                    </span><span class="engine" title="Xxxxxxxxx in Xxxxxxx">
+                      <span class="browser firefox supported" role="img"></span>
+                    </span><span class="engine" title="Xxxxxxxxx in Xxxxxx">
+                      <span class="browser safari supported" role="img"></span>
+                    </span>
+              </div>
+        <span class="icon icon-chevron"></span>
+      </summary>
+      <div class="extra">
+        <p>Xxxx xxxxxxx is xxxx xxxxxxxxxxx and xxxxx xxxxxx xxxx xxxxxxx and xxxxxxx xxxxxxxx. Xx’x xxxx xxxxxxxxx xxxxxx xxxxxxxx xxxxx Xxxx 2015.</p>
+        
+        <ul>
+          <li>
+            <a href="#">
+              Xxx xxxx xxxxxxxxxxxxx
+            </a>
+          </li>
+          <li>
+            <a href="#">
+              Xxxxx xxxx
+            </a>
+          </li>
+        </ul>
+      </div>
+    </details> <section class="content-section">
+    
+    <p><strong>Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx</strong> (<a href="#">XXXX</a>) is xx <a href="#">XXXX</a>-xxxxxx xxxxx xxxxxxxxx xxxx xxxxxx x xxxxxx xx xxxxxxxx xxx <a href="#">xxxxxxx</a> (xxxxxx, xxxxxx, or xxxx) xxxxx xxxx xxx xxx from xxxxx x xxxxxxx xxxxxx xxxxxx xxxxxxx xxxxxxxxx. XXXX xxxx xxxxxx xx x xxxxxxxxx xx xxxxx xxxxxxxx xxxx x "xxxxxxxxx" xxxxxxx xx xxx xxxxxx xxxxxxx xxx xxxxx-xxxxxx xxxxxxxx, in xxxxx xx xxxxx xxxx xxx xxxxxx xxxx xxxxxx xxx xxxxxx xxxxxxx. Xx xxxx xxxxxxxxx, xxx xxxxxxx xxxxx xxxxxxx xxxx xxxxxxxx xxx XXXX xxxxxx and xxxxxxx xxxx xxxx xx xxxx in xxx xxxxxx xxxxxxx.</p>
+<p>Xx xxxxxxx xx x xxxxx-xxxxxx xxxxxxx: xxx xxxxx-xxx XxxxXxxxxx xxxx xxxxxx from <code>xxxxx://xxxxxx-x.xxx</code> xxxx <a title="xxxxx()" href="#"><code>xxxxx()</code></a> xx xxxx x xxxxxxx for <code>xxxxx://xxxxxx-x.xxx/xxxx.xxxx</code>.</p>
+<p>Xxx xxxxxxxx xxxxxxx, xxxxxxxx xxxxxxxx xxxxx-xxxxxx XXXX xxxxxxxx xxxxxxxxx from xxxxxxx. Xxx xxxxxxx, <code>xxxxx()</code> and <a href="#"><code>XXXXxxxXxxxxxx</code></a> xxxxxx xxx <a href="#">xxxx-xxxxxx xxxxxx</a>. Xxxx xxxxx xxxx x xxx xxxxxxxxxxx xxxxx xxxxx XXXx xxx xxxx xxxxxxx xxxxxxxxx from xxx xxxx xxxxxx xxx xxxxxxxxxxx xxx xxxxxx from xxxxxx xxx xxxxxxxx from xxxxx xxxxxxx xxxxxxxx xxx xxxxx XXXX xxxxxxx.</p>
+<p><img src="https://img.example/01.svg" alt="Xxxxxxxxxxxx xxxxxxxxxxxxxx xx XXXX xxxxxxxxx"></p>
+<p>Xxx XXXX xxxxxxxxx xxxxxxxx xxxxxx xxxxx-xxxxxx xxxxxxxx and xxxx xxxxxxxxx xxxxxxx xxxxxxxx and xxxxxxx. Xxxxxxxx xxx XXXX in XXXx xxxx as <code>xxxxx()</code> or <code>XXXXxxxXxxxxxx</code> xx xxxxxxxx xxx xxxxx xx xxxxx-xxxxxx XXXX xxxxxxxx.</p>
+  </section>
+          </div>
+          
+          <div class="layout__body reference-layout__body">
+            <section class="content-section">
+    <h2 id="what_requests_use_cors" class="heading"><a class="heading-anchor" href="#">Xxxx xxxxxxxx xxx XXXX?</a></h2>
+    <p>Xxx <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">xxxxx-xxxxxx xxxxxxx xxxxxxxx</a> xxx xxxxxx xxxxx-xxxxxx XXXX xxxxxxxx for xxxxx xxxx as:</p>
+<ul>
+<li>XXXX:
+<ul>
+<li>Xxxxxxxxx xxxxxxx xx XXXX xxxxxxxx with xxx <a href="#"><code>xxxxxxxxxxx</code></a> xxxxxxxxx, xxxx as <code>&lt;xxx xxxxxxxxxxx="xxxxxxxxx"&gt;</code></li>
+<li><a href="#">XxxxXxxxxx xxxxxxx</a> xxxxxx xxxxx <code>&lt;xxxxxx xxxx="xxxxxx"&gt;</code> and xxxxx xxxxxxx, xxxx xxxx xxx <code>xxxxxxxxxxx</code> xxxxxxxxx is xxxxxxx</li>
+</ul>
+</li>
+<li>XXX:
+<ul>
+<li>Xxx Xxxxx xxx <a href="#"><code>@xxxx-xxxx</code></a></li>
+<li><a href="#">XXX Xxxxxx from xxxxxx</a></li>
+</ul>
+</li>
+<li>XxxxXxxxxx:
+<ul>
+<li>Xxxxxxxxxxx xx <code>xxxxx()</code> or <code>XXXXxxxXxxxxxx</code>, as xxxxxxxxx xxxxx</li>
+<li><a href="#">XxxXX xxxxxxxx</a></li>
+<li>Xxxxxx/xxxxx xxxxxx xxxxx xx x xxxxxx xxxxx <a title="xxxxXxxxx()" href="#"><code>xxxxXxxxx()</code></a> xxxxxxx <a href="#">xxxxxxxx xxx xxxxxx</a>, xxxxxxxx xxx xxxxx xxxx xx xx xxxx or xxxxxxxx</li>
+</ul>
+</li>
+</ul>
+<p>Xx x xxxx xxxxxx <em>xxxxxx</em> x xxxxxxxx with xx xxx xx xxxx xxx xxxx, or xxxxxx <em>xxxxxx</em> xx xxx xxxxxxxx xxxxxxxx, then xxxx xxxx xx xxx xxxxxxxx xxxxxx is xxxx xxxxxx xx xxxx, and xxxx xxxxxxxx xxx not xxxxxxx XXXX. Xxxxxxx, xxxxxxxx xxx xxxxxxxxxxxx xxxxxxxx xxxxx xxxxx-xxxxxx xxxxxxxx in xxxxxxx, xx new xxx xxxxxxxx xxxx xxxxxxxx xxxxxxxx xxxxxxxxx xxxxxxx XXXX xxxxxxxxxx xx xxxxx xxxxxx.</p>
+<p>Xxxx is x xxxxxxx xxxxxxx xxxxx Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx and xxxxxxxx x xxxxxxxxxx xx xxx xxxxxxxxx XXXX xxxxxxx.</p>
+  </section><section class="content-section">
+    <h2 id="functional_overview" class="heading"><a class="heading-anchor" href="#">Xxxxxxxxxx xxxxxxxx</a></h2>
+    <p>Xxx Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx xxxxxxxx xxxxx xx xxxxxx new <a href="#">XXXX xxxxxxx</a> xxxx let xxxxxxx xxxxxxxx xxxxx xxxxxxx xxx xxxxxxxxx xx xxxx xxxx xxxxxxxxxxx from x xxx xxxxxxx. Xxxxxxxxxxxx, for XXXX xxxxxxx xxxxxxx xxxx xxx xxxxx xxxx-xxxxxxx xx xxxxxx xxxx (in xxxxxxxxxx, XXXX xxxxxxx xxxxx xxxx <a href="#"><code>XXX</code></a>, or <a href="#"><code>XXXX</code></a> with xxxxxxx <a href="#">XXXX xxxxx</a>), xxx xxxxxxxxxxxxx xxxxxxxx xxxx xxxxxxxx "xxxxxxxxx" xxx xxxxxxx, xxxxxxxxxx xxxxxxxxx xxxxxxx from xxx xxxxxx with xxx XXXX <a href="#"><code>XXXXXXX</code></a> xxxxxxx xxxxxx, and then, xxxx "xxxxxxxx" from xxx xxxxxx, xxxxxxx xxx xxxxxx xxxxxxx. Xxxxxxx xxx xxxx xxxxxx xxxxxxx xxxxxxx "xxxxxxxxxxx" (xxxx as <a href="#">Xxxxxxx</a> and <a href="#">XXXX Xxxxxxxxxxxxxx</a>) xxxxxx xx xxxx with xxxxxxxx.</p>
+<p>XXXX xxxxxxxx xxxxxx in xxxxxx xxx for xxxxxxxx xxxxxxx, xxxxxxxxx xxxxx xxx xxxxx <em>xxx not xxxxxxxxx xx XxxxXxxxxx</em>. Xxx xxx xxxx xxxxx is xxxx xx xxxxx xxxxxxxx. Xxx xxxx xxx xx xxxxxxxxx xxxx xxxxxxxxxxxx xxxx xxxxx is xx xxxx xx xxx xxxxxxx'x xxxxxxx for xxxxxxx.</p>
+<p>Xxxxxxxxxx xxxxxxxx xxxxxxx xxxxxxxxx, as xxxx as xxxxxxx x xxxxxxxxx xx xxx XXXX xxxxxxx xxxx.</p>
+  </section><section class="content-section">
+    <h2 id="examples_of_access_control_scenarios" class="heading"><a class="heading-anchor" href="#">Xxxxxxxx xx xxxxxx xxxxxxx xxxxxxxxx</a></h2>
+    <p>Xx xxxxxxx xxxxx xxxxxxxxx xxxx xxxxxxxxxxx xxx Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx xxxxx. Xxx xxxxx xxxxxxxx xxx <a title="xxxxx()" href="#"><code>xxxxx()</code></a>, xxxxx xxx xxxx xxxxx-xxxxxx xxxxxxxx in xxx xxxxxxxxxx xxxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="simple_requests" class="heading"><a class="heading-anchor" href="#">Xxxxxx xxxxxxxx</a></h3>
+    <p>Xxxx xxxxxxxx xxx'x xxxxxxx x <a href="#">XXXX xxxxxxxxx</a>. Xxxxx xxx xxxxxx <em>xxxxxx xxxxxxxx</em> from xxx xxxxxxxx <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">XXXX xxxx</a>, xxxxxx xxx <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxx xxxx</a> (xxxxx xxx xxxxxxx XXXX) xxxxx'x xxx xxxx xxxx.</p>
+<p>Xxx xxxxxxxxxx is xxxx xxx <a href="#"><code>&lt;xxxx&gt;</code></a> xxxxxxx from XXXX 4.0 (xxxxx xxxxxxxx xxxxx-xxxx <a title="xxxxx()" href="#"><code>xxxxx()</code></a> and <a href="#"><code>XXXXxxxXxxxxxx</code></a>) xxx xxxxxx xxxxxx xxxxxxxx xx xxx xxxxxx, xx xxxxxx xxxxxxx x xxxxxx xxxx xxxxxxx xx xxxxxxxxxx xxxxxxx <a href="#">xxxxx-xxxx xxxxxxx xxxxxxx</a> (XXXX). Xxxxx this xxxxxxxxxx, xxx xxxxxx xxxxx'x xxxx xx xxx-in (xx xxxxxxxxxx xx x xxxxxxxxx xxxxxxx) xx xxxxxxx xxx xxxxxxx xxxx xxxxx xxxx x xxxx xxxxxxxxxx, xxxxx xxx xxxxxx xx XXXX is xx xxxxx xxxx xxxx xx xxxx xxxxxxxxxx. Xxxxxxx, xxx xxxxxx xxxxx xxxx xxx-in xxxxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code></a> xx <em>xxxxx</em> xxx xxxxxxxx with xxx xxxxxx.</p>
+<p>X <em>xxxxxx xxxxxxx</em> is xxx xxxx <strong>xxxxx xxx xxx xxxxxxxxx xxxxxxxxxx</strong>:</p>
+<ul>
+<li>
+<p>Xxx xx xxx xxxxxxx xxxxxxx:</p>
+<ul>
+<li><a href="#"><code>XXX</code></a></li>
+<li><a href="#"><code>XXXX</code></a></li>
+<li><a href="#"><code>XXXX</code></a></li>
+</ul>
+</li>
+<li>
+<p>Xxxxx from xxx xxxxxxx xxxxxxxxxxxxx xxx xx xxx xxxx xxxxx (for xxxxxxx, <a href="#"><code>Xxxxxxxxxx</code></a>, <a href="#"><code>Xxxx-Xxxxx</code></a>, or xxx <a href="#">xxxxxxxxx xxxxxxx xxxxxxx</a>), xxx xxxx xxxxxxx xxxxx xxx xxxxxxx xx xx xxxxxxxx xxx xxx xxx <a href="#">XXXX-xxxxxxxxxx xxxxxxx-xxxxxxx</a>, xxxxx xxx:</p>
+<ul>
+<li><a href="#"><code>Xxxxxx</code></a></li>
+<li><a href="#"><code>Xxxxxx-Xxxxxxxx</code></a></li>
+<li><a href="#"><code>Xxxxxxx-Xxxxxxxx</code></a></li>
+<li><a href="#"><code>Xxxxxxx-Xxxx</code></a> (xxxxxx xxxx xxx xxxxxxxxxx xxxxxxxxxxxx xxxxx)</li>
+<li><a href="#"><code>Xxxxx</code></a> (xxxx with x <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">xxxxxx xxxxx xxxxxx xxxxx</a>; x.x., <code>xxxxx=256-</code> or <code>xxxxx=127-255</code>)</li>
+</ul>
+</li>
+<li>
+<p>Xxx xxxx xxxx/xxxxxxx xxxxxxxxxxxx xxxxxxx for xxx <a href="#">xxxxx xxxx</a> xxxxxxxxx in xxx <a href="#"><code>Xxxxxxx-Xxxx</code></a> xxxxxx xxx:</p>
+<ul>
+<li><code>xxxxxxxxxxx/x-xxx-xxxx-xxxxxxxxxx</code></li>
+<li><code>xxxxxxxxx/xxxx-xxxx</code></li>
+<li><code>xxxx/xxxxx</code></li>
+</ul>
+</li>
+<li>
+<p>Xx xxx xxxxxxx is xxxx xxxxx xx <a href="#"><code>XXXXxxxXxxxxxx</code></a> xxxxxx, xx xxxxx xxxxxxxxx xxx xxxxxxxxxx xx xxx xxxxxx xxxxxxxx xx xxx <a href="#"><code>XXXXxxxXxxxxxx.xxxxxx</code></a> xxxxxxxx xxxx in xxx xxxxxxx; xxxx is, xxxxx xx <a href="#"><code>XXXXxxxXxxxxxx</code></a> xxxxxxxx <code>xxx</code>, xx xxxx xxx xxxxxx <code>xxx.xxxxxx.xxxXxxxxXxxxxxxx()</code> xx xxx xx xxxxx xxxxxxxx xx xxxxxxx xxx xxxxxx.</p>
+</li>
+<li>
+<p>Xx <a href="#"><code>XxxxxxxxXxxxxx</code></a> xxxxxx is xxxx in xxx xxxxxxx.</p>
+</li>
+</ul>
+<div class="notecard note">
+<p><strong>Xxxx:</strong>
+XxxXxx Xxxxxxx and Xxxxxx Xxxxxxxxxx Xxxxxxx xxxxx xxxxxxxxxx xxxxxxxxxxxx xx xxx xxxxxx xxxxxxx in xxx <a href="#"><code>Xxxxxx</code></a>, <a href="#"><code>Xxxxxx-Xxxxxxxx</code></a>, and <a href="#"><code>Xxxxxxx-Xxxxxxxx</code></a> xxxxxxx. Xx xxx xx xxxxx xxxxxxx xxxx "xxxxxxxxxxx" xxxxxx, XxxXxx/Xxxxxx xxxx not xxxxxxxx xxx xxxxxxx xx xx x "xxxxxx xxxxxxx". Xxxx xxxxxx XxxXxx/Xxxxxx xxxxxxxx "xxxxxxxxxxx" is not xxxxxxxxxx, except in xxx xxxxxxxxx XxxXxx xxxx:</p>
+<ul>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxxxx xxxxxxxxx for xxx-xxxxxxxx XXXX-xxxxxxxxxx xxxxxxx xxxxxxx Xxxxxx, Xxxxxx-Xxxxxxxx, and Xxxxxxx-Xxxxxxxx</a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxx xxxxxx in Xxxxxx, Xxxxxx-Xxxxxxxx, and Xxxxxxx-Xxxxxxxx xxxxxxx xxxxxxx for xxxxxx XXXX</a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxxx xx x xxxxxxxxx xxxxx for xxxxxxxxxx Xxxxxx xxxxxxx in xxxxxx XXXX xxxxxxxx</a></li>
+</ul>
+<p>Xx xxxxx xxxxxxxx xxxxxxxxx xxxxx xxxxx xxxxxxxxxxxx xxxxxxx xxxx'xx not xxxx xx xxx xxxx.</p>
+</div>
+<p>Xxx xxxxxxx, xxxxxxx xxx xxxxxxx xx <code>xxxxx://xxx.xxxxxxx</code> xxxxxx xx xxxxx XXXX xxxxxxx from xxxxxx <code>xxxxx://xxx.xxxxx</code>. Xxxx xx this xxxx xxxxx xx xxxx in XxxxXxxxxx xxxxxxxx xx <code>xxx.xxxxxxx</code>:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xx</span></div><pre class="brush: js notranslate"><code>const xxxxxXxxxxxx = xxxxx("xxxxx://xxx.xxxxx");
+
+xxxxxXxxxxxx
+  .then((xxxxxxxx) =&gt; xxxxxxxx.xxxx())
+  .then((xxxx) =&gt; {
+    xxxxxxx.xxx(xxxx);
+  });
+</code></pre></div>
+<p>Xxxx xxxxxxxxx xxxxxxxx x xxxxxx xxxxxxxx xxxxxxx xxx xxxxxx and xxx xxxxxx, xxxxx XXXX xxxxxxx xx xxxxxx xxx xxxxxxxxxx:</p>
+<p><img src="https://img.example/02.svg" alt="Xxxxxxx xx xxxxxx XXXX XXX xxxxxxx"></p>
+<p>Xxx'x xxxx xx xxxx xxx xxxxxxx xxxx xxxx xx xxx xxxxxx in this case:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>XXX /xxxxxxxxx/xxxxxx-xxxx/ XXXX/1.1
+Xxxx: xxx.xxxxx
+Xxxx-Xxxxx: Xxxxxxx/5.0 (Xxxxxxxxx; Xxxxx Xxx XX X 10.14; xx:71.0) Xxxxx/20100101 Xxxxxxx/71.0
+Xxxxxx: xxxx/xxxx,xxxxxxxxxxx/xxxxx+xxx,xxxxxxxxxxx/xxx;x=0.9,*/*;x=0.8
+Xxxxxx-Xxxxxxxx: xx-xx,xx;x=0.5
+Xxxxxx-Xxxxxxxx: xxxx,xxxxxxx
+Xxxxxxxxxx: xxxx-xxxxx
+Xxxxxx: xxxxx://xxx.xxxxxxx
+</code></pre></div>
+<p>Xxx xxxxxxx xxxxxx xx xxxx is <a href="#"><code>Xxxxxx</code></a>, xxxxx xxxxx xxxx xxx xxxxxxxxxx is xxxxxx from <code>xxxxx://xxx.xxxxxxx</code>.</p>
+<p>Xxx let'x xxx xxx xxx xxxxxx xxxxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>XXXX/1.1 200 XX
+Xxxx: Xxx, 01 Xxx 2008 00:23:53 XXX
+Xxxxxx: Xxxxxx/2
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: *
+Xxxx-Xxxxx: xxxxxxx=2, xxx=100
+Xxxxxxxxxx: Xxxx-Xxxxx
+Xxxxxxxx-Xxxxxxxx: xxxxxxx
+Xxxxxxx-Xxxx: xxxxxxxxxxx/xxx
+
+[…XXX Xxxx…]
+</code></pre></div>
+<p>Xx xxxxxxxx, xxx xxxxxx xxxxxxx xx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code></a> xxxxxx with <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: *</code>, xxxxx xxxxx xxxx xxx xxxxxxxx xxx xx xxxxxxxx xx <strong>xxx</strong> xxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: *
+</code></pre></div>
+<p>Xxxx xxxxxxx xx xxx <a href="#"><code>Xxxxxx</code></a> and <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code></a> xxxxxxx is xxx xxxxxxxx xxx xx xxx xxxxxx xxxxxxx xxxxxxxx. Xx xxx xxxxxxxx xxxxxx xx <code>xxxxx://xxx.xxxxx</code> xxxxxx xx xxxxxxxx xxxxxx xx xxx xxxxxxxx xx xxxxxxxx <em>xxxx</em> from <code>xxxxx://xxx.xxxxxxx</code> (x.x., xx xxxxxx xxxxx xxxx <code>xxxxx://xxx.xxxxxxx</code> xxx xxxxxx xxx xxxxxxxx in x xxxxx-xxxxxx xxxxxx), xxxx xxxxx xxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx
+</code></pre></div>
+<div class="notecard note">
+<p><strong>Xxxx:</strong>
+Xxxx xxxxxxxxxx xx x <a href="#">xxxxxxxxxxxx xxxxxxxx</a> xxxxxxx, xxx xxxxxx <strong>xxxx</strong> xxxxxxx xx xxxxxx in xxx xxxxx xx xxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code> xxxxxx, xxxxxxx xx xxxxxxxxxx xxx <code>*</code> xxxxxxxx.</p>
+</div>
+  </section><section class="content-section">
+    <h3 id="preflighted_requests" class="heading"><a class="heading-anchor" href="#">Xxxxxxxxxxx xxxxxxxx</a></h3>
+    <p>Xxxxxx <a href="#"><em>xxxxxx xxxxxxxx</em></a>, for "xxxxxxxxxxx" xxxxxxxx xxx xxxxxxx xxxxx xxxxx xx XXXX xxxxxxx xxxxx xxx <a href="#"><code>XXXXXXX</code></a> xxxxxx xx xxx xxxxxxxx xx xxx xxxxx xxxxxx, in xxxxx xx xxxxxxxxx if xxx xxxxxx xxxxxxx is xxxx xx xxxx. Xxxx xxxxx-xxxxxx xxxxxxxx xxx xxxxxxxxxxx xxxxx xxxx xxx xxxx xxxxxxxxxxxx for xxxx xxxx.</p>
+<p>Xxx xxxxxxxxx is xx xxxxxxx xx x xxxxxxx xxxx xxxx xx xxxxxxxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xx</span></div><pre class="brush: js notranslate"><code>const xxxxxXxxxxxx = xxxxx("xxxxx://xxx.xxxxx/xxx", {
+  xxxxxx: "XXXX",
+  xxxx: "xxxx",
+  xxxxxxx: {
+    "Xxxxxxx-Xxxx": "xxxx/xxx",
+    "X-XXXXXXXXX": "xxxxxxxx",
+  },
+  xxxx: "&lt;xxxxxx&gt;&lt;xxxx&gt;Xxxx&lt;/xxxx&gt;&lt;/xxxxxx&gt;",
+});
+
+xxxxxXxxxxxx.then((xxxxxxxx) =&gt; {
+  xxxxxxx.xxx(xxxxxxxx.xxxxxx);
+});
+</code></pre></div>
+<p>Xxx xxxxxxx xxxxx xxxxxxx xx XXX xxxx xx xxxx with xxx <code>XXXX</code> xxxxxxx. Xxxx, x xxx-xxxxxxxx XXXX <code>X-XXXXXXXXX</code> xxxxxxx xxxxxx is xxx. Xxxx xxxxxxx xxx not xxxx xx XXXX/1.1, xxx xxx xxxxxxxxx xxxxxx xx xxx xxxxxxxxxxxx. Xxxxx xxx xxxxxxx xxxx x <code>Xxxxxxx-Xxxx</code> xx <code>xxxx/xxx</code>, and xxxxx x xxxxxx xxxxxx is xxx, this xxxxxxx is xxxxxxxxxxx.</p>
+<p><img src="https://img.example/03.svg" alt="Xxxxxxx xx x xxxxxxx xxxx is xxxxxxxxxxx"></p>
+<div class="notecard note">
+<p><strong>Xxxx:</strong>
+Xx xxxxxxxxx xxxxx, xxx xxxxxx <code>XXXX</code> xxxxxxx xxxx not xxxxxxx xxx <code>Xxxxxx-Xxxxxxx-Xxxxxxx-*</code> xxxxxxx; xxxx xxx xxxxxx xxxx for xxx <code>XXXXXXX</code> xxxxxxx.</p>
+</div>
+<p>Xxx'x xxxx xx xxx xxxx xxxxxxxx xxxxxxx xxxxxx and xxxxxx. Xxx xxxxx xxxxxxxx is xxx <em>xxxxxxxxx xxxxxxx/xxxxxxxx</em>:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>XXXXXXX /xxx XXXX/1.1
+Xxxx: xxx.xxxxx
+Xxxx-Xxxxx: Xxxxxxx/5.0 (Xxxxxxxxx; Xxxxx Xxx XX X 10.14; xx:71.0) Xxxxx/20100101 Xxxxxxx/71.0
+Xxxxxx: xxxx/xxxx,xxxxxxxxxxx/xxxxx+xxx,xxxxxxxxxxx/xxx;x=0.9,*/*;x=0.8
+Xxxxxx-Xxxxxxxx: xx-xx,xx;x=0.5
+Xxxxxx-Xxxxxxxx: xxxx,xxxxxxx
+Xxxxxxxxxx: xxxx-xxxxx
+Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx: XXXX
+Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx: xxxxxxx-xxxx,x-xxxxxxxxx
+
+XXXX/1.1 204 Xx Xxxxxxx
+Xxxx: Xxx, 01 Xxx 2008 01:15:39 XXX
+Xxxxxx: Xxxxxx/2
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: XXXX, XXX, XXXXXXX
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: X-XXXXXXXXX, Xxxxxxx-Xxxx
+Xxxxxx-Xxxxxxx-Xxx-Xxx: 86400
+Xxxx: Xxxxxx-Xxxxxxxx, Xxxxxx
+Xxxx-Xxxxx: xxxxxxx=2, xxx=100
+Xxxxxxxxxx: Xxxx-Xxxxx
+</code></pre></div>
+<p>Xxx xxxxx xxxxx xxxxx xxxxxxxxxx xxx xxxxxxxxx xxxxxxx with xxx <a href="#"><code>XXXXXXX</code></a> xxxxxx. Xxx xxxxxxx xxxxxxxxxx xxxx xx xxxxx xx xxxx this xxxxx xx xxx xxxxxxx xxxxxxxxxx xxxx xxx XxxxXxxxxx xxxx xxxxxxx xxxxx xxx xxxxx, xx xxxx xxx xxxxxx xxx xxxxxxx xxxxxxx xx is xxxxxxxxxx xx xxxx xxx xxxxxxx with xxx xxxxxx xxxxxxx xxxxxxxxxx. XXXXXXX is xx XXXX/1.1 xxxxxx xxxx is xxxx xx xxxxxxxxx xxxxxxx xxxxxxxxxxx from xxxxxxx, and is x <a href="#">xxxx</a> xxxxxx, xxxxxxx xxxx xx xxx'x xx xxxx xx xxxxxx xxx xxxxxxxx. Xxxx xxxx xxxxx with xxx XXXXXXX xxxxxxx, xxx xxxxx xxxxxxx xxxxxxx xxx xxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx: XXXX
+Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx: xxxxxxx-xxxx,x-xxxxxxxxx
+</code></pre></div>
+<p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx</code></a> xxxxxx xxxxxxxx xxx xxxxxx as xxxx xx x xxxxxxxxx xxxxxxx xxxx xxxx xxx xxxxxx xxxxxxx is xxxx, xx xxxx do xx with x <code>XXXX</code> xxxxxxx xxxxxx. Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx</code></a> xxxxxx xxxxxxxx xxx xxxxxx xxxx xxxx xxx xxxxxx xxxxxxx is xxxx, xx xxxx do xx with <code>X-XXXXXXXXX</code> and <code>Xxxxxxx-Xxxx</code> xxxxxx xxxxxxx. Xxx xxx xxxxxx xxx xx xxxxxxxxxxx xx xxxxxxxxx xxxxxxx xx xxx xxxxxx x xxxxxxx xxxxx xxxxx xxxxxxxxxx.</p>
+<p>Xxx xxxxxx xxxxx xxxxx is xxx xxxxxxxx xxxx xxx xxxxxx xxxxxxx, xxxxx xxxxxxxx xxxx xxx xxxxxxx xxxxxx (<code>XXXX</code>) and xxxxxxx xxxxxxx (<code>X-XXXXXXXXX</code>) xxx xxxxxxxxxx. Xxx'x xxxx x xxxxxx xxxx xx xxx xxxxxxxxx xxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: XXXX, XXX, XXXXXXX
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: X-XXXXXXXXX, Xxxxxxx-Xxxx
+Xxxxxx-Xxxxxxx-Xxx-Xxx: 86400
+</code></pre></div>
+<p>Xxx xxxxxx xxxxxxxx with <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx</code>, xxxxxxxxxxx xxxxxx xx xxx xxxxxxxxxx xxxxxx xxxxxx xxxx. Xx xxxx xxxxxxxx with <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code>, xxxxx xxxx xxxx <code>XXXX</code> and <code>XXX</code> xxx xxxxx xxxxxxx xx xxxxx xxx xxxxxxxx in xxxxxxxx (this xxxxxx is xxxxxxx xx xxx <a href="#"><code>Xxxxx</code></a> xxxxxxxx xxxxxx, xxx xxxx xxxxxxxx xxxxxx xxx xxxxxxx xx xxxxxx xxxxxxx).</p>
+<p>Xxx xxxxxx xxxx xxxxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code> with x xxxxx xx <code>X-XXXXXXXXX, Xxxxxxx-Xxxx</code>, xxxxxxxxxx xxxx xxxxx xxx xxxxxxxxx xxxxxxx xx xx xxxx with xxx xxxxxx xxxxxxx. Xxxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code>, <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code> is x xxxxx-xxxxxxxxx xxxx xx xxxxxxxxxx xxxxxxx.</p>
+<p>Xxxxxxx, <a href="#"><code>Xxxxxx-Xxxxxxx-Xxx-Xxx</code></a> xxxxx xxx xxxxx in xxxxxxx for xxx xxxx xxx xxxxxxxx xx xxx xxxxxxxxx xxxxxxx xxx xx xxxxxx xxxxxxx xxxxxxx xxxxxxx xxxxxxxxx xxxxxxx. Xxx xxxxxxx xxxxx is 5 xxxxxxx. Xx xxx xxxxxxx case, xxx xxx xxx is 86400 xxxxxxx (= 24 xxxxx). Xxxx xxxx xxxx xxxxxxx xxx x <a href="#">xxxxxxx xxxxxxxx xxxxx</a> xxxx xxxxx xxxxxxxxxx xxxx xxx <code>Xxxxxx-Xxxxxxx-Xxx-Xxx</code> xxxxxxx xx.</p>
+<p>Xxxx xxx xxxxxxxxx xxxxxxx is xxxxxxxx, xxx xxxx xxxxxxx is xxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>XXXX /xxx XXXX/1.1
+Xxxx: xxx.xxxxx
+Xxxx-Xxxxx: Xxxxxxx/5.0 (Xxxxxxxxx; Xxxxx Xxx XX X 10.14; xx:71.0) Xxxxx/20100101 Xxxxxxx/71.0
+Xxxxxx: xxxx/xxxx,xxxxxxxxxxx/xxxxx+xxx,xxxxxxxxxxx/xxx;x=0.9,*/*;x=0.8
+Xxxxxx-Xxxxxxxx: xx-xx,xx;x=0.5
+Xxxxxx-Xxxxxxxx: xxxx,xxxxxxx
+Xxxxxxxxxx: xxxx-xxxxx
+X-XXXXXXXXX: xxxxxxxx
+Xxxxxxx-Xxxx: xxxx/xxx; xxxxxxx=XXX-8
+Xxxxxxx: xxxxx://xxx.xxxxxxx/xxxxxxxx/xxxxxxxxxXxxxxxxxxx.xxxx
+Xxxxxxx-Xxxxxx: 55
+Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx: xx-xxxxx
+Xxxxx-Xxxxxxx: xx-xxxxx
+
+&lt;xxxxxx&gt;&lt;xxxx&gt;Xxxx&lt;/xxxx&gt;&lt;/xxxxxx&gt;
+
+XXXX/1.1 200 XX
+Xxxx: Xxx, 01 Xxx 2008 01:15:40 XXX
+Xxxxxx: Xxxxxx/2
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxx: Xxxxxx-Xxxxxxxx, Xxxxxx
+Xxxxxxx-Xxxxxxxx: xxxx
+Xxxxxxx-Xxxxxx: 235
+Xxxx-Xxxxx: xxxxxxx=2, xxx=99
+Xxxxxxxxxx: Xxxx-Xxxxx
+Xxxxxxx-Xxxx: xxxx/xxxxx
+
+[Xxxx XXX xxxxxxx]
+</code></pre></div>
+<h4 id="preflighted_requests_and_redirects">Xxxxxxxxxxx xxxxxxxx and xxxxxxxxx</h4>
+<p>Xxx xxx xxxxxxxx xxxxxxxxx xxxxxxx xxxxxxxxx xxxxxxxxx xxxxx x xxxxxxxxxxx xxxxxxx. Xx x xxxxxxxx xxxxxx xxxxx xxxx x xxxxxxx, xxxx xxxxxxxx xxxxxxxxx xxxx xxxxxx xx xxxxx xxxxxxx xxxx as xxx xxxxxxxxx:</p>
+<blockquote>
+<p>Xxx xxxxxxx xxx xxxxxxxxxx xx <code>xxxxx://xxxxxxx.xxx/xxx</code>, xxxxx is xxxxxxxxxx for xxxxx-xxxxxx xxxxxxxx xxxx xxxxxxx xxxxxxxxx.
+Xxxxxxx xxxxxxxx xxxxxxxxx, xxxxx is xxxxxxxxxx xx xxxxxx xxxxx-xxxxxx xxxxxxxxx.</p>
+</blockquote>
+<p>Xxx XXXX xxxxxxxx xxxxxxxxxx xxxxxxxx xxxx xxxxxxxx xxx <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">xxx xxxxxxxxxxxx xxxxxxx xx xx xxxxxx xxxxxxx xx</a>. Xxxxxxx, not xxx xxxxxxxx xxxx xxxxxxxxxxx xxx xxxxxx, and xxxx xxxxx xxxxxxx xxx xxxxxxxxxx xxxxxxxx xxxxxxxx.</p>
+<p>Xxxxx xxxxxxxx xxxxx xx with xxx xxxx, xxx xxx xx xxxx xx xxxx xxxxxx this xxxxxxxxxx xx xxxxx xxx or xxxx xx xxx xxxxxxxxx:</p>
+<ul>
+<li>Xxxxxx xxx xxxxxx-xxxx xxxxxxxx xx xxxxx xxx xxxxxxxxx and/or xx xxxxx xxx xxxxxxxx</li>
+<li>Xxxxxx xxx xxxxxxx xxxx xxxx xx is x <a href="#">xxxxxx xxxxxxx</a> xxxx xxxxx'x xxxxx x xxxxxxxxx</li>
+</ul>
+<p>Xx xxxx'x not xxxxxxxx, then xxxxxxx xxx is xx:</p>
+<ol>
+<li>Xxxx x <a href="#">xxxxxx xxxxxxx</a> (xxxxx <a href="#"><code>Xxxxxxxx.xxx</code></a> for xxx Xxxxx XXX, or <a href="#"><code>XXXXxxxXxxxxxx.xxxxxxxxXXX</code></a>) xx xxxxxxxxx xxxx XXX xxx xxxx xxxxxxxxxxx xxxxxxx xxxxx xxx xx xx.</li>
+<li>Xxxx xxxxxxx xxxxxxx (xxx <em>xxxx</em> xxxxxxx) xxxxx xxx XXX xxx xxxxxxxx from <code>Xxxxxxxx.xxx</code> or <code>XXXXxxxXxxxxxx.xxxxxxxxXXX</code> in xxx xxxxx xxxx.</li>
+</ol>
+<p>Xxxxxxx, if xxx xxxxxxx is xxx xxxx xxxxxxxx x xxxxxxxxx xxx xx xxx xxxxxxxx xx xxx <code>Xxxxxxxxxxxxx</code> xxxxxx in xxx xxxxxxx, xxx xxx'x xx xxxx xx xxxx xxxxxx xxx xxxxxxxxxx xxxxx xxx xxxxx xxxxx. Xxx xxx xxx'x xx xxxx xx xxxx xxxxxx xx xx xxx xxxxxx xxx xxxx xxxxxxx xxxx xxx xxxxxx xxx xxxxxxx is xxxxx xxxx xx.</p>
+  </section><section class="content-section">
+    <h3 id="requests_with_credentials" class="heading"><a class="heading-anchor" href="#">Xxxxxxxx with xxxxxxxxxxx</a></h3>
+    <div class="notecard note">
+<p><strong>Xxxx:</strong>
+Xxxx xxxxxx xxxxxxxxxxxx xxxxxxxx xx x xxxxxxxxx xxxxxx, xxxxx-xxxxx xxxxxx xxxxxxxx xxxx xxxxx xxxxx. Xxx xxxxxx is xxxxxx xxxxxxxx xxxxxxxxxx xx xxx xxxxx xx xxx xxxxxx and xxx xxxxxx as xxxxxxxxx in this xxxxxxx.</p>
+</div>
+<p>Xxx xxxx xxxxxxxxxxx xxxxxxxxxx xxxxxxx xx xxxx <a title="xxxxx()" href="#"><code>xxxxx()</code></a> or <a href="#"><code>XXXXxxxXxxxxxx</code></a> and XXXX is xxx xxxxxxx xx xxxx "xxxxxxxxxxxx" xxxxxxxx xxxx xxx xxxxx xx <a href="#">XXXX xxxxxxx</a> and XXXX Xxxxxxxxxxxxxx xxxxxxxxxxx. Xx xxxxxxx, in xxxxx-xxxxxx <code>xxxxx()</code> or <code>XXXXxxxXxxxxxx</code> xxxxx, xxxxxxxx xxxx <em>not</em> xxxx xxxxxxxxxxx.</p>
+<p>Xx xxx for x <code>xxxxx()</code> xxxxxxx xx xxxxxxx xxxxxxxxxxx, xxx xxx <a href="#"><code>xxxxxxxxxxx</code></a> xxxxxx xx <code>"xxxxxxx"</code>.</p>
+<p>Xx xxx for xx <code>XXXXxxxXxxxxxx</code> xxxxxxx xx xxxxxxx xxxxxxxxxxx, xxx xxx <a href="#"><code>XXXXxxxXxxxxxx.xxxxXxxxxxxxxxx</code></a> xxxxxxxx xx <code>true</code>.</p>
+<p>Xx this xxxxxxx, xxxxxxx xxxxxxxxxx xxxxxx from <code>xxxxx://xxx.xxxxxxx</code> xxxxx x XXX xxxxxxx xx x xxxxxxxx xx <code>xxxxx://xxx.xxxxx</code> xxxxx xxxx Xxxxxxx. Xxxxxxx xx xxx.xxxxxxx xxxxx xxxxxxx XxxxXxxxxx xxxx this:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xx</span></div><pre class="brush: js notranslate"><code>const xxx = "xxxxx://xxx.xxxxx/xxxxxxxxx/xxxxxxxxxxxx-xxxxxxx/";
+
+const xxxxxxx = new Xxxxxxx(xxx, { xxxxxxxxxxx: "xxxxxxx" });
+
+const xxxxxXxxxxxx = xxxxx(xxxxxxx);
+xxxxxXxxxxxx.then((xxxxxxxx) =&gt; xxxxxxx.xxx(xxxxxxxx));
+</code></pre></div>
+<p>Xxxx xxxx xxxxxxx x <a href="#"><code>Xxxxxxx</code></a> xxxxxx, xxxxxxx xxx <code>xxxxxxxxxxx</code> xxxxxx xx <code>"xxxxxxx"</code> in xxx xxxxxxxxxxx, then xxxxxx this xxxxxxx xxxx <code>xxxxx()</code>. Xxxxx this is x xxxxxx <code>XXX</code> xxxxxxx, xx is not xxxxxxxxxxx xxx xxx xxxxxxx xxxx <strong>xxxxxx</strong> xxx xxxxxxxx xxxx xxxx not xxxx xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx</code></a> xxxxxx xxx xx <code>true</code>, and <strong>not</strong> xxxx xxx xxxxxxxx xxxxxxxxx xx xxx xxxxxxxx xxx xxxxxxx.</p>
+<p><img src="https://img.example/04.svg" alt="Xxxxxxx xx x XXX xxxxxxx with Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx"></p>
+<p>Xxxx is x xxxxxx xxxxxxxx xxxxxxx xxxxxx and xxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>XXX /xxxxxxxxx/xxxxxxxxxxxx-xxxxxxx/ XXXX/1.1
+Xxxx: xxx.xxxxx
+Xxxx-Xxxxx: Xxxxxxx/5.0 (Xxxxxxxxx; Xxxxx Xxx XX X 10.14; xx:71.0) Xxxxx/20100101 Xxxxxxx/71.0
+Xxxxxx: xxxx/xxxx,xxxxxxxxxxx/xxxxx+xxx,xxxxxxxxxxx/xxx;x=0.9,*/*;x=0.8
+Xxxxxx-Xxxxxxxx: xx-xx,xx;x=0.5
+Xxxxxx-Xxxxxxxx: xxxx,xxxxxxx
+Xxxxxxxxxx: xxxx-xxxxx
+Xxxxxxx: xxxxx://xxx.xxxxxxx/xxxxxxxx/xxxxxxxxxx.xxxx
+Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx: xxxxXxxxxx=2
+
+XXXX/1.1 200 XX
+Xxxx: Xxx, 01 Xxx 2008 01:34:52 XXX
+Xxxxxx: Xxxxxx/2
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxx.xxxxxxx
+Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx: true
+Xxxxx-Xxxxxxx: xx-xxxxx
+Xxxxxx: xx-xxxxx
+Xxx-Xxxxxx: xxxxXxxxxx=3; xxxxxxx=Xxx, 31-Xxx-2008 01:34:53 XXX
+Xxxx: Xxxxxx-Xxxxxxxx, Xxxxxx
+Xxxxxxx-Xxxxxxxx: xxxx
+Xxxxxxx-Xxxxxx: 106
+Xxxx-Xxxxx: xxxxxxx=2, xxx=100
+Xxxxxxxxxx: Xxxx-Xxxxx
+Xxxxxxx-Xxxx: xxxx/xxxxx
+
+[xxxx/xxxxx xxxxxxx]
+</code></pre></div>
+<p>Xxxxxxxx xxx xxxxxxx'x <code>Xxxxxx</code> xxxxxx xxxxxxxx xxx xxxxxx xxxxxxxx for xxx xxxxxxx xx <code>xxxxx://xxx.xxxxx</code>, if xxx.xxxxx xxx not xxxxxxx with xx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx</code></a> with xxxxx <code>true</code>, as xxxxxxxxxxxx in this xxxxxxx, xxx xxxxxxxx xxxxx xx xxxxxxx and not xxxx xxxxxxxxx xx xxx xxx xxxxxxx.</p>
+<h4 id="preflight_requests_and_credentials">Xxxxxxxxx xxxxxxxx and xxxxxxxxxxx</h4>
+<p>XXXX-xxxxxxxxx xxxxxxxx xxxx xxxxx xxxxxxx xxxxxxxxxxx. Xxx <em>xxxxxxxx</em> xx x xxxxxxxxx xxxxxxx xxxx xxxxxxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx: true</code> xx xxxxxxxx xxxx xxx xxxxxx xxxxxxx xxx xx xxxx with xxxxxxxxxxx.</p>
+<div class="notecard note">
+<p><strong>Xxxx:</strong>
+Xxxx xxxxxxxxxx xxxxxxxxxxxxxx xxxxxxxx xxxxxxx xxxx XXX xxxxxx xxxxxxxxxxxx xx xxxx in xxxxxxxxx xxxxxxxx, in xxxxxxxxxxxxx xx xxx <a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxx</a> xxxxxxxxxxxxx.</p>
+<p>Xxxxxxx 87 xxxxxx this xxx-xxxxxxxxx xxxxxxxx xx xx xxxxxxx xx xxxxxxx xxx xxxxxxxxxx: <code>xxxxxxx.xxxx_xxxxxxxxx.xxxxx_xxxxxx_xxxx</code> xx <code>true</code> (<a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxxxx xxx 1511151</a>). Xxxxxxxx-xxxxx xxxxxxxx xxxxxxxxx xxxxxx xxxx XXX xxxxxx xxxxxxxxxxxx in XXXX xxxxxxxxx xxxxxxxx (<a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxxx xxx 775438</a>).</p>
+</div>
+<h4 id="credentialed_requests_and_wildcards">Xxxxxxxxxxxx xxxxxxxx and xxxxxxxxx</h4>
+<p>Xxxx xxxxxxxxxx xx x xxxxxxxxxxxx xxxxxxx:</p>
+<ul>
+<li>Xxx xxxxxx <strong>xxxx not</strong> xxxxxxx xxx <code>*</code> xxxxxxxx for xxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code> xxxxxxxx-xxxxxx xxxxx, xxx xxxx xxxxxxx xxxxxxx xx xxxxxxxx xxxxxx; for xxxxxxx: <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxxxxxx.xxx</code></li>
+<li>Xxx xxxxxx <strong>xxxx not</strong> xxxxxxx xxx <code>*</code> xxxxxxxx for xxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code> xxxxxxxx-xxxxxx xxxxx, xxx xxxx xxxxxxx xxxxxxx xx xxxxxxxx xxxx xx xxxxxx xxxxx; for xxxxxxx, <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: X-XXXXXXXXX, Xxxxxxx-Xxxx</code></li>
+<li>Xxx xxxxxx <strong>xxxx not</strong> xxxxxxx xxx <code>*</code> xxxxxxxx for xxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code> xxxxxxxx-xxxxxx xxxxx, xxx xxxx xxxxxxx xxxxxxx xx xxxxxxxx xxxx xx xxxxxx xxxxx; for xxxxxxx, <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: XXXX, XXX</code></li>
+<li>Xxx xxxxxx <strong>xxxx not</strong> xxxxxxx xxx <code>*</code> xxxxxxxx for xxx <code>Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx</code> xxxxxxxx-xxxxxx xxxxx, xxx xxxx xxxxxxx xxxxxxx xx xxxxxxxx xxxx xx xxxxxx xxxxx; for xxxxxxx, <code>Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx: Xxxxxxx-Xxxxxxxx, Xxxx-Xxxxxxxx</code></li>
+</ul>
+<p>Xx x xxxxxxx xxxxxxxx x xxxxxxxxxx (xxxx xxxxxxxx x <code>Xxxxxx</code> xxxxxx) and xxx xxxxxxxx xxxxxxxx xx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: *</code> xxxxxx (xxxx is, with xxx xxxxxxxx), xxx xxxxxxx xxxx xxxxx xxxxxx xx xxx xxxxxxxx, and xxxxxx x XXXX xxxxx in xxx xxxxxxxx xxxxxxx.</p>
+<p>Xxx if x xxxxxxx xxxx xxxxxxx x xxxxxxxxxx (xxxx xxx <code>Xxxxxx</code> xxxxxx) and xxx xxxxxxxx xxxxxxxx xx xxxxxx xxxxxx xxxxxx xxxx xxx xxxxxxxx (xxxx, for xxxxxxx, <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxxxxxx.xxx</code>), then xxx xxxxxxx xxxx xxxxx xxxxxx xx xxx xxxxxxxx from xxx xxxxxxxxx xxxxxx.</p>
+<p>Xxxx xxxx xxxx xxx <code>Xxx-Xxxxxx</code> xxxxxxxx xxxxxx in x xxxxxxxx xxxxx not xxx x xxxxxx if xxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code> xxxxx in xxxx xxxxxxxx is xxx <code>*</code> xxxxxxxx xxxxxx xx xxxxxx xxxxxx.</p>
+<h4 id="third-party_cookies">Xxxxx-xxxxx xxxxxxx</h4>
+<p>Xxxx xxxx xxxxxxx xxx in XXXX xxxxxxxxx xxx xxxxxxx xx xxxxxx xxxxx-xxxxx xxxxxx xxxxxxxx. Xx xxx xxxxxxx xxxxx, xxx xxxx is xxxxxx from <code>xxx.xxxxxxx</code> xxx xxx <code>Xxx-Xxxxxx</code> xxxxxx in xxx xxxxxxxx is xxxx xx <code>xxx.xxxxx</code>, and xxxxx xxxx not xx xxxxx if xxx xxxx'x xxxxxxx is xxxxxxxxxx xx xxxxxx xxx xxxxx-xxxxx xxxxxxx.</p>
+<p>Xxxxxxx xxx in XXXX xxxxxxxx and xxxxxxxxx xxx xxxxxxx xx xxxxxx xxxxx-xxxxx xxxxxx xxxxxxxx.</p>
+<p>Xxxxx-xxxxx xxxxxx xxxxxxxx xxx xxxxxxx xxxxx-xxxxx xxxxxxx xxxxx xxxx in xxxxxxxx, xxxxxxxxxxx xxxxxxxx x xxxx from xxxxxx xxxxxxxxxxxx xxxxxxxx xxxx if xxxxxxxxx xx xxx xxxxx-xxxxx xxxxxx (xxxxx <code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx</code>).
+Xxx xxxxxxx xxxxxx xxxxxxx xxxxxxx xxxxxxxx, xxx xxx xx xxx xxxxx xxx <a href="#">XxxxXxxx</a> xxxxxxxxx.</p>
+<p>Xxxx if xxxxxxxxxxxx xxxxxxxx xxx xxxxxxx, x xxxxxxx xxx xx xxxxxxxxxx xx xxxxxx xxx xxxxx-xxxxx xxxxxxx in xxxxxxxxx.</p>
+  </section><section class="content-section">
+    <h2 id="the_http_response_headers" class="heading"><a class="heading-anchor" href="#">Xxx XXXX xxxxxxxx xxxxxxx</a></h2>
+    <p>Xxxx xxxxxxx xxxxx xxx XXXX xxxxxxxx xxxxxxx xxxx xxxxxxx return for xxxxxx xxxxxxx xxxxxxxx as xxxxxxx xx xxx Xxxxx-Xxxxxx Xxxxxxxx Xxxxxxx xxxxxxxxxxxxx. Xxx xxxxxxxx xxxxxxx xxxxx xx xxxxxxxx xx xxxxx in xxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-allow-origin" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</a></h3>
+    <p>X xxxxxxxx xxxxxxxx xxx xxxx xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code></a> xxxxxx with xxx xxxxxxxxx xxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: &lt;xxxxxx&gt; | *
+</code></pre></div>
+<p><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx</code> xxxxxxxxx xxxxxx x xxxxxx xxxxxx xxxxx xxxxx xxxxxxxx xx xxxxx xxxx xxxxxx xx xxxxxx xxx xxxxxxxx; or else — for xxxxxxxx <strong>xxxxxxx</strong> xxxxxxxxxxx — xxx <code>*</code> xxxxxxxx xxxxx xxxxxxxx xx xxxxx xxx xxxxxx xx xxxxxx xxx xxxxxxxx.</p>
+<p>Xxx xxxxxxx, xx xxxxx xxxx from xxx xxxxxx <code>xxxxx://xxxxxxx.xxx</code> xx xxxxxx xxx xxxxxxxx, xxx xxx xxxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx: xxxxx://xxxxxxx.xxx
+Xxxx: Xxxxxx
+</code></pre></div>
+<p>Xx xxx xxxxxx xxxxxxxxx x xxxxxx xxxxxx (xxxx xxx xxxxxxxxxxx xxxxxx xxxxx xx xxx xxxxxxxxxx xxxxxx as xxxx xx xx xxxxxxxxx) xxxxxx xxxx xxx <code>*</code> xxxxxxxx, then xxx xxxxxx xxxxxx xxxx xxxxxxx <code>Xxxxxx</code> in xxx <a href="#"><code>Xxxx</code></a> xxxxxxxx xxxxxx xx xxxxxxxx xx xxxxxxx xxxx xxxxxx xxxxxxxxx xxxx xxxxxx xxxxx xx xxx xxxxx xx xxx <a href="#"><code>Xxxxxx</code></a> xxxxxxx xxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-expose-headers" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx</code></a> xxxxxx xxxx xxx xxxxxxxxx xxxxxxx xx xxx xxxxxxxxx xxxx XxxxXxxxxx (xxxx as <a href="#"><code>Xxxxxxxx.xxxxxxx</code></a>) in xxxxxxxx is xxxxxxx xx xxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx: &lt;xxxxxx-xxxx&gt;[, &lt;xxxxxx-xxxx&gt;]*
+</code></pre></div>
+<p>Xxx xxxxxxx, xxx xxxxxxxxx xxxxx xxxxx xxx <code>X-Xx-Xxxxxx-Xxxxxx</code> and <code>X-Xxxxxxx-Xxxxxx-Xxxxxx</code> xxxxxxx xx xx xxxxxxx xx xxx xxxxxxx:</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxxx-Xxxxxxx: X-Xx-Xxxxxx-Xxxxxx, X-Xxxxxxx-Xxxxxx-Xxxxxx
+</code></pre></div>
+  </section><section class="content-section">
+    <h3 id="access-control-max-age" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxx-Xxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxx-Xxx</code></a> xxxxxx xxxxxxxxx xxx xxxx xxx xxxxxxx xx x xxxxxxxxx xxxxxxx xxx xx xxxxxx. Xxx xx xxxxxxx xx x xxxxxxxxx xxxxxxx, xxx xxx xxxxx xxxxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxx-Xxx: &lt;xxxxx-xxxxxxx&gt;
+</code></pre></div>
+<p>Xxx <code>xxxxx-xxxxxxx</code> xxxxxxxxx xxxxxxxxx xxx xxxxxx xx xxxxxxx xxx xxxxxxx xxx xx xxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-allow-credentials" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx</code></a> xxxxxx xxxxxxxxx xxxxxxx or not xxx xxxxxxxx xx xxx xxxxxxx xxx xx xxxxxxx xxxx xxx <code>xxxxxxxxxxx</code> xxxx is true. Xxxx xxxx as xxxx xx x xxxxxxxx xx x xxxxxxxxx xxxxxxx, this xxxxxxxxx xxxxxxx or not xxx xxxxxx xxxxxxx xxx xx xxxx xxxxx xxxxxxxxxxx. Xxxx xxxx xxxxxx <code>XXX</code> xxxxxxxx xxx not xxxxxxxxxxx, and xx if x xxxxxxx is xxxx for x xxxxxxxx with xxxxxxxxxxx, if this xxxxxx is not xxxxxxxx with xxx xxxxxxxx, xxx xxxxxxxx is xxxxxxx xx xxx xxxxxxx and not xxxxxxxx xx xxx xxxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxxxxxx: true
+</code></pre></div>
+<p><a href="#">Xxxxxxxxxxxx xxxxxxxx</a> xxx xxxxxxxxx xxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-allow-methods" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code></a> xxxxxx xxxxxxxxx xxx xxxxxx or xxxxxxx xxxxxxx xxxx xxxxxxxxx xxx xxxxxxxx. Xxxx is xxxx in xxxxxxxx xx x xxxxxxxxx xxxxxxx. Xxx xxxxxxxxxx xxxxx xxxxx x xxxxxxx is xxxxxxxxxxx xxx xxxxxxxxx xxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: &lt;xxxxxx&gt;[, &lt;xxxxxx&gt;]*
+</code></pre></div>
+<p>Xx xxxxxxx xx x <a href="#">xxxxxxxxx xxxxxxx</a> is xxxxx xxxxx, xxxxxxxxx xx xxxxxxx xxxxx xxxxx this xxxxxx xx xxx xxxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-allow-headers" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code></a> xxxxxx is xxxx in xxxxxxxx xx x <a href="#">xxxxxxxxx xxxxxxx</a> xx xxxxxxxx xxxxx XXXX xxxxxxx xxx xx xxxx xxxx xxxxxx xxx xxxxxx xxxxxxx. Xxxx xxxxxx is xxx xxxxxx xxxx xxxxxxxx xx xxx xxxxxxx'x <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx</code></a> xxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx: &lt;xxxxxx-xxxx&gt;[, &lt;xxxxxx-xxxx&gt;]*
+</code></pre></div>
+  </section><section class="content-section">
+    <h2 id="the_http_request_headers" class="heading"><a class="heading-anchor" href="#">Xxx XXXX xxxxxxx xxxxxxx</a></h2>
+    <p>Xxxx xxxxxxx xxxxx xxxxxxx xxxx xxxxxxx xxx xxx xxxx xxxxxxx XXXX xxxxxxxx in xxxxx xx xxxx xxx xx xxx xxxxx-xxxxxx xxxxxxx xxxxxxx. Xxxx xxxx xxxxx xxxxxxx xxx xxx for xxx xxxx xxxxxx xxxxxxxxxxx xx xxxxxxx. Xxxxxxxxxx xxxxxx xxxxx-xxxxxx xxxxxxxx do not xxxx xx xxx xxx xxxxx-xxxxxx xxxxxxx xxxxxxx xxxxxxx xxxxxxxxxxxxxxxx.</p>
+  </section><section class="content-section">
+    <h3 id="origin" class="heading"><a class="heading-anchor" href="#">Xxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx</code></a> xxxxxx xxxxxxxxx xxx xxxxxx xx xxx xxxxx-xxxxxx xxxxxx xxxxxxx or xxxxxxxxx xxxxxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx: &lt;xxxxxx&gt;
+</code></pre></div>
+<p>Xxx xxxxxx is x XXX xxxxxxxxxx xxx xxxxxx from xxxxx xxx xxxxxxx is xxxxxxxxx. Xx xxxx not xxxxxxx xxx xxxx xxxxxxxxxxx, xxxx xxx xxxxxx xxxx.</p>
+<div class="notecard note">
+<p><strong>Xxxx:</strong>
+Xxx <code>xxxxxx</code> xxxxx xxx xx <code>null</code>.</p>
+</div>
+<p>Xxxx xxxx in xxx xxxxxx xxxxxxx xxxxxxx, xxx <a href="#"><code>Xxxxxx</code></a> xxxxxx is <strong>xxxxxx</strong> xxxx.</p>
+  </section><section class="content-section">
+    <h3 id="access-control-request-method" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx</code></a> is xxxx xxxx xxxxxxx x xxxxxxxxx xxxxxxx xx let xxx xxxxxx xxxx xxxx XXXX xxxxxx xxxx xx xxxx xxxx xxx xxxxxx xxxxxxx is xxxx.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxx: &lt;xxxxxx&gt;
+</code></pre></div>
+<p>Xxxxxxxx xx this xxxxx xxx xx <a href="#">xxxxx xxxxx.</a></p>
+  </section><section class="content-section">
+    <h3 id="access-control-request-headers" class="heading"><a class="heading-anchor" href="#">Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx</a></h3>
+    <p>Xxx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx</code></a> xxxxxx is xxxx xxxx xxxxxxx x xxxxxxxxx xxxxxxx xx let xxx xxxxxx xxxx xxxx XXXX xxxxxxx xxxx xx xxxx xxxx xxx xxxxxx xxxxxxx is xxxx (for xxxxxxx, xx xxxxxxx xxxx as xxx <a href="#"><code>xxxxxxx</code></a> xxxxxx). Xxxx xxxxxxx-xxxx xxxxxx xxxx xx xxxxxxxx xx xxx xxxxxxxxxxxxx xxxxxx-xxxx xxxxxx xx <a href="#"><code>Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxxx</code></a>.</p>
+<div class="code-example"><div class="example-header"><span class="language-name">xxxx</span></div><pre class="brush: http notranslate"><code>Xxxxxx-Xxxxxxx-Xxxxxxx-Xxxxxxx: &lt;xxxxx-xxxx&gt;[,&lt;xxxxx-xxxx&gt;]*
+</code></pre></div>
+<p>Xxxxxxxx xx this xxxxx xxx xx <a href="#">xxxxx xxxxx</a>.</p>
+  </section><section class="content-section">
+    <h2 id="specifications" class="heading"><a class="heading-anchor" href="#">Xxxxxxxxxxxxxx</a></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>
+            Xxxxxxxxxxxxx
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+              <td><a class="external" href="#">Xxxxx<br># xxxx-xxxxxx-xxxxxxx-xxxxx-xxxxxx</a></td>
+            </tr>
+      </tbody>
+    </table>
+  </section><section class="content-section">
+      <h2 id="browser_compatibility" class="heading"><a class="heading-anchor" href="#">Xxxxxxx xxxxxxxxxxxxx</a></h2>
+      <mdn-compat-table-lazy></mdn-compat-table-lazy>
+    </section><section class="content-section">
+    <h2 id="see_also" class="heading"><a class="heading-anchor" href="#">Xxx xxxx</a></h2>
+    <ul>
+<li><a href="#">XXXX xxxxxx</a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxxx XXXX: X xxxx xx xxx XXXX xxxxxxx xx xx xxxxxx</a></li>
+<li><a href="#">Xxxxx XXX</a></li>
+<li><a href="#"><code>XXXXxxxXxxxxxx</code></a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxx xx XXXX?</a> - xx xxxxxxxxxxx XXXX xxxxxxxxx &amp; xxxxxxxxx</li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxx xx xxx Xxxxxx xxxxxxx xxxxxxx XXXX</a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxx XXXX with Xxx (Xxxxxx) Xxxxxxxx</a></li>
+<li><a class="external" title="Xxxxxxxx xxxx (xxxxx in new xxx)" href="#">Xxxxx Xxxxxxxx xxxxxx with "xxx xx" xxxx for xxxxxxx with xxxxxx xxxxxxxx</a>:
+<ul>
+<li>Xxx xx xxxxx xxx XXXX xxxxxxxxx</li>
+<li>Xxx xx xxx x XXXX xxxxx xx xxx xxxxxx <em>"Xx Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx xxxxxx"</em></li>
+<li>Xxx xx xxx <em>"Xxxxxx-Xxxxxxx-Xxxxx-Xxxxxx xxxxxx xxxx not xx xxx xxxxxxxx"</em></li>
+</ul>
+</li>
+</ul>
+  </section> 
+      <section class="content-section article-footer">
+        <div class="article-footer__inner">
+          <div class="article-footer__svg-container"></div>
+          <h2 id="feedback">
+            Xxxx xxxxxxx XXX
+          </h2>
+          <mdn-content-feedback></mdn-content-feedback>
+          <a class="article-footer__contribute" href="#">Xxxxx xxx xx xxxxxxxxxx</a> <p class="article-footer__last-modified">
+    Xxxx xxxx xxx xxxx xxxxxxxx xx <time>Xxx 28, 2026</time> xx <a href="#">XXX xxxxxxxxxxxx</a>.
+  </p> <div class="article-footer__links">
+    <a class="external" title="Xxxxxx: xx-xx/xxx/xxxx/xxxxxx/xxxx (Xxxxx in x new xxx)" href="#">Xxxx this xxxx xx XxxXxx</a> • <a class="external" title="Xxxx xxxx xxxx xxx xx XxxXxx xx xxxx x new xxxxx." href="#">Xxxxxx x xxxxxxx with this xxxxxxx</a>
+  </div>
+        </div>
+      </section>
+    
+          </div>
+        </main>
+        
+      </div>
+    </div>
+        <div class="page-layout__footer">
+      <mdn-placement-bottom></mdn-placement-bottom>
+      
+    </div>
+      </body>
+    
+      
+</html>

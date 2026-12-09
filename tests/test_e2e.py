@@ -905,6 +905,34 @@ class HomeE2E(HomeCase):
         self.assertIn("没有存下来", out["missing"][0]["text"])
         self.assertEqual(out["missing"][0]["href"], site.base + "/gone.png")
 
+    def test_table_shows(self):
+        """T33：网页里的表格和 SVG 图从抓取一路走到页面：表格画成表格，图给说明和原地址。"""
+        from tests.test_assets import PARA, Site
+        site = Site()
+        self.addCleanup(site.close)
+        site.pages["/t"] = ("<html><head><title>venv 用法</title></head><body><article><h1>venv 用法</h1>" + PARA
+                            + '<span class="expandable-image"><img src="/arch.svg" alt="架构图"></span>' + PARA
+                            + "<table><tr><th>命令</th><th>作用</th></tr>"
+                            + "<tr><td><code>a | b</code></td><td>管道：把 a 的输出<br>交给 b</td></tr>"
+                            + '<tr><td colspan="2">两格合成一格，带 <a href="/doc">链接</a></td></tr></table>' + PARA
+                            + "</article></body></html>")
+        r = process_source(self.cfg, self.store, site.base + "/t", Options(category="dev", no_llm=True))
+        self.assertEqual(r["status"], "archived", r)
+        out = self.run_case("table_shows", id=r["id"])
+        rows = out["rows"]
+        self.assertEqual(len(rows), 3, rows)
+        self.assertEqual([c["tag"] for c in rows[0]], ["th", "th"])
+        self.assertEqual([c["text"] for c in rows[0]], ["命令", "作用"])
+        self.assertEqual(rows[1][0]["text"], "a | b")                                  # 格子里的 | 是字
+        self.assertEqual(rows[1][0]["code"], 1)
+        self.assertEqual((rows[1][1]["text"], rows[1][1]["br"]), ("管道：把 a 的输出交给 b", 1))
+        self.assertEqual(rows[2][0]["text"], "两格合成一格，带 链接")
+        self.assertEqual(rows[2][0]["links"], 1)
+        self.assertEqual(len(rows[2]), 2)                                              # 合并的格子：第二格留空
+        self.assertEqual(out["missing"], ["图片「架构图」（没有存下来） 原地址"])            # SVG 不存，给说明和原地址
+        self.assertNotIn("KBMEDIA", out["text"])
+        self.assertNotIn("kbmedia", out["text"])
+
     def test_llm_usage_table(self):
         from kb import usage
         out = self.run_case("llm_table", as_="admin")
