@@ -159,7 +159,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 5 分钟（724 项，其中 55 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 5 分钟（731 项，其中 55 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -384,6 +384,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
 ## 0.7.0 之后（还没发版）
 
 - **浏览器扩展在 GitHub 文件页上能存下整份文件了**（扩展 0.3.3）。以前只存下屏幕上显示的那一段，而且认不成代码块。在 GitHub 里一路点进来的页面也行：这时扩展会带着你的登录状态把当前页面重新取一次。实在取不到时照旧存屏幕上的部分，并提示“刷新页面后再存”。用本仓库的一个 889 行的文件在真实页面上试过，两种打开方式都和原文件逐字符相同。
+- **装好之后有一条命令的验收**：`python3 scripts/acceptance.py --config ~/kb/kb.toml`（或 `make accept`）。它在一个临时知识库里把入库、检索、服务、备份、提醒各走一遍，出一份报告，不碰你的库；报告里没有密钥和你的内容，可以直接发给开发者。说明在 `docs/DEPLOY.md` 8.0。用它在这里第一次把真实模型（DeepSeek）和真实的 `qmd` 跑通了。
+- 修了一个问题：`kb link "https://… 词 词"`（网址在前、后面跟着字）以前把整段都当成网址存下，现在后面的词认成标签，和网页里的行为一样。
 - 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）

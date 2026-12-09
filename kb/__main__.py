@@ -928,8 +928,8 @@ def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     links: list = []
     extra = [t.strip() for t in re.split(r"[,，]", args.tags or "") if t.strip()]
     for s in args.sources:
-        if convert.is_url(s):
-            links.append(quick.Link(url=s, note=args.note or ""))
+        if convert.is_url(s) and not re.search(r"\s", s.strip()):       # 网址后面跟着字的（"https://… 评测 rag"）是一段文字，往下走
+            links.append(quick.Link(url=s.strip(), note=args.note or ""))
         elif Path(s).expanduser().is_file():
             links += quick.links_from_file(Path(s).expanduser(), args.topic or "")
         elif quick.links_from_text(s):              # 一段带网址的文字：前后的短词当标签（04 的 7.3）

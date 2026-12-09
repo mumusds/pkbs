@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 import threading
@@ -19,6 +20,28 @@ from kb.store import Store
 VALID_ID = "11010519491231002X"          # 校验位正确的身份证号（公开的示例号码）
 VALID_CARD = "6222020200112233446"       # 通过 Luhn 校验的 19 位卡号（编造的）
 FAKE_KEY = "sk-" + "a1B2c3D4e5F6g7H8i9J0k1L2"
+
+
+def _keep_qmd_off_the_global_index() -> None:
+    """装了 qmd 的机器上：临时库没有自己的 .qmd 时，qmd 会去开全局索引（~/.cache/qmd）。
+    测试不许碰它：这种情况下把索引指到一个用完就删的临时文件。有 .qmd 的临时库不受影响。"""
+    import atexit
+    import shutil
+    from kb import mirror, search
+    tmp = tempfile.mkdtemp(prefix="kb-test-qmd-")
+    atexit.register(shutil.rmtree, tmp, True)
+    real = search.qmd_env
+
+    def qmd_env(root):
+        env = real(root)
+        if not (Path(root) / ".qmd").exists():
+            env["INDEX_PATH"] = os.path.join(tmp, "index.sqlite")
+        return env
+
+    search.qmd_env = mirror.qmd_env = qmd_env          # doctor、manage 是用的时候才从 search 里取，一起生效
+
+
+_keep_qmd_off_the_global_index()
 
 
 class MockLLM:
