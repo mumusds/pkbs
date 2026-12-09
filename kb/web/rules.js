@@ -56,7 +56,20 @@ function tagWord(w) {
   if (/[一-鿿]/.test(w)) { const n = [...w].length; return n >= 2 && n <= 6 && !TAG_FUNCTION.test(w); }
   return w.length <= 20;
 }
-function splitTags(text, loose) {
+/* 两个标签是不是同一个（T44）：和 kb/tags.py 的 clean、norm_key 同一套规则，用例 tests/vectors/tag_norm.json。
+   不分大小写、空白和 - _ . / · ' " 括号；区分大小写的写法（exact，来自 /v1/me 的 case_sensitive_tags，
+   不给时用内置的那几个）原样比，键带括号，和普通写法撞不上。 */
+const TAG_EXACT = ['LoRA', 'LoRa', 'PaLM', 'ReAct'];
+function tagClean(t) {
+  return String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, ' ').trim()
+    .replace(/^#+/, '').trim().replace(/^["'“”‘’《》「」『』]+|["'“”‘’《》「」『』]+$/g, '').trim();
+}
+function tagNorm(t, exact) {
+  const c = tagClean(t);
+  if (c && (exact || TAG_EXACT).some(e => tagClean(e) === c)) return '(' + c.replace(/\s+/g, '') + ')';
+  return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[-_./·・'’"()（）]/g, '');
+}
+function splitTags(text, loose, exact) {
   let tags = [];
   let rest = String(text || '').replace(TAG_HASH, (m, sp, w) => { if (/^\d+$/.test(w)) return m; tags.push(w); return ' '; });
   rest = rest.replace(/\s+/g, ' ').replace(/^[\s\-—|]+|[\s\-—|]+$/g, '');
@@ -65,7 +78,7 @@ function splitTags(text, loose) {
     if (words.length && words.length <= TAG_WORDS_MAX && words.every(tagWord)) { tags = tags.concat(words); rest = ''; }
   }
   const seen = new Set();
-  tags = tags.filter(t => !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 10);
+  tags = tags.filter(t => { const k = tagNorm(t, exact); return !seen.has(k) && seen.add(k); }).slice(0, 10);
   return { tags, rest };
 }
 
@@ -146,4 +159,4 @@ function secretHint(text) {
   return null;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, secretHint, hashTag, hashTyping };
+if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, tagNorm, TAG_EXACT, secretHint, hashTag, hashTyping };

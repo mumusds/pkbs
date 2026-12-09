@@ -10,6 +10,7 @@
 | `commands.json` | 斜杠命令的名字、别名和匹配顺序 | 网页 `rules.js` 的 `CMDS`、`matchCommands` |
 | `link_tags.json` | 网址旁边的文字分成标签和说明 | `kb.quick.split_tags`；网页 `rules.js` 的 `splitTags` |
 | `find_tag.json` | 查找时输入里的 `#词` 认成标签 | 网页 `rules.js` 的 `hashTag`、`hashTyping` |
+| `tag_norm.json` | 两个标签是不是同一个（`pairs`）；扩展标签栏的拆分和去重（`ext_split`） | `kb.tags.norm_key`；网页 `rules.js` 的 `tagNorm`；扩展 `lib.js` 的 `KB.tagNorm`、`KB.splitTags` |
 
 约定：
 

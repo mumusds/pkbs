@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kb import quick, remind, sensitive
+from kb import tags as T
 
 VEC = Path(__file__).with_name("vectors")
 NODE = shutil.which("node")
@@ -81,9 +82,23 @@ class LinkTagVectors(VectorCase):
     def test_cases(self):
         for c in load("link_tags.json")["cases"]:
             with self.subTest(c["input"]):
-                tags, rest = quick.split_tags(c["input"])
+                tags, rest = quick.split_tags(c["input"], exact=exact_of(c))
                 self.judge((tags, rest) == (c["tags"], c["rest"]), c.get("task"),
                            f"{c['input']!r} 得到 {(tags, rest)}，应为 {(c['tags'], c['rest'])}")
+
+
+def exact_of(c: dict) -> frozenset[str] | None:
+    """用例里给了 exact（区分大小写的写法）就用它，没给用内置的。"""
+    return T._exact_set(tuple(c["exact"])) if "exact" in c else None
+
+
+class TagNormVectors(VectorCase):
+    def test_pairs(self):
+        for c in load("tag_norm.json")["pairs"]:
+            with self.subTest(a=c["a"], b=c["b"], exact=c.get("exact")):
+                ex = exact_of(c)
+                ex = T.EXACT if ex is None else ex
+                self.assertEqual(T.norm_key(c["a"], ex) == T.norm_key(c["b"], ex), c["same"])
 
 
 class CommandVectors(VectorCase):

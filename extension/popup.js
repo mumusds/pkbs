@@ -87,6 +87,7 @@ async function init() {
   try {
     const me = await KB.api('GET', '/v1/me', undefined, cfg);
     cfg.maxBytes = (me.max_upload_mb || 30) * 1024 * 1024;
+    if (Array.isArray(me.case_sensitive_tags)) cfg.exactTags = me.case_sensitive_tags;     // T44：认标签和服务器一样
     for (const c of me.categories || []) {
       if (c.name === '_collections') continue;
       $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
@@ -119,7 +120,7 @@ function describeLink(res, topic) {
 async function saveLink() {
   const topic = $('topic').value.trim();
   const link = { url: page ? page.url : tab.url, title: $('titleInput').value.trim().slice(0, 200), note: $('note').value.trim().slice(0, 300) };
-  const tags = KB.splitTags($('linkTags').value);          // 你填的标签排在前面，模型给的补在后面
+  const tags = KB.splitTags($('linkTags').value, cfg.exactTags);   // 你填的标签排在前面，模型给的补在后面
   if (tags.length) link.tags = tags;
   const res = await KB.api('POST', '/v1/add', KB.linkBody(cfg, link, topic, page), cfg, idemKey);
   $('form').hidden = true;

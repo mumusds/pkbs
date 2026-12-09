@@ -1,5 +1,5 @@
 {
- "note": "网址旁边的文字怎么分成标签和说明。两份实现共用：kb.quick.split_tags(text)（loose=True）和网页 kb/web/rules.js 的 splitTags(text)。（扩展 lib.js 里同名的函数只是把用户填的标签栏按逗号拆开，不认句子，不用这组用例。）规则见 docs/04-PIPELINE.md 7.3。",
+ "note": "网址旁边的文字怎么分成标签和说明。两份实现共用：kb.quick.split_tags(text)（loose=True）和网页 kb/web/rules.js 的 splitTags(text)。（扩展 lib.js 里同名的函数只是把用户填的标签栏按逗号拆开，不认句子，不用这组用例。）规则见 docs/04-PIPELINE.md 7.3。去重按认标签的规则（T44，见 tag_norm.json）；带 exact 的用例把它作为区分大小写的写法传进去。",
  "cases": [
   {
    "input": "RAG 评测",
@@ -56,6 +56,47 @@
    "rest": "#2026 年度总结",
    "task": "T15",
    "why": "纯数字的 #词 不是标签；带 # 的词也不能再被当成“几个短词”里的一个。0.5.0 会得到标签“#2026”，T15 顺带修"
+  },
+  {
+   "input": "React ReAct",
+   "tags": [
+    "React",
+    "ReAct"
+   ],
+   "rest": "",
+   "task": "T44",
+   "why": "ReAct 区分大小写，和 React 是两个标签"
+  },
+  {
+   "input": "React react 前端",
+   "tags": [
+    "React",
+    "前端"
+   ],
+   "rest": "",
+   "why": "只差大小写的只留第一个"
+  },
+  {
+   "input": "claude-code claude_code",
+   "tags": [
+    "claude-code"
+   ],
+   "rest": "",
+   "task": "T44",
+   "why": "只差 - 和 _ 的，服务器入库时本来就并成一个"
+  },
+  {
+   "input": "golang GoLang",
+   "exact": [
+    "GoLang"
+   ],
+   "tags": [
+    "golang",
+    "GoLang"
+   ],
+   "rest": "",
+   "task": "T44",
+   "why": "kb.toml 里追加了 GoLang"
   }
  ]
 }

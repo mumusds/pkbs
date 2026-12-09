@@ -340,6 +340,7 @@ curl -s -X DELETE $KB/v1/session -H 'Cookie: kb_session=...'
 | `max_upload_mb` | 整数 | 上传上限 |
 | `auto_sync_seconds` | 整数 | 自动同步的延迟 |
 | `counts` | 对象 | （T13）`{items, later}`：这个令牌看得到的已入库文档数（没有私密权限时不算私密的）、待看里还没读的条数。主页用它决定显示空库引导，以及“待看”入口上的数字 |
+| `case_sensitive_tags` | 字符串数组 | （T44）区分大小写的标签写法：内置的 ReAct、LoRA、LoRa、PaLM，加上 `kb.toml` 的 `[tags] case_sensitive`，排好序。网页和扩展认两个标签是不是同一个时用（规则同 `tags.norm_key`）；没有这一项（旧服务器）时它们用内置的 |
 
 ```bash
 curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
@@ -348,7 +349,8 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 ```json
 {"name": "laptop", "scope": "write", "allow_private": false, "version": "0.4.0",
  "categories": [{"name": "dev", "count": 42, "description": "开发环境与工具", "local_only": false}],
- "max_upload_mb": 30, "auto_sync_seconds": 60, "trash_days": 30}
+ "max_upload_mb": 30, "auto_sync_seconds": 60, "trash_days": 30,
+ "case_sensitive_tags": ["LoRA", "LoRa", "PaLM", "ReAct"]}
 ```
 
 ### 2.2 查找与阅读

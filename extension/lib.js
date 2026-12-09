@@ -454,12 +454,23 @@ const KB = {
     }
     return null;
   },
-  /* 标签框里的字拆成标签：逗号、顿号、分号、换行分隔，去掉开头的 #，去重，最多 10 个 */
-  splitTags(text) {
-    const out = [];
+  /* 两个标签是不是同一个（T44）：和 kb/tags.py 的 norm_key、网页 rules.js 的 tagNorm 同一套规则，
+     用例 tests/vectors/tag_norm.json。不分大小写、空白和 - _ . / 这些符号；区分大小写的写法（exact，
+     来自 /v1/me 的 case_sensitive_tags，旧服务器没有时用 TAG_EXACT）原样比。 */
+  TAG_EXACT: ['LoRA', 'LoRa', 'PaLM', 'ReAct'],
+  tagNorm(t, exact) {
+    const clean = x => String(x == null ? '' : x).normalize('NFKC').replace(/\s+/g, ' ').trim()
+      .replace(/^#+/, '').trim().replace(/^["'“”‘’《》「」『』]+|["'“”‘’《》「」『』]+$/g, '').trim();
+    const c = clean(t);
+    if (c && (exact || KB.TAG_EXACT).some(e => clean(e) === c)) return '(' + c.replace(/\s+/g, '') + ')';
+    return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[-_./·・'’"()（）]/g, '');
+  },
+  /* 标签框里的字拆成标签：逗号、顿号、分号、换行分隔，去掉开头的 #，按 tagNorm 去重，最多 10 个 */
+  splitTags(text, exact) {
+    const out = [], seen = new Set();
     for (const raw of String(text || '').split(/[,，、;；\n]+/)) {
-      const t = raw.trim().replace(/^#+/, '').trim().slice(0, 40);
-      if (t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t);
+      const t = raw.trim().replace(/^#+/, '').trim().slice(0, 40), k = KB.tagNorm(t, exact);
+      if (t && !seen.has(k)) { seen.add(k); out.push(t); }
     }
     return out.slice(0, 10);
   },

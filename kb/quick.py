@@ -93,10 +93,12 @@ def _tag_word(w: str) -> bool:
     return len(w) <= 20
 
 
-def split_tags(text: str, loose: bool = True) -> tuple[list[str], str]:
+def split_tags(text: str, loose: bool = True, exact: frozenset[str] | None = None) -> tuple[list[str], str]:
     """把网址旁边的一段文字分成（标签, 剩下的文字）。
     “#词”总是标签。loose 时再看剩下的：只是几个短词（空格、逗号、顿号隔开，没有句子标点）就整段当标签，
-    像一句话的原样留下，由调用方当标题或说明。"""
+    像一句话的原样留下，由调用方当标题或说明。
+    去重按 tags.norm_key（T44）：exact 是区分大小写的写法（tags.case_sensitive(cfg)），不给时用内置的。"""
+    from .tags import EXACT, norm_key
     tags = [m.group(1) for m in _HASH_TAG.finditer(text) if not m.group(1).isdigit()]
     rest = _HASH_TAG.sub(lambda m: m.group(0) if m.group(1).isdigit() else " ", text)
     rest = re.sub(r"\s+", " ", rest).strip(" -—|\t")
@@ -105,7 +107,8 @@ def split_tags(text: str, loose: bool = True) -> tuple[list[str], str]:
         if 0 < len(words) <= TAG_WORDS_MAX and all(_tag_word(w) for w in words):
             tags, rest = tags + words, ""
     seen: set[str] = set()
-    out = [t for t in tags if not (t.lower() in seen or seen.add(t.lower()))]
+    keys = [norm_key(t, EXACT if exact is None else exact) for t in tags]
+    out = [t for t, k in zip(tags, keys) if not (k in seen or seen.add(k))]
     return out[:10], rest
 
 
@@ -145,7 +148,7 @@ def parse_bookmarks(text: str) -> list[Link]:
     return out
 
 
-def links_from_text(text: str, smart: bool = False) -> list[Link]:
+def links_from_text(text: str, smart: bool = False, exact: frozenset[str] | None = None) -> list[Link]:
     """多行文本：每行一个网址，或“标题 网址”，或“网址 说明”。文字里的“#词”是这条网址的标签。
     smart（用户当场输入的，不是导入的文件）：网址前后只是几个短词时，这些词也当标签。"""
     out = []
@@ -155,8 +158,8 @@ def links_from_text(text: str, smart: bool = False) -> list[Link]:
             continue
         url = m.group(0).rstrip(".,;")
         before, after = line[:m.start()].strip(" -—:：|\t"), line[m.end():].strip(" -—:：|\t")
-        t1, before = split_tags(before, smart)
-        t2, after = split_tags(after, smart)
+        t1, before = split_tags(before, smart, exact)
+        t2, after = split_tags(after, smart, exact)
         out.append(Link(url=url, title=before[:200], note=after[:300], tags=(t1 + [t for t in t2 if t not in t1])[:10]))
     return out
 

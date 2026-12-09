@@ -1,0 +1,153 @@
+{
+ "note": "两个标签是不是同一个（T44）。三份实现共用：kb.tags.norm_key(a, exact) == norm_key(b, exact)、网页 kb/web/rules.js 的 tagNorm、扩展 extension/lib.js 的 KB.tagNorm。不给 exact 时用内置的区分大小写表（ReAct、LoRA、LoRa、PaLM）；给了就只用给的（服务器给的是内置的加 kb.toml 的 [tags] case_sensitive）。规则见 docs/04-PIPELINE.md 6.4。ext_split 是扩展标签栏的拆分和去重（KB.splitTags(text, exact)）。",
+ "pairs": [
+  {
+   "a": "React",
+   "b": "react",
+   "same": true
+  },
+  {
+   "a": "React",
+   "b": "ReAct",
+   "same": false,
+   "why": "ReAct 在内置的区分大小写表里，只认这一种写法"
+  },
+  {
+   "a": "ReAct",
+   "b": "REACT",
+   "same": false
+  },
+  {
+   "a": "ReAct",
+   "b": " #ReAct ",
+   "same": true,
+   "why": "两头的空白和开头的 # 不算"
+  },
+  {
+   "a": "ReAct",
+   "b": "“ReAct”",
+   "same": true,
+   "why": "两头的引号不算"
+  },
+  {
+   "a": "LoRA",
+   "b": "LoRa",
+   "same": false
+  },
+  {
+   "a": "lora",
+   "b": "LoRA",
+   "same": false
+  },
+  {
+   "a": "PaLM",
+   "b": "palm",
+   "same": false
+  },
+  {
+   "a": "palm",
+   "b": "Palm",
+   "same": true
+  },
+  {
+   "a": "claude-code",
+   "b": "Claude Code",
+   "same": true
+  },
+  {
+   "a": "claude_code",
+   "b": "claude.code",
+   "same": true
+  },
+  {
+   "a": "C++",
+   "b": "C",
+   "same": false,
+   "why": "+ 和 # 不删"
+  },
+  {
+   "a": "C#",
+   "b": "c#",
+   "same": true
+  },
+  {
+   "a": "Ｒｅａｃｔ",
+   "b": "react",
+   "same": true,
+   "why": "全角字母先换成半角"
+  },
+  {
+   "a": "向量库",
+   "b": "向量 库",
+   "same": true
+  },
+  {
+   "a": "golang",
+   "b": "GoLang",
+   "same": true
+  },
+  {
+   "a": "golang",
+   "b": "GoLang",
+   "exact": [
+    "GoLang"
+   ],
+   "same": false,
+   "why": "kb.toml 里追加的写法"
+  },
+  {
+   "a": "React",
+   "b": "ReAct",
+   "exact": [],
+   "same": true,
+   "why": "表是空的：都不分大小写"
+  },
+  {
+   "a": "React",
+   "b": "ReAct",
+   "exact": [
+    "GoLang"
+   ],
+   "same": true,
+   "why": "给了表就只用给的"
+  }
+ ],
+ "ext_split": [
+  {
+   "input": "React, ReAct, react",
+   "tags": [
+    "React",
+    "ReAct"
+   ]
+  },
+  {
+   "input": "#选型，向量库, 选型",
+   "tags": [
+    "选型",
+    "向量库"
+   ]
+  },
+  {
+   "input": "claude-code、Claude Code；claude_code",
+   "tags": [
+    "claude-code"
+   ]
+  },
+  {
+   "input": "golang, GoLang",
+   "tags": [
+    "golang"
+   ]
+  },
+  {
+   "input": "golang, GoLang",
+   "exact": [
+    "GoLang"
+   ],
+   "tags": [
+    "golang",
+    "GoLang"
+   ]
+  }
+ ]
+}

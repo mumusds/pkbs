@@ -949,6 +949,7 @@ def cmd_memo(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
 def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     """只收藏网址本身（书签）：网址、每行一个网址的文本文件，或浏览器导出的书签文件。"""
     from . import quick
+    from . import tags as tags_mod
     links: list = []
     extra = [t.strip() for t in re.split(r"[,，]", args.tags or "") if t.strip()]
     for s in args.sources:
@@ -957,7 +958,7 @@ def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         elif Path(s).expanduser().is_file():
             links += quick.links_from_file(Path(s).expanduser(), args.topic or "")
         elif quick.links_from_text(s):              # 一段带网址的文字：前后的短词当标签（04 的 7.3）
-            links += quick.links_from_text(s, smart=True)
+            links += quick.links_from_text(s, smart=True, exact=tags_mod.case_sensitive(cfg))
         else:
             raise KBError(f"既不是网址也不是文件：{s}")
     for ln in links:

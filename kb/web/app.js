@@ -440,7 +440,9 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); state.
 /* ---------- 主页：一个输入框。默认查找；点了加号是添加 ---------- */
 const URL_RE = /https?:\/\/[^\s<>"'“”，。；、）】]+/g;
 const REPO_RE = /^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i;
-/* 命令表 CMDS、matchCommands、commandBlocked、findCmd、splitTags、secretHint 在 rules.js 里（先于这个文件加载） */
+/* 命令表 CMDS、matchCommands、commandBlocked、findCmd、splitTags、tagNorm、secretHint 在 rules.js 里（先于这个文件加载） */
+/* 区分大小写的标签写法（T44）：服务器 /v1/me 给的，旧服务器没有这一项时用 rules.js 里内置的 */
+const exactTags = () => (state.me && state.me.case_sensitive_tags) || TAG_EXACT;
 /* ---------- 保险箱：加密库只在用到时加载；主密码和明文不离开这个页面 ---------- */
 let vaultLib = null, vaultKeys = null, vaultTimer = 0, vaultUntil = 0;
 function loadVault() {
@@ -500,8 +502,8 @@ function tagInput(input, onEdit) {
       try {
         const r = await api('GET', '/v1/tags?limit=6&q=' + encodeURIComponent(w));
         if (key !== w || last() !== w) return;
-        const have = new Set(input.value.split(/[,，]/).slice(0, -1).map(x => x.trim().toLowerCase()));
-        items = r.tags.filter(t => !have.has(t.name.toLowerCase()) && t.name !== w); sel = -1;
+        const ex = exactTags(), have = new Set(input.value.split(/[,，]/).slice(0, -1).filter(x => x.trim()).map(x => tagNorm(x, ex)));
+        items = r.tags.filter(t => !have.has(tagNorm(t.name, ex)) && t.name !== w); sel = -1;
         menu.hidden = !items.length; draw();
       } catch (e) { close(); }
     }, 180);
@@ -522,7 +524,7 @@ function parseLinkLine(line) {
   if (!m) return null;
   const url = m[0].replace(/[.,;:!?)\]]+$/, '');
   const trim = x => x.replace(/^[\s\-—:：|]+|[\s\-—:：|]+$/g, '');
-  const a = splitTags(trim(line.slice(0, m.index))), b = splitTags(trim(line.slice(m.index + m[0].length)));
+  const ex = exactTags(), a = splitTags(trim(line.slice(0, m.index)), true, ex), b = splitTags(trim(line.slice(m.index + m[0].length)), true, ex);
   return { url, title: a.rest.slice(0, 200), note: b.rest.slice(0, 300), tags: [...a.tags, ...b.tags.filter(t => !a.tags.includes(t))].slice(0, 10) };
 }
 function Home() {
@@ -1001,10 +1003,12 @@ function Home() {
     ta.value = rest || ''; closeMenu(); drawChips(); update(); ta.focus();
     if (!add && item.cmd && ['最近', '待看', '排行', '回顾'].includes(item.cmd[0]) && !ta.value) submit();
   }
-  /* “#词”后面打了空格：标签菜单里正好有这个名字（不分大小写），等于选中 */
+  /* “#词”后面打了空格：标签菜单里正好有这个名字，等于选中。先找写法完全相同的，再按认标签的规则（tagNorm：
+     不分大小写，区分大小写的那几个词除外）找（T44） */
   function inlineTag() {
     const m = add ? null : /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{1,40})\s$/u.exec(ta.value);
-    const hit = m && tagKey === m[2] && tagItems.find(t => t.name.toLowerCase() === m[2].toLowerCase());
+    const ex = exactTags();
+    const hit = m && tagKey === m[2] && (tagItems.find(t => t.name === m[2]) || tagItems.find(t => tagNorm(t.name, ex) === tagNorm(m[2], ex)));
     if (!hit) return false;
     pick({ tag: hit.name });
     return true;

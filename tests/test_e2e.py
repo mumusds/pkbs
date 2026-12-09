@@ -452,6 +452,13 @@ class ExtensionE2E(ServerCase):
         (row,) = self.items()
         self.assertEqual([(b.lang, b.text) for b in cb.fenced(self.body_of(row)[1])], [("python", "return 1\n\ndef two():")])
 
+    def test_link_tags_case_sensitive(self):
+        """T44：扩展标签栏去重和服务器一样：ReAct 和 React 是两个；kb.toml 里追加的写法也认（弹窗从 /v1/me 取）。"""
+        self.app.cfg["tags"]["case_sensitive"] = ["QuickBase"]
+        out, _ = self.run_case("save_as_link", url=self.URL, html=page(self.CODE), title="t", topic="数据库", note="n",
+                               tags="quickbase, QuickBase, React, ReAct, react")
+        self.assertRegex(out["first"], r"标签：quickbase、QuickBase、React、ReAct(?!、)")
+
     def test_selection_menu_without_selection_saves_page(self):
         out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=page(self.CODE))
         self.assertRegex(out["menu"]["text"], "^页面已入库")
@@ -1230,6 +1237,25 @@ class TagSearchE2E(HomeCase):
 
     def test_phone_dark(self):
         self.go(scheme="dark", **PHONE)
+
+    def test_case_sensitive_tags(self):
+        """T44：ReAct 和 React 是两个标签。打 #react 加空格选中的是 React；标签栏里已经有 React，补全里还有 ReAct。"""
+        from tests.test_find_tag import ready
+        for rel, id, tags in (("ai/agent-a.md", "aaaaaa0001", ["ReAct", "Agent"]), ("ai/agent-b.md", "bbbbbb0001", ["ReAct"]),
+                              ("web/react.md", "cccccc0001", ["React"])):
+            p = self.cfg.path("library") / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": id, "title": rel, "category": rel.split("/")[0], "source_type": "web", "trust": "external",
+                    "privacy": "external", "status": "active", "captured_at": "2026-12-01", "tags": tags}
+            p.write_text(pipeline.render_doc(head, f"# {rel}\n\n正文。\n"), encoding="utf-8")
+            ready(self.cfg, rel, id, rel, captured_at="2026-12-01")
+            self.store.upsert(id=id, source_key=f"https://example.com/{id}", content_sha="", kind="web", status="archived",
+                              category=rel.split("/")[0], privacy="external", title=rel, doc_path=str(p.relative_to(self.root)))
+        out = self.run_case("tag_norm", id="cccccc0001")
+        self.assertEqual(out["menu"], ["ReAct2 篇", "React1 篇"])                       # 用得多的 ReAct 排在前面
+        self.assertEqual(out["chips"], ["#React"])
+        self.assertTrue(any(s.startswith("ReAct") for s in out["suggest"]), out["suggest"])
+        self.assertFalse(any(s.startswith("React用过") for s in out["suggest"]), out["suggest"])
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")

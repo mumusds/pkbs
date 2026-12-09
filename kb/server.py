@@ -1180,7 +1180,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     out = {**who, "version": __version__, "categories": search.topics(app.cfg, app.store),
                            "max_upload_mb": int(app.scfg.get("max_upload_mb", 30)),
                            "auto_sync_seconds": int(app.scfg.get("auto_sync_seconds", 60)), "counts": app.my_counts(who),
-                           "trash_days": trash.keep_days(app.cfg)}
+                           "trash_days": trash.keep_days(app.cfg),
+                           "case_sensitive_tags": sorted(tagmod.case_sensitive(app.cfg))}   # T44：网页和扩展认标签用
                 elif method == "GET" and path == "/v1/recent":
                     out = app.recent(who, q)
                 elif (re.fullmatch(r"/v1/items/[0-9a-f]{4,10}", path) and method in ("GET", "DELETE")) \

@@ -2014,6 +2014,27 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 不做的：网页“标签”页的筛选框、查找菜单里的排序和高亮还是不分大小写（只是找字，不是认成同一个）。
 - 文档：04 的 7.3、05 的 `/v1/me`、06、`tests/vectors/README.md`、README、12。
 
+**状态：做完了（2026-12-09）。**
+
+做了的：
+
+- `GET /v1/me` 多了 `case_sensitive_tags`（排好序；`kb.toml` 里写的会去掉首尾空白）。
+- 网页 `rules.js` 加 `tagNorm(t, exact)` 和 `TAG_EXACT`，`splitTags(text, loose, exact)` 去重用 `tagNorm`。`app.js` 的 `exactTags()` 取 `/v1/me` 的表，没有时用 `TAG_EXACT`；标签输入框的补全、`#词` 加空格、网址旁边的文字分标签都用它。
+- 扩展 `lib.js` 加 `KB.tagNorm`、`KB.TAG_EXACT`，`KB.splitTags(text, exact)` 去重用 `KB.tagNorm`；弹窗连上服务器后记下 `case_sensitive_tags`。
+- `quick.split_tags`、`links_from_text` 多一个 `exact`，去重用 `norm_key`；`kb link` 传这个库的表。
+- 用例：新的 `tests/vectors/tag_norm.json`（`pairs` 三份规则都跑，`ext_split` 跑扩展的拆分），`link_tags.json` 加了 4 条。`tests/vectors_node.js` 现在也加载扩展的 `lib.js`。
+- 测试：`tests/test_t44.py` 4 项（三份内置表一样、`split_tags` 去重、`kb link` 用配置里追加的写法、`/v1/me` 的新字段）；用例 1 项；浏览器 2 项（网页查找 `#react ` 和编辑抽屉的补全；扩展存网址时标签栏的去重）。
+- 文档：04 的 7.3、05 的 `/v1/me`（字段表和例子）、06 的 3.7a 和 10.1、`tests/vectors/README.md`、README 的“0.7.0 之后”、12。
+
+和规格不同的：
+
+- 行为上没有。扩展的版本号没改（0.3.3 还没发过）。
+- 顺手修了一个浏览器测试：`tag_search` 选了 `/最近` 后没等列表读完就按回车，回车被忽略（同一个类里多了数据后才出现）。现在等读完；`settle` 超时时打出结果区的内容。
+
+没验证的：
+
+- 只在测试用的无头 Chromium 里试过（电脑亮色）。扩展没连过服务器时用内置的表，`kb.toml` 里追加的写法要连过一次才认。
+
 ---
 
 ## 每个任务的完成定义

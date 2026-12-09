@@ -27,6 +27,25 @@ async function login(page, job) {
 
 const CASES = {
   /* T40：输入框里打 # 选标签；按标签列出、在标签里找；没有结果时的下一步；阅读区里点标签 */
+  /* T44：认标签和服务器一样，ReAct 和 React 是两个 */
+  async tag_norm(page, job) {
+    const out = {};
+    const ta = '.sbox textarea';
+    await page.click(ta); await page.keyboard.type('#react');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === 'ReAct2 篇|React1 篇');
+    out.menu = await page.locator('.slash .opt').allTextContents();
+    await page.keyboard.type(' ');
+    await page.waitForSelector('.sbox .cmdchip');
+    out.chips = await page.locator('.sbox .cmdchip').allTextContents();
+    // 编辑抽屉的标签栏：已经输入了 React，补全里还有 ReAct
+    await page.evaluate(id => editDrawer(id, () => {}), job.id);
+    await page.waitForSelector('.drawer .tagbox input');
+    await page.fill('.drawer .tagbox input', 'React，Re');
+    await page.waitForSelector('.drawer .tagbox .menu:not([hidden]) .menu-item');
+    out.suggest = await page.locator('.drawer .tagbox .menu .menu-item').allTextContents();
+    await shot(page, job, 'tag-norm');
+    return out;
+  },
   async tag_search(page, job) {
     const out = { overflow: {} };
     const ta = '.sbox textarea';
@@ -35,7 +54,7 @@ const CASES = {
     const title = () => page.locator('.out .section-title > span').first().textContent();
     const rows = () => page.locator('.results .result-title').allTextContents();
     /* 等结果区换成新的一份：标题行或空状态里出现这段字 */
-    const settle = async text => page.waitForFunction(t => (document.querySelector('.out') || {}).textContent.includes(t) && !document.querySelector('.out .skel, .out .spinner'), text);
+    const settle = async text => page.waitForFunction(t => (document.querySelector('.out') || {}).textContent.includes(t) && !document.querySelector('.out .skel, .out .spinner'), text).catch(async e => { throw new Error(e.message + '\nOUT=' + await page.locator('.out').textContent() + '\nCHIPS=' + (await chips()).join('|') + '\nTA=' + await page.inputValue(ta)); });
     const snap = async () => ({ chips: await chips(), input: await page.inputValue(ta), title: (await title() || '').trim(), rows: await rows(),
       sort: await page.locator('.out .section-title select[aria-label=排序]').count(), placeholder: await page.getAttribute(ta, 'placeholder') });
     const emptyOf = async () => ({ text: await page.locator('.out .empty b').first().textContent(), buttons: await page.locator('.out .empty button').allTextContents() });
@@ -87,6 +106,7 @@ const CASES = {
     await page.waitForSelector('.slash:not([hidden]) .opt');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => [...document.querySelectorAll('.sbox .cmdchip')].map(c => c.textContent).join() === '/最近');
+    await page.waitForFunction(() => !document.querySelector('.out .skel, .out .spinner'));   // 列表还在读时按回车会被忽略：等它读完
     out.afterRecent = await chips();
 
     // 没有这个标签：给“当作词来找”

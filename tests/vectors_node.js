@@ -45,8 +45,23 @@ for (const r of table) {
 
 /* 网址旁边的文字分标签 */
 for (const c of load('link_tags.json').cases) {
-  const got = rules.splitTags(c.input);
+  const got = rules.splitTags(c.input, undefined, c.exact);
   judge('分标签', same([got.tags, got.rest], [c.tags, c.rest]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify({ tags: c.tags, rest: c.rest })}`);
+}
+
+/* 两个标签是不是同一个（T44）：网页 rules.js 和扩展 lib.js 各一份 */
+const KB = (() => { const box = { self: {} }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'extension', 'lib.js'), 'utf8'), box); return box.self.KB; })();
+const norm = load('tag_norm.json');
+for (const c of norm.pairs) {
+  for (const [who, f] of [['网页', rules.tagNorm], ['扩展', (t, ex) => KB.tagNorm(t, ex)]]) {
+    const got = f(c.a, c.exact) === f(c.b, c.exact);
+    judge('认标签', got === c.same, c.task, `${who}：${JSON.stringify(c.a)} 和 ${JSON.stringify(c.b)}${c.exact ? '（exact ' + JSON.stringify(c.exact) + '）' : ''} 算${got ? '' : '不'}是同一个，应为${c.same ? '' : '不'}是`);
+  }
+}
+judge('认标签', same([...rules.TAG_EXACT].sort(), [...KB.TAG_EXACT].sort()), null, `内置的区分大小写表两份不同：${JSON.stringify(rules.TAG_EXACT)}、${JSON.stringify(KB.TAG_EXACT)}`);
+for (const c of norm.ext_split) {
+  const got = KB.splitTags(c.input, c.exact);
+  judge('扩展标签栏', same(got, c.tags), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify(c.tags)}`);
 }
 
 /* 查找时输入里的“#词”（T40） */
