@@ -24,7 +24,7 @@ from kb import convert
 from kb import pipeline
 from kb.llm import LLM
 from kb.pipeline import Options, process_source
-from tests.test_codeblocks import samples
+from tests.test_codeblocks import SANDPACK, SANDPACK_WANT, samples
 from tests.support import VALID_ID
 from tests.test_server import ServerCase
 
@@ -106,6 +106,18 @@ class ExtCodeE2E(unittest.TestCase):
                 self.assertEqual(got[name]["codeBlocks"], len(want[name]))
                 self.assertEqual(code_of(got[name]["html"], url), want[name])
                 self.assertEqual(got[name]["html"].count("data-kb-code="), len(want[name]))
+
+    def test_names_that_only_look_like_a_sidebar(self):
+        """T36：react.dev 正文外层的 lg:grid-cols-sidebar-content、mdBook 的 <html class="sidebar-visible"> 不挡正文的代码；
+        Sandpack 的静态块、在线示例（服务器渲染的和渲染成 CodeMirror 6 的）都取到，语言来自 sp-<语言> 类。"""
+        filler = "<p>" + "这是一段用来凑正文长度的说明文字，讲的是下面这段代码做了什么、为什么这样写。" * 6 + "</p>"
+        book = ("<!doctype html><html lang='en' class='light sidebar-visible'><head><meta charset='utf-8'><title>书</title></head>"
+                f"<body><div class='comments-closed'><main><h1>书</h1>{filler}<pre><code class='language-rust'>fn main() {{\n\n}}</code></pre>"
+                f"{filler}</main><nav class='sidebar'><pre>toc()</pre></nav></div></body></html>")
+        got = self.run_cases({"react": ("https://react.dev/learn/x", page(SANDPACK)), "book": ("https://doc.rust-lang.org/book/x.html", book)})
+        self.assertEqual(code_of(got["react"]["html"], "https://react.dev/learn/x"), SANDPACK_WANT)
+        self.assertEqual(got["react"]["codeBlocks"], 3)
+        self.assertEqual(code_of(got["book"]["html"], "https://doc.rust-lang.org/book/x.html"), [("rust", "fn main() {\n\n}")])
 
     def test_github_file_page(self):
         """GitHub 文件页（T30）：页面上只画了几十行，扩展从内嵌数据取整份；数据是别的文件的就重新取；都不行才退回屏幕上的部分并说出来。"""

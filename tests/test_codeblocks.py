@@ -28,6 +28,39 @@ def page(inner, head=""):
     return f"<html><head><title>测试页</title>{head}</head><body><article><h1>测试页</h1>{FILLER}{inner}{FILLER}</article></body></html>"
 
 
+# ---- T36：react.dev 的 Sandpack 和 mdBook。照真实页面的标签和类名写，文字是自己的 ----
+SANDPACK_LINES = ["function Row({ item }) {", "  return (", "    <tr><td>{item}</td></tr>", "  );", "}", "", "export default Row;"]
+
+
+def _cm_lines(rows):
+    return "".join(f'<div class="cm-line ">{esc(x)}<br/></div>' if x else '<div class="cm-line "><br/></div>' for x in rows)
+
+
+# 静态代码块：pre.sp-cm > code > 每行一个 div.cm-line（行尾一个 <br>）
+_SP_STATIC = ('<div class="sandpack sandpack--codeblock rounded-2xl"><div class="sp-wrapper"><div class="sp-stack">'
+              '<div class="sp-code-editor"><pre class="sp-cm sp-pristine sp-javascript flex align-start">'
+              f'<code class="sp-pre-placeholder grow-[2]">{_cm_lines(SANDPACK_LINES)}</code></pre></div></div></div></div>')
+# 在线示例，服务器渲染的样子（命令行抓到的）：div.sp-cm 里一个 pre，换行是真的换行
+_SP_LIVE = ('<div class="sandpack sandpack--playground my-8"><div class="sp-wrapper"><div class="shadow-lg rounded-lg">'
+            '<div class="sp-layout"><div class=" sp-editor sp-stack"><div class=" sp-code-editor">'
+            '<div aria-label="Code Editor for App.js" class="sp-pristine sp-javascript   sp-cm" role="textbox" translate="no">'
+            f'<pre class=" sp-pre-placeholder">{esc(chr(10).join(SANDPACK_LINES))}</pre></div></div></div>'
+            '<div class=" order-last xl:order-2 sp-stack"><div class="sp-preview-container"></div></div>'
+            '<button class="sandpack-expand flex">Show more</button></div></div></div></div>')
+# 在线示例在浏览器里渲染后：CodeMirror 6 编辑器（按 CodeMirror 6 的结构手写，没有用真实页面核对过）
+_SP_HYDRATED = ('<div class="sp-layout"><div class="sp-editor sp-stack"><div class="sp-tabs"><button class="sp-tab-button">styles.css</button></div>'
+                '<div class="sp-code-editor"><div class="sp-cm sp-pristine sp-css" translate="no"><div class="cm-editor ͼ1 ͼ2">'
+                '<div class="cm-scroller"><div class="cm-gutters" aria-hidden="true"><div class="cm-gutter cm-lineNumbers">'
+                '<div class="cm-gutterElement">1</div><div class="cm-gutterElement">2</div><div class="cm-gutterElement">3</div>'
+                '<div class="cm-gutterElement">4</div></div></div><div class="cm-content" contenteditable="true" role="textbox">'
+                f'{_cm_lines(["td {", "", "  padding: 4px;", "}"])}</div></div></div></div></div></div></div>')
+# react.dev 正文外层的布局类：名字里有 sidebar，但不是侧栏
+SANDPACK = ('<div class="grid grid-cols-only-content lg:grid-cols-sidebar-content"><div class="max-w-4xl">'
+            + _SP_STATIC + "<p>中间的说明。</p>" + _SP_LIVE + _SP_HYDRATED + "</div></div>")
+SANDPACK_WANT = [("javascript", "\n".join(SANDPACK_LINES)), ("javascript", "\n".join(SANDPACK_LINES)),
+                 ("css", "td {\n\n  padding: 4px;\n}")]
+
+
 def one(html, url=""):
     frozen, blocks, notes = cb.freeze(page(html), url)
     assert len(blocks) == 1, (len(blocks), notes)
@@ -144,6 +177,31 @@ class Structures(unittest.TestCase):
         blocks = cb.freeze(html)[1]
         self.assertEqual([(b.lang, b.text) for b in blocks],
                          [("javascript", "const a = 1\ngo(a)"), ("bash", "npm run dev"), ("", "x()")])
+
+    def test_tailwind_layout_and_state_suffix_do_not_hide_the_article(self):
+        """T36：react.dev 正文外层的 lg:grid-cols-sidebar-content、mdBook 写在 <html> 上的 sidebar-visible 不是侧栏。"""
+        side = ('<div class="doc-sidebar"><pre>nav()</pre></div><div class="comment-list"><pre>spam()</pre></div>'
+                '<div class="sidebar sidebar-hidden"><pre>toc()</pre></div><aside><pre>side()</pre></aside>')
+        tw = page(f'<div class="grid grid-cols-only-content lg:grid-cols-sidebar-content 2xl:grid-cols-sidebar-content-toc">'
+                  f'<div class="max-w-7xl"><pre>a()</pre></div>{side}</div>')
+        self.assertEqual([b.text for b in cb.freeze(tw)[1]], ["a()"])
+        book = (f'<html lang="en" class="light sidebar-visible"><head><title>书</title></head><body>'
+                f'<div id="body-container" class="comments-closed"><main>{FILLER}<pre><code class="language-rust">fn main() {{\n\n}}</code></pre>'
+                f'{FILLER}</main>{side}</div></body></html>')
+        self.assertEqual([(b.lang, b.text) for b in cb.freeze(book)[1]], [("rust", "fn main() {\n\n}")])
+        for name in ("sidebar", "doc-sidebar", "sidebar-left", "comment-quote-390983", "related-posts", "comments"):
+            self.assertTrue(cb._SKIP_NAMES.search(name), name)                  # 真正的侧栏、评论区照旧排除
+        for name in ("lg:grid-cols-sidebar-content", "md:comments", "sidebar-visible", "sidebar-open", "comments-closed",
+                     "sidebar_collapsed", "has-sidebar"):
+            self.assertIsNone(cb._SKIP_NAMES.search(name), name)
+
+    def test_sandpack(self):
+        """T36：react.dev 的 Sandpack。静态代码块每行一个 div.cm-line；在线示例抓下来是 div.sp-cm 里一个 pre，
+        在浏览器里渲染后是 CodeMirror 6 编辑器。语言写在 sp-<语言> 类上。"""
+        frozen, blocks, notes = cb.freeze(page(SANDPACK), "https://react.dev/learn/x")
+        self.assertEqual([(b.lang, b.text) for b in blocks], SANDPACK_WANT)
+        self.assertNotIn("Show more", "".join(b.text for b in blocks))
+        self.assertNotIn("styles.css", "".join(b.text for b in blocks))      # 文件名标签不进代码
 
     def test_code_inside_a_paragraph_keeps_the_order_of_everything(self):
         html = page("<p>one <code>a<br>b</code> mid <b>bold</b> <code>c<br>d</code> end</p>"

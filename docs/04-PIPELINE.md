@@ -766,7 +766,11 @@ def html_to_markdown(text, url="", normalized=False):
 **范围限制**：只冻结正文区域里的容器，避免把评论区、侧栏的代码捞出来又找不到位置。
 
 - 站点规则给了 `scope` 选择器时，只收它里面的容器。
-- 没有 `scope` 时，排除祖先是 `nav header footer aside form` 的，以及祖先的 `id` 或类名匹配 `^(?!(has|with|without|no|show|hide)[-_])(.*[-_])?(comment|comments|reply|sidebar|recommend|related)([-_]|$)` 的。开头的排除是 T32 加的：`has-sidebar` 这类状态名挂在整页的外层容器上（VitePress），不是侧栏本身。
+- 没有 `scope` 时，排除祖先是 `nav header footer aside form` 的，以及祖先的 `id` 或类名像评论区、侧栏的：名字里有独立的单词 `comment`、`comments`、`reply`、`sidebar`、`recommend`、`related`（`(.*[-_])?词([-_]|$)`）。下面这几种不算，它们说的是“页面现在什么样”，常挂在整页的外层容器上：
+  - `has-`、`with-`、`without-`、`no-`、`show-`、`hide-` 开头的（VitePress 的 `has-sidebar`，T32）；
+  - 单词后面只跟着一个状态词的：`visible`、`open`、`opened`、`closed`、`collapsed`、`expanded`、`hidden`、`shown`、`active`（mdBook 写在 `<html>` 上的 `sidebar-visible`，T36）；
+  - 带冒号的，也就是 Tailwind 的变体类（react.dev 正文外层的 `lg:grid-cols-sidebar-content`，T36）。
+  以前这两站整页的代码块都被当成侧栏里的，没做归一化，靠提取器认：react.dev 的在线示例认不出，Rust 书丢了空行。正则是 `codeblocks._SKIP_NAMES`，扩展里那份由 `make sync` 同步。
 - 被排除的容器保持原样，由提取器按 0.3.0 的方式处理。
 
 **去重和向上提升**：
@@ -866,6 +870,7 @@ def html_to_markdown(text, url="", normalized=False):
 3. 类名 `highlight-source-x`、`highlight-text-x`（GitHub）；`highlight-x`（Sphinx，如 `highlight-python`）。
 4. 类名或属性里的 `brush: x`（SyntaxHighlighter，如 `class="brush:python;gutter:true;"`）。
 5. hljs 的第二个类名：元素有 `hljs`（或是 `figure.highlight`、`div.highlight`）时，其余类名里**在已知语言表里**的第一个。
+6. Sandpack（react.dev 的代码块和在线示例）：元素有 `sp-cm` 时，类名 `sp-x` 里 `x` 在已知语言表里的（`sp-javascript`、`sp-css`）。T36 加的。
 
 取到的值过别名表；不在已知语言表里、或归一后为空的，当作没取到，继续往下找。站点规则可以给 `lang_ignore`（一个正则），匹配的类名不当语言（例如公众号的 `code-snippet__js`）。
 
@@ -1170,7 +1175,7 @@ class SiteRule:
 #### 通用规则里的两个编辑器（没有固定域名）
 
 - **CodeMirror 5**（`.CodeMirror`）：每行一个 `pre.CodeMirror-line`（或 `div > pre`），行号在 `div.CodeMirror-gutter-wrapper` / `div.CodeMirror-linenumber`（装饰表达式命中）。空行里有一个零宽空格 U+200B，**仅在这类容器里**删掉。长文档只渲染可见的行：容器所在的父元素里有 `textarea` 且它的值比渲染出来的文本长时，用 `textarea` 的值。
-- **CodeMirror 6**（`.cm-editor`）：行是 `div.cm-line`，行号在 `div.cm-gutters`。同样有只渲染可见行的问题。
+- **CodeMirror 6**（`.cm-editor`）：行是 `div.cm-line`，行号在 `div.cm-gutters`。同样有只渲染可见行的问题。react.dev 的 Sandpack 在线示例在浏览器里渲染后就是这种，外面一层 `div.sp-cm.sp-<语言>`；服务器渲染的页面里同一处是 `div.sp-cm > pre.sp-pre-placeholder`（G4）。T36 按这两种结构写了测试，渲染后的那种没有用真实页面核对过。
 - 这两类只可能出现在扩展保存的页面里。取不全时记说明“编辑器里的代码只取到当前渲染的部分”。【需用真实样本确认】
 
 #### 新增一条站点规则的固定步骤

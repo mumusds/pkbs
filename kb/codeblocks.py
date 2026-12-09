@@ -429,8 +429,11 @@ DECOR = re.compile(r"(?:^|[-_])(?:gutter|line-?numbers?|ln-numbers?|ln-n|linenos
 _DECOR_TAGS = {"button", "clipboard-copy", "svg", "textarea"}
 _LINE_TAGS = {"div", "p", "li", "tr"}
 _SKIP_ANCESTORS = {"nav", "header", "footer", "aside", "form"}
-# has-sidebar、with-comments 这类是“页面带有侧栏”的状态名，挂在整页的外层容器上（VitePress 的默认主题就是），不是侧栏本身
-_SKIP_NAMES = re.compile(r"^(?!(?:has|with|without|no|show|hide)[-_])(?:.*[-_])?(?:comment|comments|reply|sidebar|recommend|related)(?:[-_]|$)", re.I)
+# 说的是“页面现在什么样”、不是“这里是侧栏”的名字不算，它们常挂在整页的外层容器上：
+#   has-sidebar、with-comments 这类开头的（VitePress，T32）；sidebar-visible 这类以状态词结尾的（mdBook 写在 <html> 上，T36）；
+#   带冒号的 Tailwind 变体类，比如 react.dev 正文外层的 lg:grid-cols-sidebar-content（T36）
+_SKIP_NAMES = re.compile(r"^(?![^:]*:)(?!(?:has|with|without|no|show|hide)[-_])(?:.*[-_])?(?:comment|comments|reply|sidebar|recommend|related)"
+                         r"(?:[-_](?!(?:visible|open|opened|closed|collapsed|expanded|hidden|shown|active)$)|$)", re.I)
 _NO_PROMOTE = {"body", "html", "article", "main", "li", "td", "th", "blockquote"}
 _LINENO_TABLES = "table.highlighttable, table.rouge-table, table.lntable, table.hljs-ln"
 _WRAPPED_TABLES = "div.highlight table, figure.highlight table, div.highlighter-rouge table"
@@ -604,6 +607,8 @@ def _lang_of(el: Any, rule: SiteRule | None) -> str:
         if ("hljs" in cls or "syntaxhighlighter" in cls or (node.tag in ("figure", "div") and "highlight" in cls)
                 or (node.tag == "pre" and node.get("name") == "code")):
             cands += [c for c in cls if c.lower() in KNOWN_LANGS]
+        if "sp-cm" in cls:                                # Sandpack（react.dev 的代码块和在线示例）：语言写在 sp-<语言> 类上（T36）
+            cands += [c[3:] for c in cls if c.startswith("sp-") and c[3:].lower() in KNOWN_LANGS]
         for c in cands:
             lang = norm_lang(c)
             if lang:
