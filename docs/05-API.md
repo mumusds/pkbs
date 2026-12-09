@@ -2435,8 +2435,9 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 
 #### GET /v1/admin/tags/check — 标签体检　【T8，已实现】
 
-权限：admin。列出疑似重复的标签组，和只用过一次的标签。只读，不改任何东西。
+权限：admin。列出疑似重复的标签组，和只用过一次的标签。不改文档和别名。
 没有 `allow_private` 的令牌：私密文档不计入（它们的标签、标题都不出现）。
+有 `allow_private` 的令牌读的是整个库：顺手把两类问题的数量（不受 `limit` 截断）记进状态库 `meta.tags_check`，和 `kb tags check`、每月体检一样，`GET /v1/admin/overview` 的 `tags_check`、侧栏的数字、`kb doctor` 跟着变〔T47〕。没有的不记（数量不全）。
 
 | 查询参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|

@@ -527,6 +527,8 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         idx = idx if who["allow_private"] else idx.public()      # 没有私密权限：私密文档的标签、标题都不出现
         limit = max(1, min(num(q.get("limit"), 50, "limit"), 500))
         res = T.check(cfg, idx)
+        if who["allow_private"]:                            # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
+            T.record_check(store, res)
         return {"total": len(idx.tags), "duplicates": res["duplicates"][:limit], "singletons": res["singletons"][:limit],
                 "aliases": dict(sorted(idx.aliases.items())), "recorded": sorted(T.recorded_aliases(store))}
     if path == "tags/merge" and method == "POST":

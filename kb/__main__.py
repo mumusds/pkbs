@@ -520,9 +520,7 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         return 0
     if sub == "check":
         res = T.check(cfg, T.load_index(cfg, store, fresh=True))
-        at = time.time()                                    # 记下这次体检的时间和数量：kb doctor 和后台概览用
-        store.meta_set("tags_checked_at", str(at))
-        store.meta_set("tags_check", json.dumps({"duplicates": len(res["duplicates"]), "singletons": len(res["singletons"]), "at": at}))
+        T.record_check(store, res)                          # 记下这次体检的时间和数量：kb doctor 和后台概览用
         if args.json:
             show(res)
         else:

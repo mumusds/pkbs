@@ -1390,6 +1390,55 @@ class AdminE2E(HomeCase):
         self.assertIn("没有只用过一次的标签", out["end"])
         self.assertEqual((self.tags_of(ids[4]), self.tags_of(ids[5])), ([], []))
 
+    def test_tags_dupes(self):
+        """T47：疑似重复的按建议全部合并、重新检查、“可能不是重复”收起、留下哪个、确认时的“取消”。"""
+        from kb import tags as T
+        sets = [["zeta-flow"], ["zeta-flow"], ["Zeta Flow"], ["quick-base"], ["quick-base"], ["QuickBase"],
+                ["terraform"], ["terraform"], ["terrafrom"], ["ansible", "ansibel"], ["ansible", "ansibel"], ["ansible"]]
+        ids = []
+        for i, tags in enumerate(sets):
+            r = self.upload(f"d{i}.md", self.doc(f"重复文档 {i}"), category="dev")[1]["results"][0]
+            self.retag(r["id"], tags)
+            ids.append(r["id"])
+        out = self.run_case("tags_dupes", as_="admin", viewport={"width": 1280, "height": 900}, other="terrafrom")
+        self.assertEqual(out["conf"], ["sure", "sure", "likely", "unlikely"])
+        self.assertEqual(out["shown"], ["sure", "sure", "likely"])                       # “可能不是重复”收起
+        self.assertEqual(out["mergeAll"], "按建议全部合并（2 组）")                        # 只算“确定”那一档
+        self.assertEqual(out["more"], "还有 1 组可能不是重复")
+        self.assertEqual(out["expanded"], [["sure", "sure", "likely", "unlikely"], "收起可能不是重复的"])
+        self.assertEqual(out["collapsed"], ["sure", "sure", "likely"])
+        self.assertEqual((out["arrow0"], out["arrow1"]), ("留下 terraform，其余并进去", "留下 terrafrom，其余并进去"))
+        self.assertEqual(out["armed"], ["确认合并，改 2 篇", "取消"])
+        self.assertEqual(out["cancelled"], ["合并", "不是重复"])
+        self.assertEqual(out["dialog"], {"title": "按建议合并 2 组？", "plan": ["QuickBase → quick-base", "Zeta Flow → zeta-flow"],
+                                         "text": "会改 2 篇文档，并记下别名，以后入库自动换成留下的写法。", "buttons": ["取消", "全部合并"]})
+        self.assertEqual(out["afterCancel"], 4)                                         # 取消了不改
+        self.assertEqual(out["toast"], "合并了 2 组，改了 2 篇。")
+        self.assertEqual(out["after"], [["likely", "unlikely"], 0])
+        self.assertEqual((self.tags_of(ids[2]), self.tags_of(ids[5]), self.tags_of(ids[8])), (["zeta-flow"], ["quick-base"], ["terrafrom"]))
+        self.assertEqual(out["nav"], ["2", False])                                      # 侧栏的数字跟着变
+        self.assertEqual(out["recheck"], "检查完了：2 组疑似重复，1 个只用过一次。")
+        code, o, _ = self.call("GET", "/v1/admin/overview", token="admin")              # 概览、kb doctor 用的记录也变了
+        self.assertEqual((code, o["tags_check"]["duplicates"], o["tags_check"]["singletons"]), (200, 2, 1))
+        self.assertEqual(T.last_check(self.store)["duplicates"], 2)
+
+    def test_tags_bulk_many(self):
+        """T45 欠的：“只用过一次”超过 50 个时，批量去掉分两次调接口。"""
+        for i in range(55):
+            p = self.cfg.path("library") / f"dev/single-{i:02d}.md"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": f"aaaaaa{i:04d}", "title": f"第 {i} 篇", "category": "dev", "source_type": "web", "trust": "external",
+                    "privacy": "external", "status": "active", "captured_at": "2025-01-01", "tags": [f"single-{i:02d}"]}
+            p.write_text(pipeline.render_doc(head, f"# 第 {i} 篇\n\n正文。\n"), encoding="utf-8")
+        out = self.run_case("tags_bulk_many", as_="admin", viewport={"width": 1280, "height": 900})
+        self.assertEqual((out["rows"], out["picked"], out["armed"]), (55, "已选 55 个", "确认去掉，改 55 篇"))
+        self.assertEqual(out["calls"], [50, 5, 50, 5])                                  # 算篇数两次、真改两次
+        self.assertEqual(out["toast"], "已从 55 篇文档上去掉 55 个标签")
+        self.assertEqual(self.tags_of_path("dev/single-54.md"), [])
+
+    def tags_of_path(self, rel):
+        return pipeline.read_frontmatter(self.cfg.path("library") / rel)[0].get("tags") or []
+
     def test_category_suggestions(self):
         a = self.upload("s1.md", self.doc("理财笔记", extra="SUGGEST-CAT=finance：理财和报税"))[1]["results"][0]
         self.upload("s2.md", self.doc("菜谱一则", extra="SUGGEST-CAT=cooking：做饭"))

@@ -748,7 +748,12 @@ def monthly_check(cfg: Config, store: Any, force: bool = False) -> dict[str, Any
         last = 0.0
     if not force and time.time() - last < CHECK_EVERY_DAYS * 86400:
         return None
-    res = check(cfg, load_index(cfg, store, fresh=True))
+    return record_check(store, check(cfg, load_index(cfg, store, fresh=True)))
+
+
+def record_check(store: Any, res: dict[str, Any]) -> dict[str, Any]:
+    """记下这次体检的时间和两类问题的数量：kb doctor、后台概览和侧栏的数字用它。
+    只记看过整个库的体检（kb tags check、每月体检、能看私密文档的令牌在后台读的，T47）。"""
     summary = {"duplicates": len(res["duplicates"]), "singletons": len(res["singletons"]), "at": time.time()}
     store.meta_set("tags_checked_at", str(summary["at"]))
     store.meta_set("tags_check", json.dumps(summary))

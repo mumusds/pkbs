@@ -152,6 +152,77 @@ const CASES = {
     return out;
   },
 
+  /* 疑似重复（T47）：按建议全部合并（对话框确认）、重新检查、“可能不是重复”收起、留下哪个、确认时的“取消” */
+  async tags_dupes(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-dupes .dupe');
+    const D = '#tags-dupes';
+    const shown = () => page.locator(`${D} .dupe`).evaluateAll(xs => xs.filter(x => x.offsetParent).map(x => x.dataset.conf));
+    out.conf = await page.locator(`${D} .dupe`).evaluateAll(xs => xs.map(x => x.dataset.conf));
+    out.shown = await shown();
+    out.mergeAll = await page.textContent(`${D} [data-act=merge-all]`);
+    // “可能不是重复”收起，点了展开、再点收起
+    const more = `${D} [data-act=more-dupes]`;
+    out.more = await page.textContent(more);
+    await page.click(more);
+    out.expanded = [await shown(), await page.textContent(more)];
+    await page.click(more);
+    out.collapsed = await shown();
+    // 改单选：说明跟着变
+    const likely = page.locator(`${D} .dupe[data-conf=likely]`);
+    out.arrow0 = await likely.locator('.arrow-into').textContent();
+    await likely.locator('.pick-tag', { hasText: job.other }).click();
+    out.arrow1 = await likely.locator('.arrow-into').textContent();
+    // 点“合并”等确认时，旁边是“取消”；点了变回去
+    await likely.locator('[data-act=merge]').click();
+    await page.waitForFunction(s => /确认合并/.test(document.querySelector(s).textContent), `${D} .dupe[data-conf=likely] [data-act=merge]`);
+    out.armed = [await likely.locator('[data-act=merge]').textContent(), await likely.locator('[data-act=cancel]').textContent()];
+    await likely.locator('[data-act=cancel]').click();
+    out.cancelled = [await likely.locator('[data-act=merge]').textContent(), await likely.locator('[data-act=notdup]').textContent()];
+    // 按建议全部合并：先取消，再确认
+    await page.click(`${D} [data-act=merge-all]`);
+    await page.waitForSelector('.overlay .dialog');
+    out.dialog = { title: await page.textContent('.overlay .dialog h3'), plan: await page.locator('.overlay .dialog li').allTextContents(),
+      text: await page.textContent('.overlay .dialog p'), buttons: await page.locator('.overlay .dialog .actions button').allTextContents() };
+    await shot(page, job, 'admin-tags-merge-all');
+    await page.click('.overlay .dialog .actions button >> nth=0');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    out.afterCancel = await page.locator(`${D} .dupe`).count();
+    await page.click(`${D} [data-act=merge-all]`);
+    await page.waitForSelector('.overlay .dialog');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    await page.waitForFunction(s => !document.querySelector(s + ' .dupe[data-conf=sure]'), D);
+    out.toast = await page.locator('.toast').last().textContent();
+    out.after = [await page.locator(`${D} .dupe`).evaluateAll(xs => xs.map(x => x.dataset.conf)), await page.locator(`${D} [data-act=merge-all]`).count()];
+    out.nav = await page.evaluate(() => { const c = document.getElementById('tags-count'); return c ? [c.textContent, c.hidden] : null; });
+    // 重新检查
+    await page.click(`${D} [data-act=recheck]`);
+    await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.includes('检查完了')));
+    out.recheck = await page.locator('.toast', { hasText: '检查完了' }).last().textContent();
+    return out;
+  },
+
+  /* “只用过一次”超过 50 个（T45 欠的）：批量去掉分两次调接口，篇数加在一起 */
+  async tags_bulk_many(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-single tbody tr');
+    const S = '#tags-single';
+    out.rows = await page.locator(`${S} tbody tr`).count();
+    const calls = [];
+    page.on('request', r => { if (r.url().endsWith('/v1/admin/tags/remove')) calls.push(JSON.parse(r.postData()).tags.length); });
+    await page.check(`${S} thead input`);
+    out.picked = await page.textContent(`${S} .bulk b`);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => /确认去掉/.test(document.querySelector(s + ' [data-act=remove-picked]').textContent), S);
+    out.armed = await page.textContent(`${S} [data-act=remove-picked]`);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => !document.querySelector(s + ' tbody tr'), S);
+    out.toast = await page.locator('.toast').last().textContent();
+    out.calls = calls;
+    return out;
+  },
+
   /* “只用过一次”的多选和批量（T45）：按建议并入、从文档上去掉，都是就地确认 */
   async tags_bulk(page, job) {
     const out = {};

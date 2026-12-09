@@ -2261,7 +2261,7 @@ async function Tags(page) {
   const seeDocs = name => { location.hash = '#/admin/items//' + encodeURIComponent(name); };
   const merge = (from, to, extra) => api('POST', '/v1/admin/tags/merge', { from, to, ...(extra || {}) });
   /* 合并按钮：第一次点只是问会改几篇（dry_run），按钮就地变成“确认合并，改 N 篇”，再点一次才真的改。不弹对话框 */
-  function mergeButton(getFrom, getTo, after, label) {
+  function mergeButton(getFrom, getTo, after, label, hooks) {
     let armed = false, timer = 0;
     const btn = h('button', { class: 'btn sm', 'data-act': 'merge', onclick: async () => {
       const from = getFrom(), to = getTo();
@@ -2271,13 +2271,14 @@ async function Tags(page) {
         if (!armed) {
           const r = await merge(from, to, { dry_run: true });
           armed = true; btn.classList.add('primary'); btn.textContent = `确认合并，改 ${r.changed} 篇`;
+          if (hooks) hooks.arm();
           clearTimeout(timer); timer = setTimeout(disarm, 8000);
         } else { const r = await merge(from, to); toast(r.message); after(); }
       } catch (e) { fail(e); disarm(); }
       btn.disabled = false;
     } }, label || '合并');
-    function disarm() { armed = false; clearTimeout(timer); btn.classList.remove('primary'); btn.textContent = label || '合并'; }
-    btn.disarm = disarm;
+    function disarm() { armed = false; clearTimeout(timer); btn.classList.remove('primary'); btn.textContent = label || '合并'; if (hooks) hooks.disarm(); }
+    btn.disarm = disarm; btn.isArmed = () => armed;
     return btn;
   }
   /* 去掉（T42）：从所有文档上去掉这个标签。和合并一样就地确认：第一次点先问会改几篇，再点一次才改 */
@@ -2336,27 +2337,61 @@ async function Tags(page) {
         btns[1].disabled = false;
       } }]);
   }
-  async function load() {
+  let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
+  async function load(recheck) {
     let chk, all;
     try { [chk, all] = await Promise.all([api('GET', '/v1/admin/tags/check?limit=200'), api('GET', '/v1/tags?limit=1000')]); }
     catch (e) { return body.replaceChildren(banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: load }, '重试'))); }
     const dupes = chk.duplicates.slice().sort((a, b) => (ORDER[a.confidence] || 0) - (ORDER[b.confidence] || 0));
     const dupeRow = (g, gi) => {
-      const radios = g.tags.map(t => h('input', { type: 'radio', name: 'keep-' + gi, value: t.name, checked: t.name === g.suggest, onchange: () => btn.disarm() }));
+      const radios = g.tags.map(t => h('input', { type: 'radio', name: 'keep-' + gi, value: t.name, checked: t.name === g.suggest, onchange: () => { btn.disarm(); keepName.textContent = keep(); } }));
       const keep = () => (radios.find(r => r.checked) || {}).value || '';
-      const btn = mergeButton(() => g.tags.map(t => t.name).filter(n => n !== keep()), keep, load);
+      const from = () => g.tags.map(t => t.name).filter(n => n !== keep());
+      const keepName = h('b', {}, keep());
+      /* “不是重复”：合并按钮在等确认时（T47）变成“取消”，点了合并按钮变回去 */
+      const notdup = h('button', { class: 'btn sm ghost', 'data-act': 'notdup', onclick: async () => {
+        if (btn.isArmed()) return btn.disarm();
+        notdup.disabled = true;
+        try { const names = g.tags.map(t => t.name); for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) await api('POST', '/v1/admin/tags/notdup', { a: names[i], b: names[j] }); toast('已记下，以后不再列成一组'); load(); }
+        catch (e) { fail(e); notdup.disabled = false; }
+      } }, '不是重复');
+      const btn = mergeButton(from, keep, load, null, {
+        arm: () => { notdup.textContent = '取消'; notdup.dataset.act = 'cancel'; },
+        disarm: () => { notdup.textContent = '不是重复'; notdup.dataset.act = 'notdup'; } });
       const [cl, cc] = CONF[g.confidence] || [g.confidence, ''];
-      return h('div', { class: 'dupe', 'data-rule': g.rule },
+      if (g.confidence === 'sure') sure.push({ from, keep });
+      return h('div', { class: 'dupe', 'data-rule': g.rule, 'data-conf': g.confidence },
         h('div', { class: 'names' }, g.tags.map((t, i) => h('label', { class: 'pick-tag', title: t.user ? `${t.user} 篇上是手动打的` : null }, radios[i], t.name, h('small', {}, t.count))),
-          h('span', { class: 'arrow-into' }, '留下选中的，其余并进去'),
+          h('span', { class: 'arrow-into' }, '留下 ', keepName, '，其余并进去'),
           h('div', { class: 'why' }, h('span', { class: 'badge ' + cc }, cl), ' ' + g.reason)),
-        h('div', { class: 'row' }, btn,
-          h('button', { class: 'btn sm ghost', 'data-act': 'notdup', onclick: async ev => {
-            ev.target.disabled = true;
-            try { const names = g.tags.map(t => t.name); for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) await api('POST', '/v1/admin/tags/notdup', { a: names[i], b: names[j] }); toast('已记下，以后不再列成一组'); load(); }
-            catch (e) { fail(e); ev.target.disabled = false; }
-          } }, '不是重复')));
+        h('div', { class: 'row' }, btn, notdup));
     };
+    /* 按建议全部合并（T47）：只算“确定”那一档；每组留下现在选中的（默认是建议的）。先算篇数，再用对话框确认 */
+    const sure = [];
+    const dupeRows = dupes.map(dupeRow);
+    const mainRows = dupeRows.filter((_, i) => dupes[i].confidence !== 'unlikely'), maybeRows = dupeRows.filter((_, i) => dupes[i].confidence === 'unlikely');
+    const maybeBox = h('div', { hidden: !showUnlikely }, maybeRows);
+    const moreLabel = () => showUnlikely ? '收起可能不是重复的' : `还有 ${maybeRows.length} 组可能不是重复`;
+    const more = maybeRows.length ? h('button', { class: 'linkbtn', 'data-act': 'more-dupes', 'aria-expanded': String(showUnlikely), onclick: () => {
+      showUnlikely = !showUnlikely; maybeBox.hidden = !showUnlikely; more.setAttribute('aria-expanded', String(showUnlikely)); more.textContent = moreLabel();
+    } }, moreLabel()) : null;
+    const mergeAll = sure.length ? h('button', { class: 'btn sm', 'data-act': 'merge-all', onclick: async () => {
+      mergeAll.disabled = true;
+      try {
+        const plan = sure.map(x => ({ from: x.from(), to: x.keep() }));
+        let changed = 0;
+        for (const x of plan) changed += (await merge(x.from, x.to, { dry_run: true })).changed;
+        const ok = await dialog(`按建议合并 ${plan.length} 组？`, h('div', {},
+          h('ul', { class: 'merge-plan', style: 'margin:0 0 12px;padding-left:18px' }, plan.map(x => h('li', {}, x.from.join('、'), ' → ', h('b', {}, x.to)))),
+          h('p', {}, `会改 ${changed} 篇文档，并记下别名，以后入库自动换成留下的写法。`)),
+          [{ label: '取消', value: false }, { label: '全部合并', value: true, cls: 'primary' }]);
+        if (!ok) { mergeAll.disabled = false; return; }
+        let done = 0, total = 0;
+        try { for (const x of plan) { total += (await merge(x.from, x.to)).changed; done++; } toast(`合并了 ${done} 组，改了 ${total} 篇。`); }
+        catch (e) { fail(e); }
+        load();
+      } catch (e) { fail(e); mergeAll.disabled = false; }
+    } }, `按建议全部合并（${sure.length} 组）`) : null;
     const singles = chk.singletons;
     [...picked].forEach(n => { if (!singles.some(t => t.name === n)) picked.delete(n); });
     const boxes = [], bulk = h('div', { class: 'bulk', hidden: true });
@@ -2429,8 +2464,9 @@ async function Tags(page) {
     };
     body.replaceChildren(
       h('div', { class: 'card', id: 'tags-dupes' }, h('div', { class: 'card-head' }, h('h3', {}, '疑似重复'), dupes.length ? h('span', { class: 'count warn' }, dupes.length) : null,
-        h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面')),
-        dupes.length ? dupes.map(dupeRow) : empty('okc', '没有疑似重复的标签', '', null, 'sm')),
+        h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), mergeAll,
+        h('button', { class: 'btn sm ghost', 'data-act': 'recheck', onclick: () => load(true) }, '重新检查')),
+        dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox] : empty('okc', '没有疑似重复的标签', '', null, 'sm')),
       h('div', { class: 'cols' },
         h('div', { class: 'card', id: 'tags-single', style: 'overflow:hidden' }, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), chk.singletons.length ? h('span', { class: 'count' }, chk.singletons.length) : null),
           singles.length ? [bulk, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, allBox), h('th', {}, '标签 · 用在哪篇'), h('th', {}, ''))),
@@ -2441,6 +2477,7 @@ async function Tags(page) {
         h('table', { class: 'table mid' }, allBody)));
     drawAll();
     const c = document.getElementById('tags-count'); if (c) { c.textContent = dupes.length; c.hidden = !dupes.length; }
+    if (recheck === true) toast(`检查完了：${dupes.length} 组疑似重复，${chk.singletons.length} 个只用过一次。`);
   }
   page.replaceChildren(h('p', { class: 'sub' }, '标签是模型打的，也可以手动改。写法不一样的同一个意思（k8s / K8S / kubernetes）在这里合并；合并会改现有文档，并记下别名，以后入库自动归一。没用的标签可以去掉，只改现有文档。'), body);
   load();
