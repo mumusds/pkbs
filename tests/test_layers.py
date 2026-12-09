@@ -325,10 +325,15 @@ class CardCacheTest(KBCase):
         self.assertIn(f"body_sha256: {sha}", self.ready.read_text(encoding="utf-8"))
 
     def test_header_only_change_does_not_call_the_model(self):
-        manage.edit_item(self.cfg, self.store, self.r["id"], tags=["只改了标签"])
+        before = self.ready.read_bytes()
+        manage.edit_item(self.cfg, self.store, self.r["id"], tags=["只改了标签"], note="只改了备注")
         self.sync()
         self.assertEqual(self.card_calls(), 1)
-        self.assertIn("只改了标签", self.ready.read_text(encoding="utf-8"))      # 输出照样更新了
+        self.assertEqual(self.ready.read_bytes(), before)          # 标签、备注不在检索文件里（T37）：一个字节都不变
+        manage.edit_item(self.cfg, self.store, self.r["id"], title="只改了标题")
+        self.sync()
+        self.assertEqual(self.card_calls(), 1)
+        self.assertIn("只改了标题", self.ready.read_text(encoding="utf-8"))      # 标题在里面：输出照样更新，流程卡沿用
         self.sync()
         self.assertEqual(self.card_calls(), 1)
 

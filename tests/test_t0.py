@@ -84,7 +84,9 @@ class PipelineFixes(KBCase):
         spec = importlib.util.spec_from_file_location("enrich", Path(cli.__file__).parent / "templates" / "tools" / "enrich_md_for_rag.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertIn("updated_at", mod.PASSTHROUGH_KEYS)
+        # T37 起不写进检索文件（改了不用重算向量）：kb find 从文档头部现取，--days、--newest 照样用它
+        self.assertIn("updated_at", mod.VOLATILE_KEYS)
+        self.assertIn("updated_at", search.FRESH_KEYS)
 
     def test_sync_does_not_put_api_key_on_command_line(self):
         self.cfg["llm"]["external"]["api_key_env"] = "KB_TEST_KEY"

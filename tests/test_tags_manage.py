@@ -227,13 +227,15 @@ class MergeTest(ManageCase):
             cli.cmd_sync(self.cfg, self.store, None)             # 没有 qmd 时返回 1（索引没更新），流程卡照常生成
         calls = len([r for r in self.llm.requests if r["kind"] == "other"])
         self.assertGreater(calls, 0)
+        ready = next(self.cfg.path("ready").rglob("*.md"))
+        before = ready.read_bytes()
         T.merge(self.cfg, self.store, ["容器网络"], "CNI")
         with mock.patch.object(shutil, "which", return_value=None), contextlib.redirect_stdout(io.StringIO()):
             cli.cmd_sync(self.cfg, self.store, None)
         self.assertEqual(len([r for r in self.llm.requests if r["kind"] == "other"]), calls)
-        ready = next(self.cfg.path("ready").rglob("*.md")).read_text(encoding="utf-8")
-        self.assertIn("CNI", ready)
-        self.assertNotIn("容器网络", ready.split("---")[1])
+        self.assertEqual(ready.read_bytes(), before)               # 标签不在检索文件里（T37）：不用重算向量
+        self.assertNotIn("CNI", before.decode("utf-8"))
+        self.assertIn("CNI", T.head_index(self.cfg, self.store, fresh=True)[a["id"]]["tags"])      # 查找时从头部取
         self.assertTrue(a)
 
 

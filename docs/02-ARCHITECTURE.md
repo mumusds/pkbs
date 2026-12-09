@@ -107,7 +107,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 客户端要装 | Python + kb | 另需 Node 22 + QMD + Git；语义检索要下载约 640 MB 向量模型（`kb pull --no-embed` 可跳过） |
 | 新内容多久能查到 | 中心机同步完（约 60 秒）即可 | 中心机 `kb sync` 结束自动 `publish`（`[git] auto_push`），客户端下次 `kb pull` |
 
-镜像仓库的内容（`kb/mirror.py: publish`）：`docs/<分类>/<文档>.md`（从 `rag_ready_mds/` 复制，带流程卡）、`mirror.json`（`format`、`collection`、分类表、`ids`：文档 ID → 相对路径）、`README.md`。
+镜像仓库的内容（`kb/mirror.py: publish`）：`docs/<分类>/<文档>.md`（从 `rag_ready_mds/` 复制，带流程卡）、`mirror.json`（`format`、`collection`、分类表、`ids`：文档 ID → 相对路径；`heads`：每篇的标签、备注、星标数这些常变字段，文档里没有它们，T37）、`README.md`。
 跳过：`local_only` 分类、`[git] exclude_categories`、符号链接、头部写着 `privacy: local` 的文件（双重保险）。备忘（`_memo`）也跳过（T0）；`_links`、`_collections` 照旧进镜像。
 
 ---

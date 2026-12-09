@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import os
@@ -289,6 +290,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
     带缓存 .kb/tags.json：文件的修改时间和大小没变就不重新读。缓存是派生数据，读不了就重建，不进备份。
     store=None 时只用配置和内置的别名表（镜像客户端、单元测试）。fresh=True 不用进程里的短时缓存（入库时用）。"""
     from .pipeline import read_frontmatter, write_atomic
+    from .search import FRESH_KEYS
     mem_key = str(cfg.root)
     if MEMORY_TTL and not fresh and mem_key in _memory and time.time() - _memory[mem_key][0] < MEMORY_TTL:
         return _memory[mem_key][1]
@@ -300,17 +302,23 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         files = {}
     now: dict[str, dict[str, Any]] = {}
     changed = False
+    heads = cfg.mirror_heads if cfg.mirror else None      # 镜像：标签、星标数这些不在文档里，在 mirror.json 里（T37）
     for rel, p, st in _walk_md(lib):
         old = files.get(rel)
-        if isinstance(old, dict) and old.get("mtime_ns") == st.st_mtime_ns and old.get("size") == st.st_size and "tagged" in old:
+        over = (heads.get(rel) or {}) if heads is not None else None
+        ov = "" if over is None else hashlib.sha1(json.dumps(over, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+        if isinstance(old, dict) and old.get("mtime_ns") == st.st_mtime_ns and old.get("size") == st.st_size \
+                and "tagged" in old and old.get("ov", "") == ov:
             now[rel] = old
             continue
         try:
             meta = read_frontmatter(Path(p))[0]
         except (OSError, UnicodeDecodeError):
             continue
+        if over is not None:                                  # 文档里旧版本留下的不算
+            meta = {**{k: v for k, v in meta.items() if k not in FRESH_KEYS}, **{k: over[k] for k in FRESH_KEYS if k in over}}
         changed = True
-        now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "id": str(meta.get("id") or ""),
+        now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, **({"ov": ov} if ov else {}), "id": str(meta.get("id") or ""),
                     "title": str(meta.get("title") or ""), "category": str(meta.get("category") or rel.split("/", 1)[0]),
                     "privacy": str(meta.get("privacy") or "external"),
                     "tags": [str(t) for t in meta.get("tags") or [] if str(t).strip()] if isinstance(meta.get("tags"), list) else [],

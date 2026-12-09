@@ -66,6 +66,7 @@ class Config:
         if not isinstance(cs, list) or not all(isinstance(w, str) for w in cs):
             raise SystemExit(f'[错误] {self.file} 的 [tags] case_sensitive 要写成一组带引号的写法，比如 ["ReAct", "LoRA"]')
         self.mirror_ids: dict[str, str] = {}
+        self.mirror_heads: dict[str, dict] | None = None     # 镜像：每篇的常变头部字段（T37）；中心机没给时是 None
         if self.mirror:
             self._load_mirror()
         if not self.data["categories"] and not self.data["remote"].get("url") and not self.mirror:
@@ -112,6 +113,8 @@ class Config:
             self.data["categories"] = m["categories"]
         if isinstance(m.get("ids"), dict):
             self.mirror_ids = {str(k): str(v) for k, v in m["ids"].items()}
+        if isinstance(m.get("heads"), dict):
+            self.mirror_heads = {str(k): v for k, v in m["heads"].items() if isinstance(v, dict)}
 
     def path(self, key: str) -> Path:
         return (self.root / self.data["paths"][key]).resolve()

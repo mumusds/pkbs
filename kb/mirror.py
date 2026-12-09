@@ -2,7 +2,7 @@
 
 中心机一侧（kb publish）：把索引目录里的普通文档导出到一个 Git 仓库并推送。
   - 只导出普通文档。私密文档（单独的目录）、原件、状态库、令牌都不导出。
-  - 仓库里是 docs/<分类>/<文档>.md、mirror.json（分类表和“文档 ID → 路径”对照）和一份说明。
+  - 仓库里是 docs/<分类>/<文档>.md、mirror.json（分类表、“文档 ID → 路径”对照、每篇的常变头部字段）和一份说明。
 客户端一侧（kb pull）：拉取这个仓库，在本机用 QMD 建索引。之后 kb find / read / topics 都查本机。
 
 Git 的登录方式（SSH 密钥或凭据管理器）由使用者自己配置，kb 不接触任何 Git 凭据。
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
-from .search import KBError, qmd_env
+from .search import KBError, fresh_head, qmd_env
 
 FORMAT = 1
 README = """# kb 知识库镜像
@@ -27,7 +27,7 @@ README = """# kb 知识库镜像
 这个仓库由中心机上的 `kb publish` 自动生成，请不要手动修改：下次发布会覆盖。
 
 - `docs/`：已入库的普通文档（带速查流程卡），按分类分目录。私密文档不在这里。
-- `mirror.json`：分类表，以及文档 ID 与路径的对照。
+- `mirror.json`：分类表、文档 ID 与路径的对照，以及每篇的标签、备注、星标数这些常变的字段（它们不写在文档里，改了不用重算向量）。
 
 在另一台机器上使用：`kb init --mirror <本仓库地址> ~/kb`，之后用 `kb pull` 更新。
 """
@@ -110,6 +110,7 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
     # 备忘是个人琐事，默认不进镜像（镜像会被推到 Git 服务器上，也会被各台机器上的 Agent 读到）
     skip_cats = set(g.get("exclude_categories") or []) | {n for n in cfg.categories if cfg.local_only(n)} | {"_memo"}
     ids: dict[str, str] = {}
+    heads: dict[str, dict] = {}
     want: set[str] = set()
     for src in sorted(ready.rglob("*.md")):
         rel = src.relative_to(ready).as_posix()
@@ -121,6 +122,9 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
         want.add(rel)
         if doc_id:
             ids[doc_id] = rel
+        h = fresh_head(cfg, rel)                # 常变的字段不在文档里（T37）：随清单带过去
+        if h:
+            heads[rel] = h
         dest = out / rel
         data = src.read_bytes()
         if not dest.is_file() or dest.read_bytes() != data:
@@ -134,7 +138,7 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
                 old.rmdir()
     cats = {n: {"description": c.get("description", "")} for n, c in cfg.categories.items() if n not in skip_cats}
     manifest = {"format": FORMAT, "collection": cfg["qmd"]["collection"], "categories": cats, "docs": len(want),
-                "ids": dict(sorted(ids.items()))}
+                "ids": dict(sorted(ids.items())), "heads": dict(sorted(heads.items()))}
     (repo / "mirror.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (repo / "README.md").write_text(README, encoding="utf-8")
 

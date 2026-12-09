@@ -463,10 +463,9 @@ qmd:
     raw_start_line: <RAW 标记所在行号，从 1 数>
     unverified_count: <保留下来的未核实条目数>
     tech_stack: […]
-    tags: […]                        # 透传源文档的 tags（单行 JSON 数组写法，最多 32 个）
     <透传字段，见下>
 source_file: "<相对 raw_mds 的路径>"
-source_sha256: <源文件全文的 SHA-256>
+source_sha256: <源文件去掉常变字段之后的全文的 SHA-256>
 enrich_version: <SCRIPT_VERSION>-<sha256(版本 + 模型名 + 两段提示词)[:10]>
 topic: "…"
 keywords: […]
@@ -479,7 +478,7 @@ keywords: […]
 - **适用场景**：…
 - **技术栈**：…
 - **检索词**：…
-- **适用版本** / **最后验证** / **GitHub 项目** / **维护状态** / **收藏时的备注** / **来源** / **原链接** / **可信度**（有对应字段时）
+- **适用版本** / **最后验证** / **GitHub 项目**（项目名、语言、许可证） / **来源** / **来源页面** / **可信度**（有对应字段时）
 
 ### 前置条件
 ### 执行 / 排查步骤
@@ -490,13 +489,15 @@ keywords: […]
 ## 原始文档（完整保留）
 
 ```yaml
-<源文档的 frontmatter 原文>
+<源文档的 frontmatter 原文，去掉常变字段>
 ```
 
 <源文档的正文，原样>
 ````
 
-透传字段 `PASSTHROUGH_KEYS`：`status verified_at applies_to owner id category trust privacy source_url captured_at source_type repo stars language license pushed_at archived stale note link_dead excerpt updated_at code_blocks`（后两个是 T0、T1 加的）。只认单行 `key: value`，去掉两端引号；纯数字和 `true`/`false` 不加引号（QMD 里能按数值过滤）。【现有问题 16，0.4 不修】去引号时没有按 JSON 反转义，备注里的 `"`、`\` 会变成 `\"`、`\\`。
+透传字段 `PASSTHROUGH_KEYS`：`status verified_at applies_to owner id category trust privacy source_url captured_at source_type repo language license excerpt code_blocks origin_url origin_title`。只认单行 `key: value`，去掉两端引号；纯数字和 `true`/`false` 不加引号（QMD 里能按数值过滤）。【现有问题 16，0.4 不修】去引号时没有按 JSON 反转义，备注里的 `"`、`\` 会变成 `\"`、`\\`。
+
+**常变字段**〔T37〕`VOLATILE_KEYS`：`tags user_tags tags_by tags_at collections note stars pushed_at archived stale refreshed_at link_dead link_checked updated_at`。读进源文件后先去掉头部里这些行（连同缩进的续行，`drop_volatile`、`stable_source`），后面都用去掉之后的：`source_sha256` 按它算，`qmd.metadata`、原文前面的 ` ```yaml ` 段、流程卡里都没有它们。所以只改了这些字段时缓存键不变，输出文件一个字节都不动，QMD 不用整篇重算向量（QMD 按整个文件的内容算哈希，向量跟着哈希存）。查找和阅读要用它们时从库里的头部现取，见 2.14。T37 以前这几个字段是透传的，流程卡里还有星标数、最近提交、维护状态、收藏时的备注、原链接已失效几行。
 
 **流程卡的生成**（`summarize`）：正文不超过 `min(--max-input-chars（16000）, 本地模型的 max_input_chars)` 时一次调用 `ENRICH_SYSTEM_PROMPT`；超过就按 `#`–`###` 标题边界切段（`split_for_llm`，单个章节仍超长则硬切），最多 `--max-segments`（8）段，逐段提炼后再用 `MERGE_SYSTEM_PROMPT` 合并。两段提示词原文见 5.1。`temperature 0.1`，`max_tokens 2048`。
 
@@ -513,7 +514,7 @@ keywords: […]
 
 **私密**：源 frontmatter `privacy: local` 的文档写到 `--private-output-dir`，只交给本地模型；没有本地模型时照常输出原文但没有流程卡（状态 `skipped_private`），配了本地模型后 `enrich_version` 变化，下次自动补上。私密属性变了会删掉另一个目录里的旧副本。
 
-**缓存**：输出文件里的 `(source_sha256, enrich_version)` 与当前一致就跳过。源文件任何一个字节变化（包括只改了 frontmatter）都会重新调用模型【现有问题 17：T5 已改，见 6.5——流程卡按正文哈希另存一份，只改头部时不再调用模型】。
+**缓存**：输出文件里的 `(source_sha256, enrich_version)` 与当前一致就跳过。源文件任何一个字节变化（包括只改了 frontmatter）都会重新调用模型【现有问题 17：T5 已改，见 6.5——流程卡按正文哈希另存一份，只改头部时不再调用模型】。T37 起 `source_sha256` 不算常变字段：只改了它们时直接跳过，连输出文件也不重写。
 
 **清理**：`--prune` 删掉源文件已不存在的输出（只删带 `source_sha256` 的，即本脚本生成的）。
 
@@ -591,9 +592,10 @@ keywords: […]
    - 常驻 QMD 在运行（`qmdd.info`）：`POST http://127.0.0.1:<daemon_port>/query`，`{"searches": [{"type": "lex", "query": q}, {"type": "vec", "query": q}], "collections": [集合], "limit": n, "rerank": 布尔}`。
    - 否则命令行：`qmd query "lex: q\nvec: q" …`，不重排时加 `--no-rerank`。超时 `[qmd] deep_timeout`（90）。
 7. **重排自动开关**（`qmdd.use_rerank`）：`[qmd] rerank` 是 `true`/`false` 时照办；`"auto"`（默认）时要同时满足：常驻进程在运行；`.kb/rerank.json` 里实测的耗时 ≤ `rerank_max_seconds`（2.0）。实测（`qmdd.measure_rerank`）：常驻进程启动后的 `warm` 里做两次带重排的检索，第一次（加载模型）不算，记第二次的耗时；30 天内测过且文档数没有涨到 `max(20, 上次 × 3)` 以上就不重测。
-8. **按属性微调排序**（`search._rescore`；`[search] rescore = false` 关闭；结果少于 2 条不做）：把 QMD 的分数乘上系数，原分数留在 `qmd_score`，稳定排序。
+8. **换上头部里的常变字段**〔T37〕（`search._with_fresh`）：检索文件里没有 `search.FRESH_KEYS`（`tags note stars pushed_at archived stale refreshed_at link_dead updated_at`）。每条结果按引用读库里那篇的头部（`fresh_head`：`raw_mds/<引用>`；镜像客户端读 `mirror.json` 的 `heads`），这几个字段以它为准，检索文件里旧版本留下的不算。读不到那篇（或者镜像的中心机还没升级、`mirror.json` 里没有 `heads`）时用检索文件里的。下面的排序、时间筛选和结果里的星标数、备注、失效标记都用换过的。所以改了备注、刷新了星标数，不用同步，查找结果马上是新的。
+9. **按属性微调排序**（`search._rescore`；`[search] rescore = false` 关闭；结果少于 2 条不做）：把 QMD 的分数乘上系数，原分数留在 `qmd_score`，稳定排序。
 
-   | 条件（索引里的 metadata） | 配置项 | 默认系数 |
+   | 条件（索引里的 metadata，和上一步换上的头部字段） | 配置项 | 默认系数 |
    |---|---|---|
    | `trust == "own"` | `[search] own` | 1.1 |
    | 标题包含全部查询词（按空白拆，小写比较） | `title` | 1.15 |
@@ -602,10 +604,10 @@ keywords: […]
    | 否则 `stale` 为真 | `stale` | 0.9 |
    | `link_dead` 为真 | `link_dead` | 0.9 |
 
-9. 过滤备忘（见 2.11）；`days` 按 `updated_at` 或 `captured_at` 筛；`newest` 按日期倒序；截到 `n` 条。
-10. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。
+10. 过滤备忘（见 2.11）；`days` 按 `updated_at` 或 `captured_at` 筛；`newest` 按日期倒序；截到 `n` 条。
+11. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。
 
-`search.read(cfg, store, spec)`：`spec = 引用[:起始行[:行数]]`。引用可以是文档 ID 的前 4–10 位、相对路径或 `qmd://…`。不带行号只返回流程卡（跳过 frontmatter，到 `raw_start_line` 为止）；`--raw` 从 `raw_start_line` 起读 120 行；带起始行默认读 80 行；一次最多 2000 行。路径必须落在索引目录里（防 `../`）。私密文档要 `allow_private`。
+`search.read(cfg, store, spec)`：`spec = 引用[:起始行[:行数]]`。引用可以是文档 ID 的前 4–10 位、相对路径或 `qmd://…`。不带行号只返回流程卡（跳过 frontmatter，到 `raw_start_line` 为止）；`--raw` 从 `raw_start_line` 起读 120 行；带起始行默认读 80 行；一次最多 2000 行。路径必须落在索引目录里（防 `../`）。私密文档要 `allow_private`。原链接失效（头部 `link_dead`，或状态库里是 `gone`）时结果带 `link_dead`，每次都提示。〔T37〕结果另带头部里的 `note stars pushed_at archived stale`（有值的）；`format_read` 在读到流程卡时（起始行在 `raw_start_line` 之前）把它们写进第一行的说明（“项目：★… · 最近提交 … · 作者已归档”“用户备注：…”），不加进正文，行号不变。
 
 ### 2.15 提醒的时间解析（`remind.parse(text, now)`）
 

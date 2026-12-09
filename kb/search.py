@@ -41,6 +41,42 @@ def qmd_env(root: Path) -> dict[str, str]:
     return {**os.environ, "PWD": str(root)}
 
 
+# 常变的头部字段（T37）：检索文件里没有它们（改了不用整篇重算向量），查找、阅读时从库里文档的头部现取，
+# 镜像客户端从 mirror.json 的 heads 取。流程卡工具里的 VOLATILE_KEYS 包含这些
+FRESH_KEYS = ("tags", "note", "stars", "pushed_at", "archived", "stale", "refreshed_at", "link_dead", "updated_at")
+
+
+def fresh_head(cfg: Config, rel: str) -> dict[str, Any] | None:
+    """库里这篇（相对路径和检索文件相同）头部的常变字段，只含有值的。不知道时（读不到文件、
+    镜像的中心机还没升级）返回 None：调用方用检索文件里的旧值。"""
+    if not rel:
+        return None
+    if cfg.mirror:
+        heads = cfg.mirror_heads
+        if heads is None:
+            return None
+        h = heads.get(rel)
+        return {k: h[k] for k in FRESH_KEYS if k in h} if isinstance(h, dict) else {}
+    from .pipeline import read_frontmatter
+    lib = cfg.path("library")
+    p = (lib / rel).resolve()
+    if lib not in p.parents or not p.is_file():
+        return None
+    try:
+        meta = read_frontmatter(p)[0]
+    except (OSError, UnicodeDecodeError):
+        return None
+    return {k: meta[k] for k in FRESH_KEYS if meta.get(k) not in (None, "", [], False)}
+
+
+def _with_fresh(cfg: Config, rows: list[dict]) -> None:
+    """QMD 结果的 metadata 换上头部里现在的常变字段（检索文件里旧版本留下的不算）。"""
+    for r in rows:
+        h = fresh_head(cfg, re.sub(r"^qmd://[^/]+/", "", r.get("file") or ""))
+        if h is not None:
+            r["metadata"] = {**{k: v for k, v in (r.get("metadata") or {}).items() if k not in FRESH_KEYS}, **h}
+
+
 def _filter(category: str | None, source_type: str | None, trust: str | None) -> dict | None:
     conds = [{"field": k, "operator": "eq", "value": v}
              for k, v in (("category", category), ("source_type", source_type), ("trust", trust)) if v]
@@ -87,7 +123,7 @@ def _deep(cfg: Config, q: str, coll: str, n: int, flt: dict | None, rerank: bool
 
 
 def _rescore(cfg: Config, q: str, rows: list[dict]) -> list[dict]:
-    """按文档自身的属性微调排序：不调用模型，只用索引里已有的字段。
+    """按文档自身的属性微调排序：不调用模型，只用索引里已有的字段和文档头部（_with_fresh 换上的）。
 
     QMD 的分数只看文字匹配。这里补上它不知道的事：自己写的比外部采集的可靠；废弃的、已归档的项目、
     原链接失效的靠后；标题里就有全部查询词的靠前。系数在 [search] 里可调，rescore = false 关闭。"""
@@ -158,6 +194,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
             rows, mode, fell_back = _deep(cfg, q, coll, ask, flt, rerank), "query", True
         except KBError:
             pass
+    _with_fresh(cfg, rows)
     if use_rescore:
         rows = _rescore(cfg, q, rows)
     if source_type not in HIDDEN_TYPES and category != "_memo":
@@ -295,15 +332,30 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
         pics = assets.for_text(cfg, row, out["text"])
         if pics:
             out["id"], out["assets"] = row["id"], pics
-    if (row and row["status"] == "gone") or re.search(r"^\s*(link_dead|gone):\s*true\s*$", head, re.MULTILINE):
+    fresh = fresh_head(cfg, rel)
+    if fresh is None:                                      # 不知道头部：用检索文件里的（旧版本生成的才有）
+        fresh = {"link_dead": True} if re.search(r"^\s*link_dead:\s*true\s*$", head, re.MULTILINE) else {}
+    if (row and row["status"] == "gone") or fresh.get("link_dead") or re.search(r"^\s*gone:\s*true\s*$", head, re.MULTILINE):
         out["link_dead"] = True
+    for k in ("note", "stars", "pushed_at", "archived", "stale"):     # 流程卡里不再写它们：读流程卡时附在说明里
+        if fresh.get(k) not in (None, "", False):
+            out[k] = fresh[k]
     return out
 
 
 def format_read(r: dict[str, Any]) -> str:
     more = "" if r["end"] >= r["total"] else f"；继续读：kb read {r['ref']}:{r['end'] + 1}:80"
     dead = "；原链接已失效，这是失效前保存的内容" if r.get("link_dead") else ""
-    return f"[{r['ref']} 第 {r['start']}–{r['end']} 行，共 {r['total']} 行{more}{dead}]\n{r['text']}"
+    facts = ""
+    if r["start"] < r.get("card_lines", 0):               # 读的是流程卡：附上头部里常变的事实（不加进正文，行号不变）
+        repo = [f"★{r['stars']}" if r.get("stars") is not None else "",
+                f"最近提交 {r['pushed_at']}" if r.get("pushed_at") else "",
+                "作者已归档，不再维护" if r.get("archived") else ("超过一年没有更新" if r.get("stale") else "")]
+        if any(repo):
+            facts += "；项目：" + " · ".join(x for x in repo if x)
+        if r.get("note"):
+            facts += f"；用户备注：{r['note']}"
+    return f"[{r['ref']} 第 {r['start']}–{r['end']} 行，共 {r['total']} 行{more}{dead}{facts}]\n{r['text']}"
 
 
 def topics(cfg: Config, store: Store) -> list[dict[str, Any]]:
