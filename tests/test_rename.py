@@ -3,6 +3,7 @@ import importlib.util
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -123,7 +124,10 @@ class SyncScriptEnvTest(unittest.TestCase):
             d.mkdir()
         # 假的 git、python3、qmd：不碰真实的仓库、知识库和索引，只把脚本拿到的密钥记下来
         (self.bin / "git").write_text("#!/bin/sh\nexit 1\n")
-        (self.bin / "python3").write_text(f'#!/bin/sh\nprintf "%s" "$OPENAI_API_KEY" > "{t}/seen"\n')
+        # 只拦 python3 -m kb：脚本里别的 python3（读 kb.toml 里的 api_key_env）用真的
+        (self.bin / "python3").write_text(f'#!/bin/sh\nif [ "$1" = "-m" ]; then printf "%s" "$OPENAI_API_KEY" > "{t}/seen"; exit 0; fi\n'
+                                          f'exec "{sys.executable}" "$@"\n')
+        (self.lib / "kb.toml").write_text('[llm.external]\nbase_url = "https://api.example.invalid/v1"\napi_key_env = "OPENAI_API_KEY"\nmodel = "m"\n')
         (self.bin / "qmd").write_text("#!/bin/sh\nexit 0\n")
         for f in self.bin.iterdir():
             f.chmod(0o755)

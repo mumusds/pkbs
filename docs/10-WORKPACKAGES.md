@@ -2167,6 +2167,19 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 测试：上面 1 和 4 是自动测试；2、3、5 是一次性的核对，过程和结果写进状态块。
 - 不做的：真实手机、真实 Firefox 和 Safari、主人的库、新会话里的启动脚本、推送通道、Windows。照旧列在“没验证的”。
 - 文档：DEPLOY 第 10 节（做了的从“没验证”里拿掉或改写）、12 第 6 节、README（0.7.0 之后、对应版本的“没有验证的部分”）；改了 `kb_sync.sh` 的话 02 里那一行和 DEPLOY 里讲它的地方。
+- 状态：**完成**（2026-12-09）。
+  - 做了的：
+    1. `kb_sync.sh`：密钥检查改成查 `kb.toml`（或 `KB_CONFIG`）里 `[llm.external]` 的 `api_key_env`，`base_url` 是空的不查；名字不像环境变量名的也不查。`tests/test_t48.py` 的 `SyncFlowTest` 10 项（真的 git、裸仓库当远端；假的 `kb sync` 和 `qmd`；真的 `bench_gate.py`）。`tests/test_rename.py` 的假 `python3` 改成只拦 `-m kb`，并给临时库写了 `kb.toml`。
+       真跑：临时库（`kb init`，项目内 `.qmd`）入库两篇手写笔记（DeepSeek），做成仓库、本机裸仓库当远端，另一个克隆推了 `eval/fixture.json`（两条查询）。`DEEPSEEK_API_KEY=proxy-injected KB_ROOT=… bash scripts/kb_sync.sh`：快进拉下评测文件 → `kb sync` 生成 2 张流程卡、更新两个集合、生成向量（CPU，15 秒）→ `qmd cleanup` → `qmd bench`（bm25 R@3 0.5、vector 1.0、hybrid 1.0、full 1.0）→ “评测通过：full R@3=1.000 ≥ 0.85”，退出 0，一共 2 分 13 秒。不设密钥时先停下：“需要设置 DEEPSEEK_API_KEY（kb.toml 的 api_key_env）”。全局索引 `~/.cache/qmd/index.sqlite` 的修改时间没变。
+    2. `npm install -g web-ext`（10.9.0）后 `tests.test_extension_build` 12 项全过，`web-ext lint` 那项不再跳过：0 错误、2 警告（`data_collection_permissions` 没写；`lib.js` 给 `innerHTML` 赋扩展自带的图标字符串）。没改清单，没改 CI。
+    3. Claude Code 2.1.341，临时 HOME：`claude mcp add kb -- kb --config <临时库>/kb.toml mcp`，`claude mcp list` 显示 “√ Connected”；起 `kb serve --port 8799`，`claude mcp add --transport http kbhttp http://127.0.0.1:8799/mcp --header "Authorization: Bearer <只读令牌>"` 也是 “√ Connected”（服务日志里 `POST /mcp 200`，它先试的 `GET /mcp` 回 405，符合协议）；令牌写错时显示 “HTTP 401 … 令牌无效或已吊销”。
+    4. 输入法：浏览器测试 `TagSearchE2E.test_ime`（`home.js` 的 `tag_ime`）。在旧代码上失败：组字中的 `＃redis ` 被变成了 `#Redis` 小块。改了 `kb/web/app.js`：`input` 事件在组字中只更新菜单，`compositionend` 时再认 `#词 ` 和 `/命令 `。
+    5. 恢复演练（同一个临时库加一条保险箱内容）：备份 → `kb restore … <目录>`（重建索引 7 秒）→ `status`“已入库 2” → `doctor --layers` 四层“查了全部 2 篇：原件、抽取、清洁正文一致” → `find "布隆过滤器"` 找到那篇 → `read --raw` 的 Python 代码块和手写的原文逐字相同 → `backup --verify <包> --vault`（伪终端里输主密码）“保险箱：1 条都能用这个主密码解开” → 删掉目录。
+       发现两处并修了：`kb backup --verify <包>` 要在知识库目录里才能运行（`kb/__main__.py`：和 `restore` 一样在读配置之前处理，客户端机器上也能用）；同一个包备份说 17 个文件、验证说 19、恢复说 34（`kb/backup.py`：都改成包里除了 `backup.json` 以外的文件数，18）。DEPLOY 7.1 第 2 步写明只看“四层核对”那一节、恢复出的库说“还没有做过备份”是对的，第 4 步改成 `read <ID> --raw`（不加先读到流程卡），第 5 步写明不用在库目录里。
+    - 测试：`tests/test_t48.py` 13 项，在旧代码上 12 项失败（`SyncFlowTest` 里大多是因为旧脚本要 `OPENAI_API_KEY`，拉取、同步、清理、门禁这条流程本身旧的就是对的；“不能快进时停下”那项旧代码也过）。`test_backup_verify` 里“验证比备份多 2 个文件”的断言改成相等。浏览器 `TagSearchE2E.test_ime`。
+    - 文档：DEPLOY 7.1 和第 10 节、02 里 `kb_sync.sh` 那一行、06 的标签菜单、README（0.7.0 之后、两处旧版本的“没有验证”加了后来的结果、测试数量）、12。
+  - 和规格不同的：多修了两处规格里没写的（`backup --verify` 不用在库目录里、三处文件数一致），都是照 DEPLOY 演练时发现的。恢复演练用的是带一条保险箱内容的临时库，没有图片（第 4 步“想看图片就起 kb serve”没走）。
+  - 没验证的：都是在临时库上、这个环境里做的，主人的定时任务、真实的远端仓库、真实备份没有用；输入法是模拟的，不是真的输入法；Claude Code 没有真的调用工具查东西（要调用模型），Codex CLI 没试；web-ext 的两条警告没处理。
 
 ---
 

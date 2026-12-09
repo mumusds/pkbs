@@ -54,7 +54,7 @@ class VerifyTest(VerifyCase):
         self.assertTrue(out["verified"])
         self.assertEqual(out["check"]["problems"], [])
         self.assertEqual(out["check"]["docs"], 3)
-        self.assertEqual(out["check"]["files"], out["files"] + 2)                # 加上清单和状态库
+        self.assertEqual(out["check"]["files"], out["files"])                    # 都不算清单 backup.json（T48）
         self.assertTrue(out["message"].endswith(f"已验证：{out['check']['files']} 个文件，3 篇文档"))
         last = backup.last(self.store)
         self.assertEqual((last["verified"], last["problems"]), (True, 0))

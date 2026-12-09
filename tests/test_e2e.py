@@ -1238,6 +1238,22 @@ class TagSearchE2E(HomeCase):
     def test_phone_dark(self):
         self.go(scheme="dark", **PHONE)
 
+    def test_ime(self):
+        """T48：中文输入法组字时不把“#词”变成小块、回车不查找；上屏后照常。"""
+        self.seed()
+        out = self.run_case("tag_ime")
+        self.assertIn("input*", out["events"])                                              # 模拟的确实是组字
+        self.assertEqual(out["menuAll"], 6)
+        self.assertEqual(out["menuComposing"], ["Redis2 篇"])
+        self.assertEqual((out["composingSpace"]["chips"], out["composingSpace"]["input"]), ([], "＃redis "))
+        self.assertEqual(out["composingEnter"]["chips"], [])
+        self.assertNotIn("条结果", out["composingEnter"]["out"])
+        self.assertEqual((out["committed"]["chips"], out["committed"]["input"]), ([], "＃redis"))
+        self.assertEqual((out["chipAfterSpace"]["chips"], out["chipAfterSpace"]["input"]), (["#Redis"], ""))
+        self.assertEqual((out["pinyin"]["chips"], out["pinyin"]["input"]), ([], "＃huan cun"))
+        self.assertEqual(out["menuHanzi"], ["缓存1 篇"])
+        self.assertEqual((out["hanzi"]["chips"], out["hanzi"]["input"]), (["#缓存"], ""))
+
     def test_several_tags(self):
         """T46：几个标签小块，文档要同时带。"""
         self.seed()

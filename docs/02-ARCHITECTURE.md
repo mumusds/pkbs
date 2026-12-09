@@ -193,7 +193,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 |---|---|
 | `tools/enrich_md_for_rag.py`（682 行，`SCRIPT_VERSION = "2.1"`） | 独立脚本，零第三方依赖。把 `raw_mds/` 的每篇文档变成“frontmatter（`qmd.metadata`）+ 速查流程卡 + `<!-- RAW_DOCUMENT_START -->` + 原文”。长文分段提炼再合并；防编造校验（流程卡里的参数、版本号、环境变量、文件名必须在原文里找得到，否则加“未在原文核实”或 `--strict` 丢弃）；缓存键 = 原文哈希 + 配置指纹；`--prune` 清孤儿；`no_card: true` 的文档不调模型；`privacy: local` 的只交给本地模型（`KBLocalClient`，通过环境变量 `KB_LOCAL_LLM_JSON` 拿配置，会 `import kb.llm`），没有本地模型时原文照常输出但没有流程卡 |
 | `scripts/sync_templates.py` | 由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/` |
-| `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：`git pull`（如果是仓库）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁 |
+| `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：读 `~/.config/pkbs/env`，按 `kb.toml` 的 `api_key_env` 查密钥（没配外部模型不查）→ `git pull --ff-only`（是仓库且有远端时）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁（`MIN_RECALL_AT_3`，默认 0.85）；哪一步失败就停下、非零退出 |
 | `scripts/bench_gate.py` | 读 `qmd bench --json` 的结果，R@3 低于阈值时非 0 退出 |
 | `scripts/build_release.py` | 发版打包：同步模板 → 扩展包（T12 之后才有）→ 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/pkbs-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
 | `.github/workflows/ci.yml` | 放进 Git 仓库后每次提交自动跑：全部测试、模板和根目录是否一致、`build_release.py --skip-tests --smoke` |

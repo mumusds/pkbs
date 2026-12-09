@@ -711,10 +711,10 @@ kb --config /tmp/kb-restore-test/kb.toml status     # 篇数对得上
 完整的演练清单（建议每次大版本升级前、或至少每半年做一次）：
 
 1. 在另一个目录恢复：上面的 `kb restore … /tmp/kb-restore-test`（要顺便验证能搜到，就去掉 `--no-index`，它会在那个目录里重建索引）。
-2. `kb --config /tmp/kb-restore-test/kb.toml doctor --layers`：原件、抽取、文档、检索版四层逐篇核对，没有红色的行。
+2. `kb --config /tmp/kb-restore-test/kb.toml doctor --layers`：原件、抽取、文档、检索版四层逐篇核对，“四层核对”那一节没有红色的行。别的项和原来的库一样就行（比如原来就没配本地模型）；恢复出来的库会说“还没有做过备份”，这是对的：备份记录是打完包才写的。
 3. 搜一个你确定库里有的词：`kb --config /tmp/kb-restore-test/kb.toml find "<词>"`，能找到那篇。
-4. 打开一篇带图片和代码的文档：`kb --config /tmp/kb-restore-test/kb.toml read <ID>`，代码块完整；想看图片就在那个目录临时起一个 `kb serve --port 8799` 用浏览器看。
-5. 有保险箱的话：`kb backup --verify <备份包> --vault`，输入主密码，看到“N 条都能用这个主密码解开”。
+4. 打开一篇带图片和代码的文档：`kb --config /tmp/kb-restore-test/kb.toml read <ID> --raw`（不加 `--raw` 先读到的是流程卡），代码块完整；想看图片就在那个目录临时起一个 `kb serve --port 8799` 用浏览器看。
+5. 有保险箱的话：`kb backup --verify <备份包> --vault`，输入主密码，看到“N 条都能用这个主密码解开”。`kb backup --verify` 不用在知识库目录里运行，换了机器、原来的库坏了也能查（0.7.0 要在知识库目录里）。
 6. 删掉演练目录：`rm -rf /tmp/kb-restore-test`（里面有私密文档的明文，不要留着）。
 
 `--no-index` 跳过重建索引（演练时省几分钟）。目标目录里已经有知识库时 `kb restore` 会拒绝，除非加 `--force`。
@@ -1082,7 +1082,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 - 经 SSH 或托管平台的 Git 镜像（只测过本机路径的仓库）
 - 真实手机上的安装与分享、iOS 快捷指令
 - 浏览器扩展的右键菜单、Firefox、Safari
-- 用 Claude Code、Codex CLI 等真实 Agent 接 MCP（`claude mcp add` 的写法来自文档；协议本身用官方 MCP 客户端库验证过）
+- 用 Codex CLI 等别的 Agent 接 MCP。Claude Code（2.1.341）照第 6 节的两种写法都连上了（T48，在一个临时的库上，只做了连接和握手，没有让它真的查）；协议本身用官方 MCP 客户端库验证过
 - 7.2 节的 cron 写法；`kb.toml` 里 `every_days` 的自动备份只验证了触发逻辑，没有连续运行多天
 - 有显卡的机器上重排序的自动启用（这里实测每次约 17 秒，走的是“自动关闭”这一支）
 - 从真实的 0.1 部署升级（状态库升级是用测试里造的旧库验证的）
@@ -1097,7 +1097,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   - 扩展在 GitHub 文件页：0.7.0 时只取到屏幕上那几十行；之后的扩展 0.3.3 修了（T30），用无头浏览器在真实页面上试过。没有在你日常用的、登录着的浏览器里试过，私有仓库也没试过：存一个长文件，看行数对不对
   - 耗时：只用造出来的库在一台云端机器上量过。在自己的机器上 `make bench`，和 `docs/09-TESTING.md` 第 7 节的表比
   - `scripts/quality_sample.py`：只在测试里的几篇文档上跑过，没有在真实的库上跑过（10.1）
-  - `scripts/kb_sync.sh`：只测了读密钥文件那一段，整条流程没有实际运行
+  - `scripts/kb_sync.sh`：T48 在一个临时的库上真跑过一次（本机的裸仓库当远端，拉取、`kb sync`（DeepSeek）、`qmd cleanup`、`qmd bench` 和门禁都走了，2 分钟）；没有在你的定时任务、真实的远端仓库上跑过。0.7.0 里它写死要 `OPENAI_API_KEY`，`api_key_env` 改成别的名字时过不去，之后的版本修了
 - 0.6.0 新增的部分（每项后面是怎么确认）：
   - “库里相关的”和回顾里的“旧收藏”在真实库上的质量：**仍然没有看过**，测试库的理由都是造出来的。工具已经有了（T27），要在你自己的库上跑，见下面的 10.1；勾“相关”的不到一半时调 `docs/04-PIPELINE.md` 10.6 的分数和门槛
   - 几千篇时 `related`、`review`、`links`、`repos` 的耗时：T27 用造出来的 5000 篇量过，单次 0.1–0.35 秒（表在 `docs/09-TESTING.md` 第 7 节）。这里原来写的目标是 200 毫秒内，没有全部做到：每次查询都要把全库文件的修改时间比一遍，这一步就占 0.1 秒。两万篇时“相关”和“回顾”要 1 秒以上。数据是随机造的，**真实库上、机械硬盘或网络盘上的耗时没有量过**：`python3 scripts/bench_scale.py --keep 目录` 可以在你的机器上重跑
@@ -1105,7 +1105,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   - 两条新敏感规则（连接串、账号密码）在真实笔记上的误报率：没有真实库。挑 50 篇真实的技术笔记逐篇过一遍 `sensitive.scan`，看被拦的里有多少是误报；误报多的写法补进 `tests/vectors/sensitive.json` 再改规则
   - 真实断网时浏览器和扩展的重发：自动化里是直接把同一个请求重放一遍。手机上开飞行模式的瞬间提交一条提醒，恢复后看是否只有一条
   - 回收站：30 天自动清理只验证了“到期就删”的逻辑，没有连续运行 30 天；几个 GB 的原件进出回收站的耗时没有量
-  - `kb backup --verify --vault`：只对测试里造的保险箱试过；7.1 的六步恢复演练没有在真实备份上走过
+  - `kb backup --verify --vault`：只对测试里造的保险箱试过；7.1 的六步恢复演练 T48 在一个临时的库（两篇文档、一条保险箱内容）上照着走了一遍，改了文档里对不上的两处，没有在真实备份上走过
   - 0.6 的新画面（回顾、排行、网址列表、相关、回收站）：截图只有开发时对着样稿看过，没有人逐屏比对；真实手机上没有试
   - 从真实的 0.5.0 部署升级没有试过
 - 0.5.0 新增的部分：

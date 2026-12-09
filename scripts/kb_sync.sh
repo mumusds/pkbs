@@ -13,7 +13,22 @@ for envfile in "$HOME/.config/pkbs/env" "$HOME/.config/agent-kb/env"; do
   # 文件里每行是“名字=值”、不带 export（docs/DEPLOY.md 1.5），所以用 set -a 让读到的变量传给下面的 kb 和 qmd
   if [ -f "$envfile" ]; then set -a; . "$envfile"; set +a; break; fi
 done
-: "${OPENAI_API_KEY:?需要设置 OPENAI_API_KEY}"
+# 密钥的环境变量名照 kb.toml（或 KB_CONFIG 指的那份）里 [llm.external] 的 api_key_env；
+# 没配外部模型或那一项是空的就不查（比如只用本地模型）
+KEY_ENV="$(python3 - "${KB_CONFIG:-kb.toml}" <<'PY' 2>/dev/null || true
+import sys, tomllib
+try:
+    with open(sys.argv[1], "rb") as f:
+        ext = tomllib.load(f).get("llm", {}).get("external", {}) or {}
+except (OSError, tomllib.TOMLDecodeError):
+    ext = {}
+print(ext.get("api_key_env", "") if ext.get("base_url") else "")
+PY
+)"
+if [[ "$KEY_ENV" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -z "${!KEY_ENV:-}" ]; then
+  echo "需要设置 $KEY_ENV（kb.toml 的 api_key_env）：写进 ~/.config/pkbs/env，或在运行前 export" >&2
+  exit 1
+fi
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git remote | grep -q .; then
   git pull --ff-only

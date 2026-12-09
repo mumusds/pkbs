@@ -1461,7 +1461,11 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     update(); ta.focus(); refreshCounts();
   }
 
-  ta.addEventListener('input', () => { if (!inlineCmd() && !inlineTag()) { menu(); update(); } });
+  /* 输入法组字时（拼音还没上屏，有的输入法用空格分开拼音）只更新菜单，不把“#词 ”“/命令 ”变成小块；
+     上屏时最后一个 input 事件还算组字中，所以在 compositionend 里再看一次（T48） */
+  const onInput = e => { if (e && e.isComposing) { menu(); update(); return; } if (!inlineCmd() && !inlineTag()) { menu(); update(); } };
+  ta.addEventListener('input', onInput);
+  ta.addEventListener('compositionend', () => onInput());
   ta.addEventListener('keydown', e => {
     if (e.isComposing) return;
     const open = !slash.hidden;

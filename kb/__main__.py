@@ -1530,6 +1530,12 @@ def main() -> int:
         return cmd_init(args)
     if args.cmd == "restore":
         return cmd_restore(args)
+    if args.cmd == "backup" and args.verify:   # 只验证一个包，用不着知识库：换了机器、库坏了时也能查（T48）
+        try:
+            return cmd_backup(None, None, args)
+        except KBError as e:
+            print(f"[错误] {e}", file=sys.stderr)
+            return 1
     cfg = find_config(args.config)
     try:
         if cfg.remote or cfg.mirror:      # 这台机器是客户端：查本机镜像，或把命令转发给中心机

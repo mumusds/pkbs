@@ -155,6 +155,57 @@ const CASES = {
   },
 
   /* 几个标签一起找（T46）：几个小块，要同时带 */
+  /* T48：用中文输入法打 ＃ 和选词。无头 Chromium 里没有真的输入法，用调试协议模拟组字（Input.imeSetComposition）和上屏（Input.insertText） */
+  async tag_ime(page, job) {
+    const out = {};
+    const ta = '.sbox textarea';
+    const cdp = await page.context().newCDPSession(page);
+    const chips = () => page.locator('.sbox .cmdchip').allTextContents();
+    const opts = () => page.locator('.slash .opt').allTextContents();
+    const compose = async text => { await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await page.waitForTimeout(400); };
+    const state = async () => ({ chips: await chips(), input: await page.inputValue(ta), out: ((await page.locator('.out').textContent()) || '').trim() });
+    await page.evaluate(() => { window.__events = []; const t = document.querySelector('.sbox textarea');
+      for (const n of ['compositionstart', 'compositionend', 'input']) t.addEventListener(n, e => window.__events.push(n + (e.isComposing ? '*' : ''))); });
+
+    await page.click(ta);
+    await cdp.send('Input.insertText', { text: '＃' });                         // 中文标点模式下 Shift+3 直接上屏全角的 ＃
+    await page.waitForSelector('.slash:not([hidden]) .opt');
+    out.menuAll = (await opts()).length;
+    // 组字：拼音还没上屏时，菜单可以跟着变，但不能把它变成标签小块
+    await compose('redis');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === 'Redis2 篇');
+    out.menuComposing = await opts();
+    await compose('redis ');                                                    // 有的输入法组字时用空格分开拼音
+    out.composingSpace = await state();
+    // 组字中按回车：是输入法在上屏，页面不能拿去查找
+    await page.evaluate(() => document.querySelector('.sbox textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })));
+    await page.waitForTimeout(300);
+    out.composingEnter = await state();
+    // 上屏英文，再打空格：这时才变成小块，马上列出
+    await cdp.send('Input.insertText', { text: 'redis' });
+    out.committed = await state();
+    await page.waitForTimeout(400);                                             // 菜单按上屏的词重新取（150 毫秒后）；更快打空格的，回车时认
+    await page.keyboard.type(' ');
+    await page.waitForFunction(() => (document.querySelector('.out') || {}).textContent.includes('带标签“Redis”的 2 篇') && !document.querySelector('.out .skel, .out .spinner'))
+      .catch(async e => { throw new Error(e.message + '\n' + JSON.stringify({ ...out, now: await state(), menu: await opts(), events: await page.evaluate(() => window.__events) })); });
+    out.chipAfterSpace = await state();
+
+    // 中文标签：打拼音选词上屏
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelectorAll('.sbox .cmdchip').length);
+    await cdp.send('Input.insertText', { text: '＃' });
+    for (const t of ['h', 'hu', 'huan', 'huan c', 'huan cun']) await compose(t);
+    out.pinyin = await state();
+    await cdp.send('Input.insertText', { text: '缓存' });
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === '缓存1 篇');
+    out.menuHanzi = await opts();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => (document.querySelector('.out') || {}).textContent.includes('带标签“缓存”的 1 篇') && !document.querySelector('.out .skel, .out .spinner'));
+    out.hanzi = await state();
+    out.events = await page.evaluate(() => [...new Set(window.__events)]);
+    return out;
+  },
+
   async tag_multi(page, job) {
     const out = {};
     const ta = '.sbox textarea';

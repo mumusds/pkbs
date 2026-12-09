@@ -83,8 +83,10 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
                 info.size, info.mtime = len(data), int(time.time())
                 tar.addfile(info, io.BytesIO(data))
                 tar.add(snap, arcname=state_rel.as_posix())
+                files += 1                      # 文件数：包里除了清单 backup.json 以外的文件，和验证、恢复说的一样（T48）
                 if cfg.overlay_file.is_file():
                     tar.add(cfg.overlay_file, arcname=cfg.overlay_file.relative_to(cfg.root).as_posix())
+                    files += 1
                 for rel in _members(cfg, with_sources):
                     tar.add(cfg.root / rel, arcname=rel.as_posix(), filter=skip)
             os.replace(tmp, dest)
@@ -158,7 +160,7 @@ def verify(archive: str | Path) -> dict[str, Any]:
                     names.add(m.name)
                     if not m.isfile():
                         continue
-                    out["files"] += 1
+                    out["files"] += m.name != "backup.json"
                     f = tar.extractfile(m)
                     h = hashlib.sha256()
                     head = b""
@@ -452,4 +454,4 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
     state = root / str(manifest.get("state") or ".kb/state.db")
     for extra in (state.with_name(state.name + "-wal"), state.with_name(state.name + "-shm")):
         extra.unlink(missing_ok=True)           # 覆盖恢复时，旧库留下的日志文件不能和新库混用
-    return {"root": str(root), "manifest": manifest, "files": len(members) - 1}
+    return {"root": str(root), "manifest": manifest, "files": sum(m.isfile() and m.name != "backup.json" for m in members)}
