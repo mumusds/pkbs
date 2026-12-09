@@ -179,7 +179,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `summary` | 字符串 | 模型写的一句话摘要 | |
 | `flags` | 字符串列表 | `redacted`（打过码）、`injection_suspect`（有可疑段）、`near_duplicate`（和已有文档近似）。确认入库且移除了可疑段时整行删掉 | `["redacted"]` |
 | `review_reasons` | 字符串列表 | 进待确认的原因；只在 `review/` 里有，确认入库时删掉 | `["质量评分低（2）"]` |
-| `collections` | 字符串列表 | 所属链接清单的主题；重新处理和再次出现在别的清单里时合并 | `["ai编程"]` |
+| `collections` | 字符串列表 | 所属链接清单的主题；重新处理和再次出现在别的清单里时合并；`kb tags remove` 去掉同名的标签时一起去掉（T42） | `["ai编程"]` |
 | `note` | 字符串，最多 500 字 | 用户备注；多次来源的用 `；` 合并（`merge_note`）。`edit_item` 可改可清空 | `"部署时参考过"` |
 | `redacted` | 整数 | 打码了几处。再处理时看它：有的，这次命中的自动打码，不再拦（T35，04 的 2.4） | `2` |
 | `allowed_hits`〔T35〕 | 字符串列表 | 用户确认过的误报（在被拦下时选了“是误报”）。每处一个指纹 `"<规则名>:<sha256(规则名 + 命中的原文) 的前 16 位>"`，看不出原文。再处理时扫到的指纹在表里就不拦。被拦下的草稿（H）也带着，放行时合并 | `["credential:3f9a0c…"]` |
@@ -366,7 +366,7 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 | `edited_at` | `raw_mds` | 字符串 `YYYY-MM-DD HH:MM:SS` | `manage.edit_item`（改了正文时） | 人最后一次改正文的时间。重新抓取覆盖这篇文档时去掉 | T6 |
 | `revisions` | `raw_mds` | 整数 | 同上 | 人改过几次正文 | T6 |
 | `user_tags` | `raw_mds` | 字符串列表 | `pipeline._process_source` | 入库时用户给的标签（`kb add --tags`、扩展里填的、清单主题）。0.3.0 只有被拦下的草稿写这个字段，T7 起所有文档都写。不等于 `tags_by: user` | T7 |
-| `tags_by` | `raw_mds` | 字符串，只有 `user` 一个值 | `manage.edit_item`（改了标签时） | 用户手动改过标签的标记。有它的文档重新处理时沿用旧的 `tags`，不用模型给的。合并标签（`kb tags merge`）不算手动改，不写也不改这个字段 | T7 |
+| `tags_by` | `raw_mds` | 字符串，只有 `user` 一个值 | `manage.edit_item`（改了标签时） | 用户手动改过标签的标记。有它的文档重新处理时沿用旧的 `tags`，不用模型给的。合并标签（`kb tags merge`）、去掉标签（`kb tags remove`，T42）不算手动改，不写也不改这个字段 | T7 |
 | `tags_at` | `raw_mds` | 日期 | 同上 | 用户手动改标签的日期，和 `tags_by` 一起写 | T7 |
 | `origin_url` | `raw_mds` | 字符串 | `pipeline._process_source`（新增 `Options.origin_url`） | 图片入库时它所在的页面网址。上传文件和 `{url: <图片地址>}` 两种形式都能带 | T10 |
 | `origin_title` | `raw_mds` | 字符串 | 同上 | 那个页面的标题 | T10 |

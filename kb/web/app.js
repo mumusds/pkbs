@@ -2261,6 +2261,24 @@ async function Tags(page) {
     btn.disarm = disarm;
     return btn;
   }
+  /* 去掉（T42）：从所有文档上去掉这个标签。和合并一样就地确认：第一次点先问会改几篇，再点一次才改 */
+  function removeButton(name, after) {
+    let armed = false, timer = 0;
+    const call = dry => api('POST', '/v1/admin/tags/remove', { tags: [name], dry_run: dry });
+    const btn = h('button', { class: 'btn sm ghost danger', 'data-act': 'remove', title: `从所有文档上去掉“${name}”`, onclick: async () => {
+      btn.disabled = true;
+      try {
+        if (!armed) {
+          const r = await call(true);
+          armed = true; btn.classList.remove('ghost'); btn.classList.add('solid'); btn.textContent = `确认去掉，改 ${r.changed} 篇`;
+          clearTimeout(timer); timer = setTimeout(disarm, 8000);
+        } else { const r = await call(false); toast(r.message); after(); }
+      } catch (e) { fail(e); disarm(); }
+      btn.disabled = false;
+    } }, '去掉');
+    function disarm() { armed = false; clearTimeout(timer); btn.classList.add('ghost'); btn.classList.remove('solid'); btn.textContent = '去掉'; }
+    return btn;
+  }
   /* 手动“并入…”：选目标标签，可以不记进别名表 */
   function mergeInto(name, after) {
     const target = h('input', { class: 'input', placeholder: '并入哪个标签（可以是一个新名字，相当于改名）', autocomplete: 'off', 'aria-label': '并入哪个标签' });
@@ -2305,7 +2323,7 @@ async function Tags(page) {
       h('td', { class: 'acts' },
         t.suggest ? mergeButton(() => [t.name], () => t.suggest, load, `并入 ${t.suggest}`) : null,
         h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'),
-        h('button', { class: 'btn sm ghost', onclick: () => seeDocs(t.name) }, '看文档')));
+        h('button', { class: 'btn sm ghost', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)));
     const recorded = new Set(chk.recorded || []);
     const aliases = Object.entries(chk.aliases || {}).sort((a, b) => (recorded.has(b[0]) - recorded.has(a[0])) || a[0].localeCompare(b[0]));
     const allBody = h('tbody');
@@ -2313,7 +2331,7 @@ async function Tags(page) {
       const w = filter.value.trim().toLowerCase();
       const rows = all.tags.filter(t => !w || t.name.toLowerCase().includes(w));
       allBody.replaceChildren(...rows.slice(0, 300).map(t => h('tr', { 'data-tag': t.name }, h('td', {}, h('span', { class: 't' }, t.name)), h('td', { class: 'num' }, t.count + ' 篇'),
-        h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档')))),
+        h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)))),
         ...(rows.length ? [] : [h('tr', {}, h('td', { colspan: 3 }, h('span', { class: 'muted' }, w ? '没有这个标签' : '还没有标签')))]),
         ...(rows.length > 300 ? [h('tr', {}, h('td', { colspan: 3 }, h('span', { class: 'muted' }, `还有 ${rows.length - 300} 个，输入几个字筛选`)))] : []));
     };
@@ -2350,7 +2368,7 @@ async function Tags(page) {
     drawAll();
     const c = document.getElementById('tags-count'); if (c) { c.textContent = dupes.length; c.hidden = !dupes.length; }
   }
-  page.replaceChildren(h('p', { class: 'sub' }, '标签是模型打的，也可以手动改。写法不一样的同一个意思（k8s / K8S / kubernetes）在这里合并；合并会改现有文档，并记下别名，以后入库自动归一。'), body);
+  page.replaceChildren(h('p', { class: 'sub' }, '标签是模型打的，也可以手动改。写法不一样的同一个意思（k8s / K8S / kubernetes）在这里合并；合并会改现有文档，并记下别名，以后入库自动归一。没用的标签可以去掉，只改现有文档。'), body);
   load();
 }
 async function Categories(page) {

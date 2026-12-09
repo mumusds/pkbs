@@ -87,7 +87,7 @@
 
 ## 禁止事项
 
-- 不要运行 `kb add`、`kb watch`、`kb init`、`kb approve`、`kb sync`、`kb refresh`、`kb reprocess`、`kb retry`、`kb doctor`、`kb token`、`kb serve`、`kb publish`、`kb pull`、`kb daemon`、`kb release`、`kb remove`、`kb move`、`kb edit`、`kb cleanup`、`kb trash restore`、`kb trash purge`、`kb trash empty`、`kb backup`、`kb restore`、`kb tags merge`、`kb tags alias`、`kb eval add`、`kb eval suggest --write`、`kb recent --done`、`kb memo`、`kb link`、`kb remind`、`kb vault`，除非用户要求入库或维护知识库。
+- 不要运行 `kb add`、`kb watch`、`kb init`、`kb approve`、`kb sync`、`kb refresh`、`kb reprocess`、`kb retry`、`kb doctor`、`kb token`、`kb serve`、`kb publish`、`kb pull`、`kb daemon`、`kb release`、`kb remove`、`kb move`、`kb edit`、`kb cleanup`、`kb trash restore`、`kb trash purge`、`kb trash empty`、`kb backup`、`kb restore`、`kb tags merge`、`kb tags alias`、`kb tags remove`、`kb eval add`、`kb eval suggest --write`、`kb recent --done`、`kb memo`、`kb link`、`kb remind`、`kb vault`，除非用户要求入库或维护知识库。
 - 不要直接运行 `qmd` 的维护命令（`collection add/remove`、`update`、`embed`、`cleanup`）。
 - 不要修改 `raw_mds/`、`rag_ready_mds/`、`rag_ready_private/`、`sources/`、`review/`、`versions/` 下的文件。
 - 私密文档单独存放，日常查找查不到它们。你读到的内容会发送给为你提供模型的服务商，

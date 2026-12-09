@@ -1289,7 +1289,7 @@ class AdminE2E(HomeCase):
     def test_tags_page(self):
         from kb import tags as T
         ids = self.seed_tags()
-        out = self.run_case("tags", as_="admin", viewport={"width": 1280, "height": 900}, manual="pg18", manualTo="PostgreSQL")
+        out = self.run_case("tags", as_="admin", viewport={"width": 1280, "height": 900}, manual="pg18", manualTo="PostgreSQL", remove="只用一次的")
         self.assertEqual(len(out["groups"]), 3, out["groups"])
         first = out["groups"][0]
         self.assertTrue(first["keep"] and first["why"].strip(), first)
@@ -1304,6 +1304,10 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["canDeleteAlias"], 1)
         self.assertEqual((out["confirmFocus"], out["confirmLabel"]), ("取消", "删除别名"))
         self.assertEqual(T.recorded_aliases(self.store), {})                         # 合并时记下的那条删掉了
+        self.assertEqual((out["removeLabel"], out["removeArmed"], out["removeDialogs"]), ("去掉", "确认去掉，改 1 篇", 0))
+        self.assertIn("solid", out["removeSolid"].split())
+        self.assertIn("没有这个标签", out["removeEmpty"])
+        self.assertEqual(self.tags_of(ids[6]), [])                                   # 文档上真的去掉了
         self.assertEqual(out["jump"], {"hash": "#/admin/items//PostgreSQL", "filter": "PostgreSQL"})
         self.assertEqual(len(json.loads(self.store.meta_get("tags_not_dup") or "[]")), 1)
         code, r, _ = self.call("GET", "/v1/admin/items?q=PostgreSQL", token="admin")   # 筛选词是标签名：用了它的文档列出来

@@ -200,7 +200,7 @@ task 的字段（`server.task_view`）：
 
 ## 2. HTTP 接口
 
-共 78 个接口（方法 + 路径算一个，不含静态文件）。前 59 个是 0.3.0 就有的；第 60–62 号是 0.4.0 加的，第 63–70 号是 0.5.0 加的，它们的详细说明在第 5 章；第 71–78 号是 0.6.0 加的，详细说明在第 7 章。0.6.0 另外给三个现有的 POST 接口加了请求头 `Idempotency-Key`（7.6），它不是新路径，不计数。总表：
+共 79 个接口（方法 + 路径算一个，不含静态文件）。前 59 个是 0.3.0 就有的；第 60–62 号是 0.4.0 加的，第 63–70 号是 0.5.0 加的，它们的详细说明在第 5 章；第 71–78 号是 0.6.0 加的，详细说明在第 7 章；第 79 号是 0.7.0 之后加的（T42），说明和标签的其他接口一起在 5.1。0.6.0 另外给三个现有的 POST 接口加了请求头 `Idempotency-Key`（7.6），它不是新路径，不计数。总表：
 
 | # | 方法 | 路径 | 权限 | 小节 |
 |---|---|---|---|---|
@@ -282,6 +282,7 @@ task 的字段（`server.task_view`）：
 | 76 | DELETE | `/v1/admin/trash/<id>` | admin | 7.4 |
 | 77 | DELETE | `/v1/admin/trash` | admin | 7.4 |
 | 78 | GET | `/v1/review` | read | 7.5 |
+| 79 | POST | `/v1/admin/tags/remove` | admin | 5.1 |
 
 所有需要鉴权的接口都可能返回 1.3、1.4、1.6 里的 401 / 403 / 429，下面各小节的“错误”只列该接口特有的。
 
@@ -2219,7 +2220,7 @@ kb vault show 0f3a9c21d4
 | `find` | 查找 | 本地 | 转发 | 本地；`--hub` / `--private` 转发 | 无 |
 | `read` | 读文档 | 本地 | 转发 | 本地；`--hub` / `--private` 转发 | 无 |
 | `topics` | 分类表 | 本地 | 转发 | 本地 | 无 |
-| `tags`（0.5.0，详见 5.1） | 标签：列出、体检、合并、别名 | 本地 | `list` 转发；其余 × | × | `merge` / `alias` 拿写入锁，其余无 |
+| `tags`（0.5.0，详见 5.1） | 标签：列出、体检、合并、别名、去掉（T42） | 本地 | `list` 转发；其余 × | × | `merge` / `alias` / `remove` 拿写入锁，其余无 |
 | `recent` | 最近与待看 | 本地 | 转发 | × | 无 |
 | `status` | 入库状态 | 本地 | 转发 | × | 无 |
 | `stats` | 查询统计 | 本地 | × | × | 无 |
@@ -2535,6 +2536,43 @@ curl -s $KB/v1/admin/tags/alias -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 权限：admin。请求体 `{"alias": "…"}`。只能删合并或上一个接口记下的别名（状态库里的）；`kb.toml` 的 `[tags.aliases]` 和内置表里的删不了。不改现有文档。拿写入锁。
 返回 `{"message": "已删除别名 …"}`。错误：404 `没有这条别名`；400 `这条别名写在 kb.toml 里或是内置的，不能在这里删`。
 
+#### POST /v1/admin/tags/remove — 去掉标签　【T42，已实现】
+
+权限：admin。把 `tags` 里的标签从所有文档上去掉（命令行的 `kb tags remove`）。处理逻辑见 `docs/04-PIPELINE.md` 6.5 的“去掉”。
+
+| 参数 | 类型 | 必填 | 默认 | 说明 |
+|---|---|---|---|---|
+| `tags` | 字符串数组或字符串 | 是 | | 要去掉的标签，1 到 50 个 |
+| `dry_run` | 布尔 | 否 | false | 只算会改几篇，不改 |
+
+返回（`tags.remove(cfg, store, names, *, dry_run=False)` 的结果）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `removed` | 字符串数组 | 实际去掉的标签（至少有一篇文档的 `tags` 或 `user_tags` 里有的那些） |
+| `changed` | 整数 | 改了多少篇文档 |
+| `touched` | 整数 | 其中已入库、需要重新同步的篇数 |
+| `message` | 字符串 | 如 `已从 3 篇文档上去掉标签 urls`；`dry_run` 时 `会从 3 篇文档上去掉标签 urls（没有改动）` |
+
+行为约定：
+
+- 拿写入锁。改的是 `tags`、`user_tags`，还有 `collections` 里同名的（清单的名字，不去掉的话重新入库会加回来）。不动 `_links`、`_collections`。
+- 认法和合并一样（不分大小写、空格和连字符，区分大小写的那几个词除外），不查别名表。
+- 不算手动改标签：`tags_by`、`tags_at` 不动。私密文档总是一起改，理由同合并。
+- 不记别名，不拦以后：模型以后还可能打上这个标签。不想让模型再用，写进 `kb.toml` 的 `[tags] stop`。
+- `touched` 大于 0 时 `schedule_sync()`；真改时写一条服务日志（谁、去掉了哪些、改了几篇）。
+
+错误：400 `tags 不能为空：要给出去掉的标签`、`一次最多去掉 50 个标签`；404 `没有这些标签：…`（一个都不在 `tags` 和 `user_tags` 里）；423 写入锁被占。
+
+```bash
+curl -s $KB/v1/admin/tags/remove -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"tags": ["urls"], "dry_run": true}'
+```
+
+```json
+{"removed": ["urls"], "changed": 3, "touched": 3, "message": "会从 3 篇文档上去掉标签 urls（没有改动）"}
+```
+
 #### GET /v1/admin/categories/suggestions — 分类建议队列　【T9，已实现】
 
 权限：admin。模型想新增的分类只进建议队列，不自动生效；这里列出来给人决定。
@@ -2598,6 +2636,7 @@ kb tags [list]                     列出标签和次数
 kb tags check                      列出疑似重复的和只用过一次的
 kb tags merge <旧> [<旧>…] --to <新>  把一个或多个旧标签合并到新标签（改现有文档，并记别名）
 kb tags alias <别名> <标签>         只记一条别名，不改现有文档
+kb tags remove <标签> [<标签>…]     从所有文档上去掉这些标签（T42）
 ```
 
 | 子命令 | 参数 | 说明 |
@@ -2606,6 +2645,7 @@ kb tags alias <别名> <标签>         只记一条别名，不改现有文档
 | `check` | `--json` | 对应 `GET /v1/admin/tags/check` |
 | `merge <旧>… --to <新>` | `--to <新>`（必填）、`--dry-run`（只算会改几篇）、`--no-alias`（不记别名） | 对应 `POST /v1/admin/tags/merge {from: [旧, …], to: 新, alias, dry_run}`。一次可以给多个旧标签 |
 | `alias <别名> <标签>` | | 对应 `POST /v1/admin/tags/alias {alias, tag}`。写进状态库 `meta` 表的 `tag_aliases`（不改 `kb.toml`） |
+| `remove <标签>…` | `--dry-run`（只算会改几篇） | 对应 `POST /v1/admin/tags/remove {tags: [标签, …], dry_run}`（T42）。没有这些标签时退出码 1。配了 Git 镜像的，真改之后提示下次 `kb sync` 时带到别的机器 |
 
 可用性和锁：
 
@@ -2615,8 +2655,9 @@ kb tags alias <别名> <标签>         只记一条别名，不改现有文档
 | `check` | 本地 | × | × | 无 |
 | `merge` | 本地 | × | × | 写入 |
 | `alias` | 本地 | × | × | 写入 |
+| `remove` | 本地 | × | × | 写入 |
 
-实现时要改的地方：`WRITE_CMDS` 不能直接加 `"tags"`（`list` 和 `check` 不该拿锁），需要按子命令判断；`main()` 的客户端分支要加 `tags list` 的转发。`AGENTS.md` 的禁止事项里加上 `kb tags merge`、`kb tags alias`（改完运行 `scripts/sync_templates.py`）。“不是重复”和删别名只有接口和网页，不加子命令。`kb status` 在有未处理的分类建议时多一行“有 N 条分类建议”（T9）。
+实现时要改的地方：`WRITE_CMDS` 不能直接加 `"tags"`（`list` 和 `check` 不该拿锁），需要按子命令判断；`main()` 的客户端分支要加 `tags list` 的转发。`AGENTS.md` 的禁止事项里加上 `kb tags merge`、`kb tags alias`、`kb tags remove`（改完运行 `scripts/sync_templates.py`）。“不是重复”和删别名只有接口和网页，不加子命令。`kb status` 在有未处理的分类建议时多一行“有 N 条分类建议”（T9）。
 
 ### 5.2 /v1/add 的新字段（WP1、WP5）
 
@@ -3002,7 +3043,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 ## 7. 0.6 新增的接口和命令【T16–T23，都已实现】
 
 > 处理逻辑以 `docs/04-PIPELINE.md` 第 10 节为准；本章只定路径、参数、返回和错误。设计原则同第 5 章开头（不引入错误码字段、权限沿用三级加 `allow_private`、改动文档的操作拿写入锁）。
-> 第 2 章的总表已经补到第 78 号。下表的第 79 行是一个请求头，不是路径，所以总表里没有它，接口总数是 78。
+> 第 2 章的总表已经补到第 78 号。下表最后一行是一个请求头，不是路径，所以总表里没有它，也不编号（0.6.0 时这一行记作第 79 号；总表现在的第 79 号是 T42 加的 `POST /v1/admin/tags/remove`）。
 
 | # | 方法 | 路径 | 权限 | 小节 | 任务 |
 |---|---|---|---|---|---|
@@ -3014,7 +3055,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | 76 | DELETE | `/v1/admin/trash/<id>` | admin | 7.4 | T20 |
 | 77 | DELETE | `/v1/admin/trash` | admin | 7.4 | T20 |
 | 78 | GET | `/v1/review` | read | 7.5 | T21 |
-| 79 | — | 请求头 `Idempotency-Key`（不是新路径，记在这里） | — | 7.6 | T22 |
+| — | — | 请求头 `Idempotency-Key`（不是新路径，记在这里） | — | 7.6 | T22 |
 
 ### 7.1 GET /v1/repos — 开源项目排行　【T18，已实现】
 

@@ -518,7 +518,7 @@ def suggestions_route(app: Any, method: str, q: dict[str, str], body: dict[str, 
 
 
 def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
-    """标签治理：体检、合并、别名、“不是重复”。都是 kb/tags.py 里那几个函数的界面。"""
+    """标签治理：体检、合并、去掉、别名、“不是重复”。都是 kb/tags.py 里那几个函数的界面。"""
     from . import tags as T
     from .server import num
     cfg, store = app.cfg, app.store
@@ -542,6 +542,22 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
                           alias=body.get("alias") is not False, dry_run=bool(body.get("dry_run")))
         if not body.get("dry_run"):
             print(f"[tags] {who['name']} 把 {'、'.join(res['merged'])} 合并到 {res['to']}，改了 {res['changed']} 篇",
+                  file=sys.stderr, flush=True)
+            if res["touched"]:
+                app.schedule_sync()
+        return res
+    if path == "tags/remove" and method == "POST":           # T42：从所有文档上去掉这些标签
+        names = body.get("tags")
+        if isinstance(names, str):
+            names = [names]
+        if not isinstance(names, list) or not names:
+            raise KBError("tags 不能为空：要给出去掉的标签")
+        if len(names) > 50:
+            raise KBError("一次最多去掉 50 个标签")
+        with app.writing():
+            res = T.remove(cfg, store, [x for x in names if isinstance(x, str)], dry_run=bool(body.get("dry_run")))
+        if not body.get("dry_run"):
+            print(f"[tags] {who['name']} 去掉了标签 {'、'.join(res['removed'])}，改了 {res['changed']} 篇",
                   file=sys.stderr, flush=True)
             if res["touched"]:
                 app.schedule_sync()

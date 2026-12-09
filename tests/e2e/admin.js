@@ -126,6 +126,23 @@ const CASES = {
       out.confirmLabel = await page.textContent('.overlay .dialog .actions .btn.danger');
       await page.click('.overlay .dialog .actions .btn.danger');
       await page.waitForSelector('.overlay', { state: 'detached' });
+      // 删完会重新读两张表；等它画完再往下点，不然点到的按钮会被换掉（机器忙时见过）
+      await page.waitForFunction(() => !document.querySelector('#tags-alias [data-act=unalias]'));
+    }
+    // 去掉（T42）：也是就地确认，不弹对话框；改完这一行没了
+    if (job.remove) {
+      await page.fill('#tags-all input[type=search]', job.remove);
+      const sel = `#tags-all tr[data-tag="${job.remove}"] [data-act=remove]`;
+      out.removeLabel = await page.textContent(sel);
+      await page.click(sel);
+      await page.waitForFunction(s => /确认去掉/.test(document.querySelector(s).textContent), sel);
+      out.removeArmed = await page.textContent(sel);
+      out.removeSolid = await page.evaluate(s => document.querySelector(s).className, sel);
+      out.removeDialogs = await page.locator('.overlay').count();
+      await shot(page, job, 'admin-tags-remove', true);
+      await page.click(sel);
+      await page.waitForFunction(t => !document.querySelector(`#tags-all tr[data-tag="${t}"]`), job.remove);
+      out.removeEmpty = await page.textContent('#tags-all tbody');
     }
     // 看文档：跳到“全部内容”，筛选框里填好标签名
     await page.fill('#tags-all input[type=search]', job.manualTo);

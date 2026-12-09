@@ -526,6 +526,12 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         if res["touched"] and not args.dry_run:
             print("下一步：运行 `kb sync` 更新索引（只改了标签，不会重新调用模型写流程卡）。")
         return 0
+    if sub == "remove":
+        res = T.remove(cfg, store, args.names, dry_run=args.dry_run)
+        print(res["message"])
+        if res["changed"] and not args.dry_run:
+            print("查找马上按新的标签。" + ("用 Git 镜像的，下次 `kb sync` 时带到别的机器。" if cfg["git"].get("remote") else ""))
+        return 0
     res = T.alias(cfg, store, args.alias, args.tag)
     print(res["message"])
     return 0
@@ -1489,6 +1495,9 @@ def main() -> int:
     tm.add_argument("--to", required=True, metavar="新标签", help="留下的标签；可以是还不存在的名字（相当于改名）")
     tm.add_argument("--no-alias", action="store_true", help="只改现有文档，不记进别名表")
     tm.add_argument("--dry-run", action="store_true", help="只报告会改多少篇，不改")
+    tr = tsub.add_parser("remove", help="从所有文档上去掉这些标签（不调用模型，不记别名）")
+    tr.add_argument("names", nargs="+", metavar="标签")
+    tr.add_argument("--dry-run", action="store_true", help="只报告会改多少篇，不改")
     ta = tsub.add_parser("alias", help="只记一条别名（以后入库时自动归一），不改现有文档")
     ta.add_argument("alias", metavar="别名")
     ta.add_argument("tag", metavar="标签")
@@ -1521,7 +1530,7 @@ def main() -> int:
             print(f"[错误] 这台机器是客户端；kb {args.cmd} 要在中心机上运行。", file=sys.stderr)
             return 1
         store = Store(cfg.path("state"))
-        writes = args.cmd in WRITE_CMDS or (args.cmd == "tags" and args.tags_cmd in ("merge", "alias"))   # 列出和体检是只读的，不拿锁
+        writes = args.cmd in WRITE_CMDS or (args.cmd == "tags" and args.tags_cmd in ("merge", "alias", "remove"))   # 列出和体检是只读的，不拿锁
         if writes or args.cmd in SYNC_CMDS:   # 与 kb serve、kb watch 或另一个终端里的命令错开
             with write_lock(cfg, f"kb {args.cmd}", wait=300 if writes else 1800,
                             name="write" if writes else "sync", notice=True):

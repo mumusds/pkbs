@@ -876,6 +876,56 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
             "message": msg + (f"。{warn}" if warn else "")}
 
 
+def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False) -> dict[str, Any]:
+    """把这些标签从所有文档上去掉（T42）：`tags`、`user_tags`，还有同名的 `collections`（清单的名字就是标签，
+    留着的话重新入库又会加回来）。认法和合并一样，不查别名表。只改现有文档，不拦以后。调用方负责拿写入锁、安排同步。"""
+    from .pipeline import read_frontmatter, update_frontmatter
+    from .search import KBError
+    names = [x for x in dict.fromkeys(clean(n) for n in names or [] if not isinstance(n, (dict, list))) if x]
+    if not names:
+        raise KBError("tags 不能为空：要给出去掉的标签")
+    exact = case_sensitive(cfg)
+    lib, review = cfg.path("library"), cfg.path("review")
+    docs: list[tuple[Path, dict[str, Any], bool]] = []
+    for base in (lib, review):
+        for p in sorted(base.rglob("*.md")) if base.is_dir() else []:
+            if base == lib and p.relative_to(base).parts[0] in SKIP_DIRS:
+                continue
+            try:
+                docs.append((p, read_frontmatter(p)[0], base == lib))
+            except (OSError, UnicodeDecodeError):
+                continue
+    # 只认真的打在文档上的（tags、user_tags）；只在 collections 里的不算有这个标签
+    used = {norm_key(str(t), exact) for _, meta, _ in docs for f in ("tags", "user_tags")
+            if isinstance(meta.get(f), list) for t in meta[f]}
+    removed = [n for n in names if norm_key(n, exact) in used]
+    if not removed:
+        raise KBError("没有这些标签：" + "、".join(names), 404)
+    keys = {norm_key(n, exact) for n in removed}
+    plan: list[tuple[Path, dict[str, Any], bool]] = []
+    for p, meta, in_lib in docs:
+        changes = {}
+        for f in ("tags", "user_tags", "collections"):
+            values = meta.get(f)
+            if isinstance(values, list) and any(norm_key(str(v), exact) in keys for v in values):
+                changes[f] = [str(v) for v in values if norm_key(str(v), exact) not in keys]
+        if changes:
+            plan.append((p, changes, in_lib))
+    changed = touched = 0
+    if dry_run:
+        changed, touched = len(plan), sum(1 for x in plan if x[2])
+    else:
+        for p, changes, in_lib in plan:
+            if update_frontmatter(p, changes):
+                changed += 1
+                touched += in_lib
+        _memory.clear()
+    what = "、".join(removed)
+    msg = (f"会从 {changed} 篇文档上去掉标签 {what}（没有改动）" if dry_run
+           else f"已从 {changed} 篇文档上去掉标签 {what}")
+    return {"removed": removed, "changed": changed, "touched": touched, "message": msg}
+
+
 def alias(cfg: Config, store: Any, alias: str, target: str) -> dict[str, Any]:      # noqa: A002
     """只记一条别名，不改现有文档。"""
     from .search import KBError

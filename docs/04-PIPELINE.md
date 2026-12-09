@@ -1826,7 +1826,7 @@ def suggest_category(cfg, store, doc_id, name, description) -> None             
 
 任务分工：T7 做 `norm_key`、`load_index`、`candidates`、`examples`、`normalize` 和入库时的接入；T8 做 `check`、`merge`、`alias`、`unalias`、`not_dup`、命令和接口；T9 做 `suggest_category`。
 
-命令行（`kb/__main__.py`；改库的 `merge`、`alias` 要拿写入锁，按子命令判断，见 `docs/05-API.md` 5.1）：
+命令行（`kb/__main__.py`；改库的 `merge`、`alias`、`remove` 要拿写入锁，按子命令判断，见 `docs/05-API.md` 5.1）：
 
 ```
 kb tags [list]                   列出全部标签和使用次数（--json）
@@ -1834,11 +1834,13 @@ kb tags check                    体检（--json）
 kb tags merge <旧> [<旧>…] --to <新> [--no-alias] [--dry-run]
                                  --no-alias 不记进别名表；--dry-run 只报告会改多少篇
 kb tags alias <别名> <标签>       只记一条别名，不改现有文档
+kb tags remove <标签> [<标签>…] [--dry-run]
+                                 从所有文档上去掉这些标签〔T42〕；不记别名，不拦以后
 ```
 
 镜像客户端上 `kb tags list` 不支持（提示加 `--hub`），不从镜像的文档头部统计。
 
-分类建议没有命令：只在后台“分类”页看、采纳、忽略（6.8）。后台“标签”页、“分类”页和对应的 HTTP 接口见 `docs/05-API.md`、`docs/06-FRONTEND.md`；它们只是这几个函数的界面。`AGENTS.md` 的禁止清单加上 `kb tags merge`、`kb tags alias`（`kb tags`、`kb tags check` 是只读的，Agent 可以用）。
+分类建议没有命令：只在后台“分类”页看、采纳、忽略（6.8）。后台“标签”页、“分类”页和对应的 HTTP 接口见 `docs/05-API.md`、`docs/06-FRONTEND.md`；它们只是这几个函数的界面。`AGENTS.md` 的禁止清单加上 `kb tags merge`、`kb tags alias`、`kb tags remove`（`kb tags`、`kb tags check` 是只读的，Agent 可以用）。
 
 ### 6.3 标签索引和候选标签
 
@@ -2013,6 +2015,16 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 5. 让标签索引缓存失效（下次 `load_index` 自然会发现文件变了）。
 6. 返回 `{"to": 目标写法, "merged": [实际并掉的来源…], "changed": 改写了多少篇, "aliases_added": 记了几条别名, "touched": 其中已入库、需要重新同步的篇数（整数，不返回 ID）, "message": 一句话}`；调用方在有已入库文档被改写时安排一次同步。
 7. 写一条日志（谁、把什么并成什么、改了多少篇）。
+
+**去掉**〔T42〕：`tags.remove(cfg, store, names, *, dry_run=False)`，在写入锁里执行，把这些标签从所有文档上去掉。
+
+- 认法和合并一样：`norm_key` 相同就算（不分大小写、空格和连字符；6.4 那张区分大小写的表里的词除外），不查别名表。`kb tags remove k8s` 只去掉写成 k8s 的，不动 Kubernetes。
+- 遍历的文档和合并相同：`raw_mds/` 和 `review/`，不动 `_links`、`_collections`；备忘照样改。私密文档一起改，结果里只有篇数。
+- 三个字段都去掉：`tags`、`user_tags`，还有 `collections` 里同名的（清单的名字就是标签，留着的话重新入库时 `pipeline.topic_tags` 又会把它加回来）。别的标签和顺序不变；字段空了就不写这个字段。`tags_by`、`tags_at` 不动：这不算手动改标签。
+- “有这个标签”只看 `tags` 和 `user_tags`；一个都没有 → `KBError("没有这些标签：…", 404)`。只在 `collections` 里的（T41 之后随手起的清单名）不算标签，也报这个错，`collections` 不动。
+- `dry_run=True` 只数会改几篇，不写文件。
+- 只改现有文档，不拦以后：不记别名，不写 `[tags] stop`。模型以后还可能打上它；再导入同一份清单，清单的名字又会加回来。
+- 返回 `{"removed": 实际去掉的标签（用户给的写法）, "changed": 改了几篇, "touched": 其中已入库的篇数, "message": 一句话}`；调用方在 `touched` 大于 0 时安排一次同步，写一条日志。
 
 不加表、不加迁移，状态库停在 T0 升到的第 6 版：别名和分类建议都是 `meta` 表里的 JSON 键（`tag_aliases`、`category_suggestions`），值的形状以 `docs/03-DATA-MODEL.md` 7.1 为准。
 
