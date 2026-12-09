@@ -222,7 +222,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 
 1. **提交**。`kb/web/app.js` 发 `POST /v1/add`，正文 `{url | urls | url+html | filename+content_b64 | memo | bookmark…, async: true, job}`。`Handler._auth` 校验会话 Cookie、`X-KB-Request: 1` 和同源；`App.add` 要求 `write` 权限。
 2. **直存分流**（`App._add_direct`）。备忘（`memo`）和网址（`bookmark: true`，或上传的是浏览器书签文件）不进队列：在写锁里当场调用 `quick.save_memo` / `quick.save_links`，有新增就 `schedule_sync`，直接返回结果。备忘只做敏感信息提醒，不拦。
-3. **入队**。其余来源每个一行写进 `queue` 表（`status = 'queued'`，`kind = 'add'`，`opts` 是 JSON）。扩展发来的页面 HTML 先存成 `.kb/uploads/<令牌名>/page-<sha16>.html`；上传的文件存成 `.kb/uploads/<令牌名>/<文件名>`。唤醒 `kb-queue`，立即返回 `{job, queued}`。
+3. **入队**。其余来源每个一行写进 `queue` 表（`status = 'queued'`，`kind = 'add'`，`opts` 是 JSON）。扩展发来的页面 HTML 先存成 `.kb/uploads/<令牌名>/page-<sha16>.html`；上传的文件存成 `.kb/uploads/<令牌名>/<内容哈希前 8 位>/<原文件名>`（T41）。唤醒 `kb-queue`，立即返回 `{job, queued}`。
 4. **轮询**。前端每隔一会儿 `GET /v1/jobs/<任务号>`，`task_view` 把 `queue.result`（每个来源的结果）展开。
 5. **取任务**（`kb-queue` 线程）。`store.queue_next` 把状态改成 `running`；`_run_task` 拿写锁（`App.writing`）；`_run_add` 调 `__main__.expand_sources`（目录递归、链接清单按条目展开）得到 `(来源, Options)` 列表。
 6. **流水线**（`pipeline.process_source` → `_process_source`，每个来源一次）：
@@ -397,4 +397,4 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 9 | `remind.tick` 的说明 | **已修（T0）**：说明改成“每 30 秒” |
 | 10 | `README.md` 0.3 一节 | 写“状态库升到了第 3 版”是写那一段时的情况。现在是第 6 版（提醒、保险箱各加一版，T0 加一版）；README 里那一句随这次审核改正 |
 | 11 | `manage.write_lock` | Windows 上不加锁（没有 `fcntl`） |
-| 12 | `server.App._save_upload` | **已修（T0）**：上传的文件名里带内容哈希的前 8 位（`<名字>-<sha8><扩展名>`），同名不同内容各存各的 |
+| 12 | `server.App._save_upload` | **已修（T0）**：同名不同内容各存各的。T41 起放进以内容哈希前 8 位命名的子目录，文件名保持原样（以前接在文件名后面，`<名字>-<sha8><扩展名>`，清单的主题因此成了“urls-1a2b3c4d”） |

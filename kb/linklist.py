@@ -1,7 +1,8 @@
 """链接清单：一个文本文件里存着一批网址，夹着几行说明。
 
 解析规则（按你平时记清单的习惯定的）：
-  - 文件名是这份清单的主题，会作为标签带给里面的每一条。
+  - 文件名是这份清单的主题，会作为标签带给里面的每一条。随手起的名字（urls、新建文本文档 (2)、
+    2026-12-09）说不出内容，不当作标签（generic_topic），收藏清单的索引页照样用它作名字。
   - 以 http 开头的行是一条链接。
   - 链接上方的文字是它的说明；说明对紧挨着的连续几条链接都有效，遇到空行为止。
   - 紧跟在链接下一行（中间没有空行）的文字，是上一条链接的备注。
@@ -18,6 +19,28 @@ from . import convert, github
 
 URL_RE = re.compile(r"https?://[^\s<>\"'）)】，。；]+")
 LIST_EXT = {".txt", ".text", ".url", ".urls", ".list"}
+
+
+# 说不出内容的清单文件名（T41）：去掉数字、日期、“副本”“copy”“我的”之后，只剩这些词（或什么都不剩）
+GENERIC_WORDS = {
+    "url", "urls", "link", "links", "list", "lists", "bookmark", "bookmarks", "favorite", "favorites", "favourites",
+    "new", "temp", "tmp", "test", "untitled", "export", "exported", "download", "downloads", "file", "text",
+    "链接", "网址", "清单", "列表", "书签", "收藏", "收藏夹", "新建", "新建文本文档", "新建文本文件", "文本文档",
+    "未命名", "未命名文档", "无标题", "临时", "测试", "导出", "下载", "文件",
+}
+_FILLER = {"my", "copy", "of", "副本", "的副本", "我的"}
+
+
+def generic_topic(name: str) -> bool:
+    """清单的文件名是不是随手起的、说不出内容（urls、links-2、新建文本文档 (2)、我的收藏、20261209）。
+
+    这样的名字不当作标签，也不作为分类的参考；收藏清单的索引页（`_collections`）和文档的 collections 照样用它。"""
+    words = []
+    for w in re.split(r"[\s_\-.()（）\[\]【】]+", str(name or "").strip().lower()):
+        w = w.removeprefix("我的") if len(w) > 2 else w
+        if w and not w.isdigit() and w not in _FILLER:
+            words.append(w)
+    return all(w in GENERIC_WORDS for w in words)
 
 
 @dataclass

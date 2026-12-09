@@ -30,6 +30,7 @@ SKIP_DIRS = {"_done", "_failed"}
 LABEL = {"archived": "已入库", "review": "待确认", "rejected": "已丢弃", "unchanged": "未变化", "duplicate": "重复",
          "blocked_private": "私密未处理", "failed": "失败", "gone": "已失效", "would_process": "将处理",
          "blocked_sensitive": "已拦下", "removed": "已删除"}
+TRUST_LABEL = {"own": "自己写的", "external": "外部资料"}      # 和网页上的说法一样（T41）
 # 两把互不相干的锁（见 manage.write_lock）：改文档的命令用 write，同步索引和发布镜像用 sync
 WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess", "trash"}
 SYNC_CMDS = {"sync", "publish"}
@@ -103,7 +104,9 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
                 print(f"        处理：kb release {res['id']} --local（不外发）| --redact（打码后继续）| --allow（误报）| --reject（丢弃）")
             elif st in ("archived", "review"):
                 extra = f"（删除 {res['dropped']} 段）" if res.get("dropped") else ""
-                print(f"{head} {res['path']}  [{res['category']} · {res['privacy']}]{extra}")
+                where = " · ".join(x for x in (res["category"], TRUST_LABEL.get(res.get("trust") or "", ""),
+                                               "私密" if res.get("privacy") == "local" else "") if x)
+                print(f"{head} {res['path']}  [{where}]{extra}")
                 for r in res.get("reasons") or []:
                     print(f"        - {r}")
             elif st in ("failed", "gone"):
@@ -167,7 +170,8 @@ def cmd_add(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         print("没有可处理的来源。")
         return 1
     for ll in lists:
-        print(f"清单“{ll.topic}”：{len(ll.entries)} 条链接")
+        print(f"清单“{ll.topic}”：{len(ll.entries)} 条链接"
+              + ("（文件名说不出内容，不当作标签；想用作标签就给文件改个名，或者加 --tags）" if linklist.generic_topic(ll.topic) else ""))
     stats = run_batch(cfg, store, jobs, args.workers)
     if not args.dry_run:
         for ll in lists:

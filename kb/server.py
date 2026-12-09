@@ -180,7 +180,16 @@ class App:
         up = (self.cfg.path("state").parent / "uploads").resolve()
         p = Path(source)
         if up in p.resolve().parents and not any(r.get("status") in ("failed", "blocked_private") for r in results):
-            p.unlink(missing_ok=True)
+            self._remove_upload(p)
+
+    def _remove_upload(self, p: Path) -> None:
+        """删掉上传的文件；它所在的内容哈希那一层子目录空了也去掉（T41）。"""
+        p.unlink(missing_ok=True)
+        if p.parent.resolve().parent.parent == (self.cfg.path("state").parent / "uploads").resolve():
+            try:
+                p.parent.rmdir()
+            except OSError:
+                pass
 
     @property
     def scfg(self) -> dict[str, Any]:
@@ -511,7 +520,8 @@ class App:
 
     def _save_upload(self, who: dict[str, Any], body: dict[str, Any]) -> Path:
         from . import __main__ as cli
-        name = re.sub(r"[^\w.\-一-鿿]+", "_", Path(str(body.get("filename") or "upload.txt")).name)[:120]
+        name = re.sub(r"[^\w.\- 一-鿿]+", "_", Path(str(body.get("filename") or "upload.txt")).name)[:120]
+        name = re.sub(r" +", " ", name).strip() or "upload.txt"      # 空格留着：文件名是清单的主题、没有标题时的标题
         ext = Path(name).suffix.lower()
         if ext not in convert.EXT_KIND and ext not in cli.linklist.LIST_EXT:
             raise KBError(f"不支持的文件类型：{ext or '（无后缀）'}")
@@ -521,9 +531,11 @@ class App:
             raise KBError("content_b64 不是合法的 Base64") from None
         if not data:
             raise KBError("文件是空的")
-        # 文件名带上内容哈希的前 8 位：同名不同内容的两个文件各存各的，不互相覆盖，也不被当成同一条的更新
-        name = f"{Path(name).stem[:100]}-{hashlib.sha256(data).hexdigest()[:8]}{ext}"
-        dest = self.cfg.path("state").parent / "uploads" / re.sub(r"[^\w.-]+", "_", who["name"]) / name
+        # 放进以内容哈希前 8 位命名的子目录：同名不同内容的两个文件各存各的，不互相覆盖，也不被当成同一条的更新。
+        # 文件名保持原样：清单的主题、没有标题时的标题都取文件名（T41；以前把哈希接在文件名后面，主题成了“urls-1a2b3c4d”）
+        name = f"{Path(name).stem[:100]}{ext}"
+        dest = (self.cfg.path("state").parent / "uploads" / re.sub(r"[^\w.-]+", "_", who["name"])
+                / hashlib.sha256(data).hexdigest()[:8] / name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         return dest
@@ -585,8 +597,8 @@ class App:
             except Exception:
                 head = b""
             if quick.is_bookmark_file(head) or (o["bookmark"] and name.endswith((".txt", ".html", ".htm", ".md", ".url", ".urls", ".list"))):
-                if name.endswith(".md"):
-                    body = {**body, "filename": name[:-3] + ".txt"}
+                if name.endswith(".md"):                 # 原来的大小写留着：文件名是清单的主题（T41）
+                    body = {**body, "filename": str(body.get("filename"))[:-3] + ".txt"}
                 dest = self._save_upload(who, body) if not name.endswith((".html", ".htm")) else self._save_raw(who, body)
                 try:
                     links = quick.links_from_file(dest, o["topic"])
@@ -594,7 +606,7 @@ class App:
                         res = quick.save_links(self.cfg, self.store, links, o["topic"])
                     res.pop("new", None)                 # 书签导入不生成简介：批量时费模型
                 finally:
-                    dest.unlink(missing_ok=True)
+                    self._remove_upload(dest)
         elif o["bookmark"]:
             own = lambda x: [str(t) for t in x if isinstance(t, (str, int))][:10] if isinstance(x, list) else []      # noqa: E731
             links = [quick.Link(url=str(x.get("url") or "").strip(), title=str(x.get("title") or "")[:200],

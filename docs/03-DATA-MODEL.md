@@ -49,7 +49,7 @@
 | `settings.json` | 网页后台改的设置（`pipeline` 阈值和 `categories`），优先于 `kb.toml` | `Config.save_overlay` | 是 |
 | `queries.jsonl` | 查询日志，每次查找和阅读各一行 | `search.log_query` | 否 |
 | `write.lock`、`sync.lock` | 两把跨进程锁，内容是“谁占着” | `manage.write_lock` | 否 |
-| `uploads/<令牌名>/` | 上传的文件和扩展送来的页面（`page-<sha16>.html`）；处理成功即删，失败的留 `keep_uploads_days` 天 | `server.App._save_upload, add` | 否 |
+| `uploads/<令牌名>/` | 上传的文件（`<内容哈希前 8 位>/<原文件名>`，T41）和扩展送来的页面（`page-<sha16>.html`）；处理成功即删（空了的哈希子目录一起删），失败的留 `keep_uploads_days` 天 | `server.App._save_upload, add` | 否 |
 | `tmp-<条目 ID>/`、`tmp-refresh-<条目 ID>a\|b/` | 转换时的临时目录，超过 1 小时被清理 | `convert.convert_url` | 否 |
 | `qmd-daemon.json`、`qmd-daemon.log` | 常驻 QMD 的 `{port, pid, started}` 和日志 | `kb/qmdd.py` | 否 |
 | `rerank.json` | 重排序实测 `{seconds, at, hits, docs}` | `qmdd.measure_rerank` | 否 |

@@ -167,7 +167,8 @@ def links_from_file(path: Path, topic: str = "") -> list[Link]:
         return parse_bookmarks(convert.decode_bytes(data))
     if linklist.looks_like_list(path):
         ll = linklist.parse(path)
-        return [Link(url=e.url, note=e.note, topic=topic or ll.topic) for e in ll.entries]
+        own = "" if linklist.generic_topic(ll.topic) else ll.topic      # urls.txt 这样的文件名不当主题，归到“未分组”（T41）
+        return [Link(url=e.url, note=e.note, topic=topic or own) for e in ll.entries]
     return [Link(url=x.url, title=x.title, note=x.note, topic=topic, tags=x.tags) for x in links_from_text(convert.decode_bytes(data))]
 
 

@@ -265,12 +265,12 @@ class ApiTest(Lib, ServerCase):
         one = next(i for i in out["items"] if i["id"] == a)
         self.assertEqual({k: one[k] for k in ("title", "kind", "category", "was", "by", "private")},
                          {"title": "venv 甲", "kind": "md", "category": "dev", "was": "archived", "by": "admin", "private": False})
-        self.assertRegex(one["source"], r"^a-[0-9a-f]+\.md$")                          # 上传的文件：只留文件名，不带目录
+        self.assertEqual(one["source"], "a.md")                          # 上传的文件：只留文件名，不带目录（T41 起就是原文件名）
         self.assertAlmostEqual(one["expires_at"] - one["deleted_at"], 30 * 86400)
         out = self.call("GET", "/v1/admin/trash", token="admin2")[1]                    # 没有私密权限：不列、不计数
         self.assertEqual((out["total"], sorted(i["id"] for i in out["items"])), (2, sorted([a, b])))
         self.assertEqual(self.call("GET", "/v1/admin/trash?q=%E4%B9%99")[1]["total"], 1)
-        self.assertEqual(self.call("GET", "/v1/admin/trash?q=B-")[1]["items"][0]["id"], b)                # 也在来源里找，不分大小写
+        self.assertEqual(self.call("GET", "/v1/admin/trash?q=B.MD")[1]["items"][0]["id"], b)                # 也在来源里找，不分大小写
         self.assertEqual(self.call("POST", f"/v1/items/{p}/restore", token="writer")[0], 403)
         self.assertEqual(self.call("DELETE", f"/v1/admin/trash/{p}", token="admin2")[0], 403)
         self.assertEqual(self.call("DELETE", "/v1/admin/trash", {"ids": [p]}, token="admin2")[1]["removed"], 0)

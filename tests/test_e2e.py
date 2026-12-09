@@ -532,7 +532,7 @@ class ExtensionE2E(ServerCase):
         (row,) = self.items()
         meta = self.body_of(row)[0]
         self.assertEqual((meta["origin_url"], meta["origin_title"]), (self.URL, "系统架构说明"))
-        self.assertRegex(row["source_key"], r"/arch_v2-\w+\.png$")
+        self.assertRegex(row["source_key"], r"/uploads/writer/[0-9a-f]{8}/arch_v2\.png$")        # T41：文件名不带哈希，放在哈希子目录里
         item = self.call("GET", f"/v1/admin/items/{row['id']}")[1]
         self.assertEqual((item["origin_url"], item["origin_title"]), (self.URL, "系统架构说明"))
 
@@ -540,7 +540,7 @@ class ExtensionE2E(ServerCase):
         src = "https://example.org/media/9f3a"
         out, _ = self.image_case(src, {src: {"type": "image/png", "b64": base64.b64encode(PNG).decode()}}, info={"srcUrl": src})
         self.assertEqual(out["menu"]["via"], "page", out)
-        self.assertRegex(self.items()[0]["source_key"], r"/9f3a-\w+\.png$")
+        self.assertRegex(self.items()[0]["source_key"], r"/[0-9a-f]{8}/9f3a\.png$")
 
     def test_save_image_cross_origin_fallback(self):
         src = "https://img.other.example/pic.png"                    # 跨域、不带允许跨域的响应头：页面里读不到
@@ -880,7 +880,7 @@ class TrashE2E(HomeCase):
         self.assertEqual((out["badge"], out["title"]), ("2", "回收站"))
         self.assertNotIn("warn", out["badgeClass"])                                   # 不是待办，不用警示色
         rows = {r[0][:6]: r for r in out["rows"]}
-        self.assertRegex(rows["venv a"][0], r"^venv a笔记 · a-[0-9a-f]+\.md$")
+        self.assertEqual(rows["venv a"][0], "venv a笔记 · a.md")                           # T41 起上传的文件名不带哈希
         self.assertEqual((rows["venv a"][1], rows["venv a"][2], rows["venv a"][3]), ("dev", "刚刚 · writer", "还留 30 天"))
         self.assertEqual((rows["拿不准的一篇"[:6]][1], rows["拿不准的一篇"[:6]][2]), ("丢弃的草稿", "刚刚 · admin"))
         self.assertIn("保留 30 天，到期自动清掉", out["note"])
