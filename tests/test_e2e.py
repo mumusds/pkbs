@@ -1339,6 +1339,35 @@ class AdminE2E(HomeCase):
         code, r, _ = self.call("GET", "/v1/admin/items?q=PostgreSQL", token="admin")   # 筛选词是标签名：用了它的文档列出来
         self.assertEqual((code, sorted(x["id"] for x in r["items"])), (200, sorted(ids[:3])))
 
+    def test_tags_bulk(self):
+        """T45：“只用过一次”多选后按建议并入、从文档上去掉。"""
+        from kb import tags as T
+        sets = [["observability", "grafana"], ["observability", "grafana"], ["grafana-loki"], ["observability-stack"], ["菜谱"], ["租房合同"]]
+        ids = []
+        for i, tags in enumerate(sets):
+            r = self.upload(f"b{i}.md", self.doc(f"批量文档 {i}"), category="dev")[1]["results"][0]
+            self.retag(r["id"], tags)
+            ids.append(r["id"])
+        out = self.run_case("tags_bulk", as_="admin", viewport={"width": 1280, "height": 900}, plain="菜谱")
+        self.assertEqual(out["rows"], ["grafana-loki", "observability-stack", "租房合同", "菜谱"])
+        self.assertIsNone(out["bulk0"])                                              # 没选时没有批量栏
+        self.assertEqual((out["plainOnly"]["text"], out["plainOnly"]["into"], out["plainOnly"]["intoOff"]), ("已选 1 个", "按建议并入", True))
+        self.assertIn("sel", out["selClass"].split())
+        self.assertEqual(out["afterUnpick"], [None, []])
+        self.assertEqual((out["all"]["text"], out["all"]["into"], out["all"]["intoOff"]), ("已选 4 个", "按建议并入（2 个）", False))
+        self.assertEqual(out["intoArmed"], "确认并入，改 2 篇")
+        self.assertEqual(out["disarmed"], ["按建议并入（2 个）", False])                 # 改了选择就变回去
+        self.assertEqual(out["dialogs"], 0)
+        self.assertEqual(out["toast"], "并入了 2 个标签，改了 2 篇。")
+        self.assertEqual(out["afterInto"][:2], [["租房合同", "菜谱"], ["租房合同", "菜谱"]])   # 没有建议的留着、还选中
+        self.assertEqual((out["afterInto"][2]["text"], out["afterInto"][2]["intoOff"]), ("已选 2 个", True))
+        self.assertEqual((self.tags_of(ids[2]), self.tags_of(ids[3])), (["grafana"], ["observability"]))
+        self.assertEqual(T.recorded_aliases(self.store), {"grafana-loki": "grafana", "observability-stack": "observability"})
+        self.assertEqual(out["dropArmed"][0], "确认去掉，改 2 篇")
+        self.assertIn("solid", out["dropArmed"][1].split())
+        self.assertIn("没有只用过一次的标签", out["end"])
+        self.assertEqual((self.tags_of(ids[4]), self.tags_of(ids[5])), ([], []))
+
     def test_category_suggestions(self):
         a = self.upload("s1.md", self.doc("理财笔记", extra="SUGGEST-CAT=finance：理财和报税"))[1]["results"][0]
         self.upload("s2.md", self.doc("菜谱一则", extra="SUGGEST-CAT=cooking：做饭"))

@@ -2283,6 +2283,25 @@ async function Tags(page) {
     function disarm() { armed = false; clearTimeout(timer); btn.classList.add('ghost'); btn.classList.remove('solid'); btn.textContent = '去掉'; }
     return btn;
   }
+  /* 批量按钮（T45）：和单行的一样就地确认。run(dry) 返回 {changed, message}；真改时中途失败也重新读，改了的就是改了 */
+  function bulkButton(label, confirm, act, danger, run) {
+    let armed = false, timer = 0;
+    const btn = h('button', { class: 'btn sm' + (danger ? ' danger' : ''), 'data-act': act, onclick: async () => {
+      btn.disabled = true;
+      try {
+        if (!armed) {
+          const r = await run(true);
+          armed = true; btn.classList.add(danger ? 'solid' : 'primary'); btn.textContent = `${confirm}，改 ${r.changed} 篇`;
+          clearTimeout(timer); timer = setTimeout(disarm, 8000);
+        } else { clearTimeout(timer); const r = await run(false); toast(r.message); return load(); }
+      } catch (e) { fail(e); if (armed) { disarm(); return load(); } }
+      btn.disabled = false;
+    } }, label);
+    function disarm() { armed = false; clearTimeout(timer); btn.classList.remove('solid', 'primary'); btn.textContent = label; }
+    return btn;
+  }
+  const chunks = xs => Array.from({ length: Math.ceil(xs.length / 50) }, (_, i) => xs.slice(i * 50, i * 50 + 50));   // 接口一次最多 50 个
+  const picked = new Set();      // “只用过一次”里选中的标签名（T45）；重新读之后还在列表里的照旧选中
   /* 手动“并入…”：选目标标签，可以不记进别名表 */
   function mergeInto(name, after) {
     const target = h('input', { class: 'input', placeholder: '并入哪个标签（可以是一个新名字，相当于改名）', autocomplete: 'off', 'aria-label': '并入哪个标签' });
@@ -2323,11 +2342,46 @@ async function Tags(page) {
             catch (e) { fail(e); ev.target.disabled = false; }
           } }, '不是重复')));
     };
-    const single = t => h('tr', {}, h('td', {}, h('div', { class: 't' }, t.name), h('div', { class: 's' }, t.title || '')),
+    const singles = chk.singletons;
+    [...picked].forEach(n => { if (!singles.some(t => t.name === n)) picked.delete(n); });
+    const boxes = [], bulk = h('div', { class: 'bulk', hidden: true });
+    const allBox = h('input', { type: 'checkbox', 'aria-label': '全选', onchange: () => { const on = allBox.checked; boxes.forEach(b => { b.checked = on; b.onchange(); }); } });
+    /* 批量栏：按建议并入（只管有建议的，按建议分组各调一次合并）、从文档上去掉。选择一变就重画，已经变成“确认…”的按钮也就变回去 */
+    function drawBulk() {
+      allBox.checked = boxes.length > 0 && boxes.every(b => b.checked);
+      bulk.hidden = !picked.size;
+      if (!picked.size) return bulk.replaceChildren();
+      const sel = singles.filter(t => picked.has(t.name)), sug = sel.filter(t => t.suggest);
+      const into = bulkButton(sug.length && sug.length < sel.length ? `按建议并入（${sug.length} 个）` : '按建议并入', '确认并入', 'merge-picked', false, async dry => {
+        const groups = new Map();
+        sug.forEach(t => groups.set(t.suggest, [...(groups.get(t.suggest) || []), t.name]));
+        let changed = 0;
+        for (const [to, names] of groups) for (const part of chunks(names)) changed += (await merge(part, to, { dry_run: dry })).changed;
+        return { changed, message: `并入了 ${sug.length} 个标签，改了 ${changed} 篇。` };
+      });
+      if (!sug.length) { into.disabled = true; into.title = '选中的都没有建议'; }
+      const names = sel.map(t => t.name);
+      const drop = bulkButton('从文档上去掉', '确认去掉', 'remove-picked', true, async dry => {
+        let changed = 0, message = '';
+        for (const part of chunks(names)) { const r = await api('POST', '/v1/admin/tags/remove', { tags: part, dry_run: dry }); changed += r.changed; message = r.message; }
+        return { changed, message: names.length > 50 ? `已从 ${changed} 篇文档上去掉 ${names.length} 个标签` : message };
+      });
+      bulk.replaceChildren(h('b', {}, `已选 ${sel.length} 个`), into, drop, h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm ghost', 'data-act': 'unpick', onclick: () => { boxes.forEach(b => { b.checked = false; b.onchange(); }); } }, '取消选择'));
+    }
+    const single = t => {
+      const box = h('input', { type: 'checkbox', 'aria-label': '选择 ' + t.name, checked: picked.has(t.name) });
+      box.onchange = () => { box.checked ? picked.add(t.name) : picked.delete(t.name); tr.classList.toggle('sel', box.checked); drawBulk(); };
+      boxes.push(box);
+      const tr = h('tr', { class: picked.has(t.name) ? 'sel' : null, 'data-tag': t.name }, h('td', { class: 'pick' }, box), h('td', {}, h('div', { class: 't' }, t.name), h('div', { class: 's' }, t.title || '')),
       h('td', { class: 'acts' },
         t.suggest ? mergeButton(() => [t.name], () => t.suggest, load, `并入 ${t.suggest}`) : null,
         h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'),
         h('button', { class: 'btn sm ghost', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)));
+      return tr;
+    };
+    const singleRows = singles.map(single);
+    drawBulk();
     const recorded = new Set(chk.recorded || []);
     const aliases = Object.entries(chk.aliases || {}).sort((a, b) => (recorded.has(b[0]) - recorded.has(a[0])) || a[0].localeCompare(b[0]));
     const allBody = h('tbody');
@@ -2363,8 +2417,9 @@ async function Tags(page) {
         h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面')),
         dupes.length ? dupes.map(dupeRow) : empty('okc', '没有疑似重复的标签', '', null, 'sm')),
       h('div', { class: 'cols' },
-        h('div', { class: 'card', id: 'tags-single' }, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), chk.singletons.length ? h('span', { class: 'count' }, chk.singletons.length) : null),
-          chk.singletons.length ? h('table', { class: 'table mid' }, h('tbody', {}, chk.singletons.map(single))) : empty('', '没有只用过一次的标签', '', null, 'sm')),
+        h('div', { class: 'card', id: 'tags-single', style: 'overflow:hidden' }, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), chk.singletons.length ? h('span', { class: 'count' }, chk.singletons.length) : null),
+          singles.length ? [bulk, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, allBox), h('th', {}, '标签 · 用在哪篇'), h('th', {}, ''))),
+            h('tbody', {}, singleRows))] : empty('', '没有只用过一次的标签', '', null, 'sm')),
         h('div', { class: 'card', id: 'tags-alias' }, h('div', { class: 'card-head' }, h('h3', {}, '别名表'), h('span', { class: 'help' }, '入库时左边的写法自动换成右边的')),
           aliases.length ? aliasTable() : empty('', '还没有别名', '合并标签时会自动记下。', null, 'sm'))),
       h('div', { class: 'card', id: 'tags-all' }, h('div', { class: 'card-head' }, h('h3', {}, '全部标签'), h('span', { class: 'count' }, chk.total), h('span', { class: 'spacer' }), h('div', { style: 'width:220px' }, filter)),

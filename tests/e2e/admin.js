@@ -152,6 +152,51 @@ const CASES = {
     return out;
   },
 
+  /* “只用过一次”的多选和批量（T45）：按建议并入、从文档上去掉，都是就地确认 */
+  async tags_bulk(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-single tbody tr');
+    const S = '#tags-single';
+    const names = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.map(x => x.dataset.tag));
+    const picked = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.filter(x => x.querySelector('td.pick input').checked).map(x => x.dataset.tag));
+    const bulk = () => page.evaluate(s => { const b = document.querySelector(s + ' .bulk'); return b.hidden ? null : { text: b.querySelector('b').textContent, into: b.querySelector('[data-act=merge-picked]').textContent, intoOff: b.querySelector('[data-act=merge-picked]').disabled, drop: b.querySelector('[data-act=remove-picked]').textContent }; }, S);
+    const box = t => `${S} tr[data-tag="${t}"] td.pick input`;
+    out.rows = await names();
+    out.bulk0 = await bulk();
+    // 只选一个没有建议的：“按建议并入”是灰的
+    await page.check(box(job.plain));
+    out.plainOnly = await bulk();
+    out.selClass = await page.getAttribute(`${S} tr[data-tag="${job.plain}"]`, 'class');
+    await page.click(`${S} [data-act=unpick]`);
+    out.afterUnpick = [await bulk(), await picked()];
+    // 全选：按建议并入只管有建议的
+    await page.check(`${S} thead input`);
+    out.all = await bulk();
+    await page.click(`${S} [data-act=merge-picked]`);
+    await page.waitForFunction(s => /确认并入/.test(document.querySelector(s + ' [data-act=merge-picked]').textContent), S);
+    out.intoArmed = (await bulk()).into;
+    // 改了选择：已经变成“确认…”的按钮变回去
+    await page.uncheck(box(job.plain));
+    out.disarmed = [(await bulk()).into, await page.isChecked(`${S} thead input`)];
+    await page.check(box(job.plain));
+    await page.click(`${S} [data-act=merge-picked]`);
+    await page.waitForFunction(s => /确认并入/.test(document.querySelector(s + ' [data-act=merge-picked]').textContent), S);
+    out.dialogs = await page.locator('.overlay').count();
+    await page.click(`${S} [data-act=merge-picked]`);
+    await page.waitForFunction(([s, n]) => document.querySelectorAll(s + ' tbody tr').length === n, [S, out.rows.length - 2]);
+    out.toast = await page.locator('.toast').last().textContent();
+    out.afterInto = [await names(), await picked(), await bulk()];
+    // 剩下的从文档上去掉
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => /确认去掉/.test(document.querySelector(s + ' [data-act=remove-picked]').textContent), S);
+    out.dropArmed = [(await bulk()).drop, await page.getAttribute(`${S} [data-act=remove-picked]`, 'class')];
+    await shot(page, job, 'admin-tags-bulk', true);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => !document.querySelector(s + ' tbody tr'), S);
+    out.end = await page.textContent(S);
+    return out;
+  },
+
   /* 分类页：建议队列的采纳（连同那几篇一起归类）和忽略 */
   async cats(page, job) {
     const out = {};
