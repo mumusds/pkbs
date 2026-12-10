@@ -52,6 +52,19 @@ class BenchScaleTest(unittest.TestCase):
             self.assertGreater(self.lib["counts"][kind], 0, kind)
         self.assertEqual(len(tagmod.head_index(self.cfg, self.store, fresh=True)), 200 + self.lib["counts"]["link"])
 
+    def test_tags_have_a_long_tail(self):
+        """T52：标签数随篇数涨，大半只用过一次；以前只有 400 个标签，体检量不出慢来。"""
+        index = tagmod.load_index(self.cfg, self.store, fresh=True)
+        once = sum(1 for t in index.tags.values() if t.count == 1)
+        self.assertGreater(len(index.tags), 0.8 * len(index.docs))
+        self.assertGreater(once, 0.4 * len(index.tags))
+        with tempfile.TemporaryDirectory() as t:
+            again = bench.build(Path(t) / "kb", 200, seed=7)
+            try:
+                self.assertEqual(sorted(tagmod.load_index(again["cfg"], again["store"], fresh=True).tags), sorted(index.tags))
+            finally:
+                again["store"]._db.close()
+
     def test_private_docs_never_show_without_permission(self):
         secret = set(self.lib["private_ids"])
         public = [i for i in self.lib["ids"] if i not in secret]
@@ -80,7 +93,8 @@ class BenchScaleTest(unittest.TestCase):
                 lib["store"]._db.close()
             names = [r["name"] for r in rows]
             for want in ("头部索引（冷：没有缓存文件）", "头部索引（热：缓存文件在）", "相关（一篇，中位数）", "回顾（一周）", f"回顾（{review.DAYS_MAX} 天，最长）",
-                         "开源排行 repos", "网址逐条查找 links", "标签体检 tags check", "备份验证 backup --verify", "回收站列表"):
+                         "开源排行 repos", "网址逐条查找 links", "标签体检 tags check", "标签列表一页 GET /v1/tags",
+                         "备份验证 backup --verify", "回收站列表"):
                 self.assertIn(want, names)
             self.assertTrue(all(isinstance(r["seconds"], float) and r["seconds"] >= 0 for r in rows))
             self.assertEqual({r["name"] for r in rows if r["limit"] is not None}, set(bench.LIMITS))

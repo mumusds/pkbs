@@ -528,7 +528,7 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         limit = max(1, min(num(q.get("limit"), 50, "limit"), 500))
         s_limit = max(1, min(num(q.get("singletons_limit"), limit, "singletons_limit"), 500))      # 只用过一次的分页（T51）
         s_off = max(0, num(q.get("singletons_offset"), 0, "singletons_offset"))
-        res = T.check(cfg, idx)
+        res = T.check(cfg, idx, suggest=False)              # 建议只给返回的这一页算（T52）
         if who["allow_private"]:                            # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
             T.record_check(store, res)
         dupes, singles = res["duplicates"], res["singletons"]
@@ -536,7 +536,7 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         if word:                                            # 找标签（T50）：截断前筛，只用过一次的超过 limit 个时后面的也找得到
             dupes = [g for g in dupes if any(word in T.alias_key(t["name"]) for t in g["tags"])]
             singles = [t for t in singles if word in T.alias_key(t["name"])]
-        return {"total": len(idx.tags), "duplicates": dupes[:limit], "singletons": singles[s_off:s_off + s_limit],
+        return {"total": len(idx.tags), "duplicates": dupes[:limit], "singletons": T.fill_suggest(idx, singles[s_off:s_off + s_limit]),
                 "duplicates_total": len(res["duplicates"]), "singletons_total": len(res["singletons"]),     # 截断前、筛之前的个数（T49）
                 "duplicates_found": len(dupes), "singletons_found": len(singles),                           # 筛出来的个数（T50）
                 "duplicates_tags": len({t["name"] for g in res["duplicates"] for t in g["tags"]}),

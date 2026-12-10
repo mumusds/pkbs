@@ -38,6 +38,7 @@ WORDS = ("检索 索引 向量 分词 缓存 备份 同步 镜像 部署 容器 
          "网络 代理 路由 解析 编译 链接 调试 测试 评测 基准 模型 提示 推理 微调 标注 数据 清洗 分类 归档 标签 别名 回收 提醒 保险箱").split()
 SENTS = ("先把{a}的边界定下来，再看{b}怎么配合。", "这里的{a}出过一次问题，原因是{b}没有处理好。", "{a}和{b}放在一起用的时候要注意顺序。",
          "换了{a}的做法之后，{b}快了不少。", "记一下：{a}不要和{b}混用。", "线上遇到{a}超时，最后发现是{b}的配置。")
+SYLLABLES = [c + v for c in "bcdfghjklmnprstvwz" for v in "aeiou"] + "an el in on ix or ust ent".split()
 LANGS = ("Python", "Go", "Rust", "TypeScript", "C++", "Java", "Shell", "")
 HOSTS = [f"site{i}.example.org" for i in range(180)] + ["github.com"] * 12 + ["juejin.cn"] * 5 + ["zhuanlan.zhihu.com"] * 3
 
@@ -50,6 +51,19 @@ def _zipf(rng: random.Random, items: list, k: int) -> list:
         if x not in out:
             out.append(x)
     return out
+
+
+def _tail_pool(rng: random.Random, size: int) -> list[str]:
+    """少见的具体标签（T52）：项目名一类的英文词、两个词拼成的中文词，大多只用一次。
+    每篇从里面抽 0–2 个，标签数大约是篇数的八成，其中四分之三只用过一次（试用的 44 篇有 167 个标签）。"""
+    out: dict[str, None] = {}
+    while len(out) < size:
+        if rng.random() < 0.7:
+            name = "".join(rng.choice(SYLLABLES) for _ in range(rng.randint(2, 4))) + rng.choice(("", "", "", "js", "db", "2", "-cli"))
+        else:
+            name = rng.choice(WORDS) + rng.choice(WORDS) + rng.choice(("", "", "模式", "方案", "问题"))
+        out[name] = None
+    return list(out)
 
 
 def _body(rng: random.Random, paragraphs: int) -> str:
@@ -69,6 +83,7 @@ def build(root: Path, n: int = 5000, seed: int = 26) -> dict:
     vocab = [f"{a}{b}" for a in WORDS[:20] for b in ("", "实践", "原理", "工具", "排错", "选型", "笔记", "进阶", "基础", "案例",
                                                     "方案", "对比", "调优", "迁移", "规范", "踩坑", "速查", "源码", "设计", "入门")]
     rng.shuffle(vocab)
+    tail = _tail_pool(rng, 2 * n)
     ids, private_ids, urls = [], [], []
     counts = {"web": 0, "repo": 0, "md": 0, "memo": 0, "link": 0}
     db = store._db                                              # 一篇一提交太慢：攒着，最后提交一次
@@ -84,7 +99,9 @@ def build(root: Path, n: int = 5000, seed: int = 26) -> dict:
             date = time.strftime("%Y-%m-%d", time.localtime(added))
             title = f"{rng.choice(WORDS)}{rng.choice(WORDS)}的{rng.choice(('记录', '做法', '排查', '对比', '小结'))} {i}"
             meta = {"id": doc_id, "title": title, "status": "active", "category": cat, "privacy": "local" if private else "external",
-                    "source_type": kind, "captured_at": date, "tags": _zipf(rng, vocab, rng.choice((0, 1, 2, 2, 3, 3, 4, 5))),
+                    "source_type": kind, "captured_at": date,
+                    "tags": list(dict.fromkeys(_zipf(rng, vocab, rng.choice((0, 1, 2, 2, 3, 3, 4)))
+                                               + [rng.choice(tail) for _ in range(rng.choice((0, 1, 1, 2)))])),
                     "tags_by": "model", "trust": rng.choice(("high", "medium", "medium", "low"))}
             body = _body(rng, rng.randint(4, 14))
             key = f"file:/in/{doc_id}.md"
@@ -164,7 +181,11 @@ def measure(lib: dict, samples: int = 50, seed: int = 26) -> list[dict]:
     forget()
     t, index = _timed(lambda: tagmod.load_index(cfg, store, fresh=True))
     add("头部索引（热：缓存文件在）", t, "平时每次查询都要付的：逐个文件比修改时间")
-    add("标签体检 tags check", _timed(lambda: tagmod.check(cfg, index))[0], f"{len(index.docs)} 篇带标签的文档")
+    t, res = _timed(lambda: tagmod.check(cfg, index))
+    add("标签体检 tags check", t, f"{len(index.tags)} 个标签，{len(res['singletons'])} 个只用过一次，{len(res['duplicates'])} 组疑似重复")
+    t = _timed(lambda: tagmod.fill_suggest(index, tagmod.check(cfg, index, suggest=False)["singletons"][:100]))[0]
+    add("后台标签页一次（体检，建议只算一页）", t, "加上头部索引（热）就是打一个字、翻一页要等的")
+    add("标签列表一页 GET /v1/tags", _timed(lambda: tagmod.listing(cfg, index, limit=50, offset=50))[0], "后台“全部标签”翻一页")
 
     picks = [d for d in rng.sample(lib["ids"], min(samples, len(lib["ids"]))) if d not in lib["private_ids"]]
     times, found = [], 0

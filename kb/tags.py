@@ -593,14 +593,48 @@ def _edit_limit(a: str, b: str) -> int:
     return 1 if 5 <= short <= 8 else 2 if short >= 9 else 0
 
 
+def _deletions(s: str, n: int) -> set[str]:
+    """删掉最多 n 个字符能得到的所有写法（含 s 自己）。"""
+    out, edge = {s}, {s}
+    for _ in range(n):
+        edge = {w[:i] + w[i + 1:] for w in edge for i in range(len(w))}
+        out |= edge
+    return out
+
+
+def _near_pairs(keys: list[str]) -> list[tuple[str, str]]:
+    """R4 要细比的键对：首字符相同、长度最多差 2，并且各删掉几个字符后能变成一样（T52）。
+    编辑距离不超过 k 的两个词，各删掉最多 k 个字符一定能变成一样（替换、对调各删一个），所以不会漏；
+    以前是同一个桶（首字符、长度）里两两都比，几千个标签要好几秒。
+    返回的顺序和以前两两比时一样（按桶、长度差、在桶里的位置），体检结果的顺序因此不变。"""
+    buckets: dict[tuple[str, int], list[str]] = {}
+    for k in keys:
+        buckets.setdefault((k[0], len(k)), []).append(k)
+    order = {b: i for i, b in enumerate(buckets)}
+    pos = {k: i for ks in buckets.values() for i, k in enumerate(ks)}
+    by_form: dict[tuple[str, str], list[str]] = {}
+    for k in keys:
+        depth = 2 if k.isascii() and len(k) >= 9 else 1                       # _edit_limit 对这个键最多给到几
+        for w in _deletions(k, depth):
+            by_form.setdefault((k[0], w), []).append(k)
+    pairs: set[tuple[str, str]] = set()
+    for group in by_form.values():
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                if abs(len(a) - len(b)) <= 2:
+                    pairs.add((a, b) if (len(a), pos[a]) < (len(b), pos[b]) else (b, a))
+    return sorted(pairs, key=lambda p: (order[(p[0][0], len(p[0]))], len(p[1]) - len(p[0]), pos[p[0]], pos[p[1]]))
+
+
 def _prefer(index: TagIndex, entries: list[dict[str, Any]]) -> str:
     """建议留下谁：用户改过的文档里用得多的 → 使用次数多的 → 是别名表里的规范写法的 → 名字较长的。"""
     canon = set(index.aliases.values())
     return sorted(entries, key=lambda e: (-e["user"], -e["count"], e["name"] not in canon, -len(e["name"]), e["name"]))[0]["name"]
 
 
-def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
-    """标签体检：疑似重复的组，和只用过一次的标签。只读。"""
+def check(cfg: Config, index: TagIndex, *, suggest: bool = True) -> dict[str, Any]:
+    """标签体检：疑似重复的组，和只用过一次的标签。只读。
+    suggest=False 时“只用过一次”的建议留空（只要数量、或者只给一页算的，T52），用 fill_suggest 补。"""
     tags = index.tags
     entry = lambda t: {"name": t.name, "count": t.count, "user": t.user}      # noqa: E731
     found: dict[frozenset[str], tuple[str, str]] = {}                          # {键 a, 键 b} → (规则, 依据)
@@ -648,18 +682,10 @@ def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
         m = re.fullmatch(r"([a-z])(\d{1,2})([a-z])", k)                        # R6：k8s、i18n
         for full in numeronym.get((m.group(1), m.group(3), int(m.group(2))), []) if m else []:
             hit(k, full, "R6", f"{t.name} 像是 {tags[full].name} 的缩略写法")
-    buckets: dict[tuple[str, int], list[str]] = {}                             # R4：只在首字符相同、长度相近的桶里比
-    for k in tags:
-        if len(k) >= 3:
-            buckets.setdefault((k[0], len(k)), []).append(k)
-    for (first, n), ks in buckets.items():
-        for extra in (0, 1, 2):
-            others = ks if extra == 0 else buckets.get((first, n + extra), [])
-            for i, a in enumerate(ks):
-                for b in (others[i + 1:] if extra == 0 else others):
-                    limit = _edit_limit(a, b)
-                    if limit and not _digit_diff(a, b) and _distance(a, b, limit) <= limit:
-                        hit(a, b, "R4", "字面很接近")
+    for a, b in _near_pairs([k for k in tags if len(k) >= 3]):                 # R4：首字符相同、长度最多差 2
+        limit = _edit_limit(a, b)
+        if limit and not _digit_diff(a, b) and _distance(a, b, limit) <= limit:
+            hit(a, b, "R4", "字面很接近")
     together: dict[frozenset[str], int] = {}
     if found:
         wanted = {k for pair in found for k in pair}
@@ -688,13 +714,34 @@ def check(cfg: Config, index: TagIndex) -> dict[str, Any]:
         when = d.captured or time.strftime("%Y-%m-%d", time.localtime(d.mtime_ns / 1e9))
         if when > cutoff:
             continue
-        near = ""
-        mine = _bigrams(t.key)
-        if mine:
-            close = [o for o in tags.values() if o.key != t.key and o.count > 1 and len(mine & _bigrams(o.key)) / len(mine) >= 0.5]
-            near = sorted(close, key=lambda o: (-o.count, o.name))[0].name if close else ""
-        singles.append({"name": t.name, "id": d.id, "title": d.title, "suggest": near})
+        singles.append({"name": t.name, "id": d.id, "title": d.title, "suggest": ""})
+    if suggest:
+        fill_suggest(index, singles)
     return {"duplicates": dups, "singletons": singles}
+
+
+def fill_suggest(index: TagIndex, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """给“只用过一次”的这几行填上建议并入的标签：两字片段一半以上相同的里面，用得最多的；没有就是空。
+    T52：用过不止一次的标签先按片段建反查表，只从最少见的几个片段里找候选，不再和每个标签都比；
+    后台只给这一页算，每月体检不算。"""
+    tags = index.tags
+    grams = {k: _bigrams(k) for k, o in tags.items() if o.count > 1}
+    holders: dict[str, list[str]] = {}                                         # 两字片段 → 用过不止一次、含这个片段的标签
+    for k, gs in grams.items():
+        for g in gs:
+            holders.setdefault(g, []).append(k)
+    for row in rows:
+        key = index.key(row["name"])
+        mine = _bigrams(key)
+        near = ""
+        if mine:
+            need = (len(mine) + 1) // 2                                        # 至少要有这么多个相同
+            rare = sorted(mine, key=lambda g: len(holders.get(g, ())))[:len(mine) - need + 1]   # 够格的一定含其中一个
+            seen = {k for g in rare for k in holders.get(g, ())}
+            close = [tags[k] for k in seen if k != key and len(mine & grams[k]) / len(mine) >= 0.5]
+            near = min(close, key=lambda o: (-o.count, o.name)).name if close else ""
+        row["suggest"] = near
+    return rows
 
 
 def format_check(res: dict[str, Any]) -> str:
@@ -750,7 +797,7 @@ def monthly_check(cfg: Config, store: Any, force: bool = False) -> dict[str, Any
         last = 0.0
     if not force and time.time() - last < CHECK_EVERY_DAYS * 86400:
         return None
-    return record_check(store, check(cfg, load_index(cfg, store, fresh=True)))
+    return record_check(store, check(cfg, load_index(cfg, store, fresh=True), suggest=False))   # 只记数量，不用算建议
 
 
 def record_check(store: Any, res: dict[str, Any]) -> dict[str, Any]:

@@ -2460,7 +2460,7 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 | `duplicates_found` | 整数 | 按 `q` 筛出来多少组（截断前）；没给 `q` 时等于 `duplicates_total`〔T50〕 |
 | `singletons_found` | 整数 | 按 `q` 筛出来多少个（截断前）；没给 `q` 时等于 `singletons_total`〔T50〕 |
 | `duplicates_tags` | 整数 | 疑似重复一共涉及多少个不同的标签（全部的组，不受 `q`、`limit` 影响）〔T50〕 |
-| `singletons` | 数组 | 只用过一次的标签。每项 `{name, id, title, suggest}`：`id` 和 `title` 是用它的那篇文档；`suggest` 是最接近的已有标签（`kb/tags.py` 的候选算法算的），没有就是空串，界面不显示建议 |
+| `singletons` | 数组 | 只用过一次的标签。每项 `{name, id, title, suggest}`：`id` 和 `title` 是用它的那篇文档；`suggest` 是最接近的已有标签（`kb/tags.py` 的候选算法算的），没有就是空串，界面不显示建议。只给返回的这一页算，和整库体检时算出来的一样（T52） |
 | `aliases` | 对象 | 当前生效的别名表：`{<别名>: <正名>}`，三个来源合并之后的 |
 | `recorded` | 字符串数组 | `aliases` 里哪些别名是合并时记下的（存在状态库里，可以用 `DELETE /v1/admin/tags/alias` 删）；其余来自 `kb.toml` 或内置，删不了 |
 
