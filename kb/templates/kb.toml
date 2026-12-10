@@ -85,7 +85,7 @@ min_change_chars = 80        # 正文相差不到这么多字时算没有变化�
 dir        = ""              # 备份放在哪里；留空是知识库目录下的 backups/。建议指到另一块盘
 keep       = 7               # 只留最近几份；0 不清理
 every_days = 0               # kb serve 每隔几天自动备份一次；0 不自动
-warn_days  = 30              # 超过这么多天没备份时 kb doctor 提醒；0 不提醒
+warn_days  = 30              # 超过这么多天没备份时 kb doctor 和网页后台的概览提醒；0 不提醒
 
 [trash]                      # 回收站：删除和丢弃的文档先放在 .kb/trash/，kb trash 或网页后台的“回收站”里能放回去
 keep_days  = 30              # 留几天，到期自动清掉；0 = 不用回收站，删除就是直接删。要立刻抹掉某一篇用 kb remove --purge

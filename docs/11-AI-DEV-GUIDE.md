@@ -25,7 +25,7 @@
 ## 2. 环境和常用命令
 
 ```bash
-pip install -e ".[all,vault]"          # 开发安装
+pip install -e ".[dev]"                # 开发安装（等于 make install）
 ```
 
 ```bash
@@ -80,7 +80,7 @@ kb init /tmp/kbdev && cd /tmp/kbdev && kb token add web --scope admin && kb serv
 
 - 只用 `chrome.*`，不做浏览器判断；差异放清单里（`docs/07-EXTENSION.md` 第 5 节）。
 - `KB.capture` 会被序列化注入页面：函数体里不能引用外部变量。
-- `sodium.js`、`vault.js` 是 `kb/web/` 的副本，不要直接改，改源头再同步。
+- `sodium.js`、`vault.js` 是 `kb/web/` 的副本，`tokens.css`、`ui.css` 是 `design/tokens.css`、`design/ext.css` 的副本，`lib.js` 里 `KB_CODE_RULES` 两个标记之间由 `kb/codeblocks.py` 生成，`manifest.json` 由 `manifest.base.json` 和 `manifest.chromium.json` 合成：都不要直接改，改源头再同步（清单用 `scripts/build_extension.py`）。
 - 不新增权限。
 
 ## 4. 不能破坏的东西
@@ -94,7 +94,7 @@ kb init /tmp/kbdev && cd /tmp/kbdev && kb token add web --scope admin && kb serv
 5. **只读令牌的边界。** 只读令牌不能写、不能看提醒和保险箱、不能看私密文档（除非令牌有 `allow_private`）。
 6. **备忘、提醒、保险箱对 Agent 不可见。** 不进索引（备忘进索引但默认从结果里过滤）、不进 MCP、不进 Git 镜像（保险箱和提醒）。
 7. **数据可迁移。** 文档是带 frontmatter 的 Markdown，字段只增不改名；旧版本生成的文档新版本必须能读。
-8. **`AGENTS.md` 是给 Agent 的契约。** 改命令行为时同步改它，并运行模板同步。
+8. **`AGENTS.md` 是给 Agent 的契约。** 改命令行为时同步改它（`kb/templates/AGENTS.md`，只有这一份，不用同步）。
 
 ## 5. 做一个任务的步骤
 
@@ -126,7 +126,7 @@ python3 scripts/build_release.py          # 依次做下面这些事，任何一
 ```
 
 1. `scripts/sync_templates.py`：样式、加密代码、代码块规则的各份副本一致。
-2. `scripts/build_extension.py`（T12 之后才有）：两个浏览器的扩展包。
+2. `scripts/build_extension.py`：两个浏览器的扩展包。
 3. 全部测试（加 `--skip-tests` 可跳过，只在刚跑过时用）。
 4. `pip wheel . --no-deps`：安装包 `pkbs-<版本>-py3-none-any.whl`。
 5. 把源码、文档、设计、测试、扩展和安装包打成 `dist/pkbs-<版本>.zip`。清单是写死的白名单，不会带上 `.kb/`、缓存和本机的知识库内容。
@@ -138,7 +138,7 @@ python3 scripts/build_release.py          # 依次做下面这些事，任何一
 
 - **发版分两次**（`docs/00-PLAN.md` 7.2）：T2–T6d 做完发 0.4.0，T7–T13 做完发 0.5.0，各做一次 T14。发完 0.4.0 把版本号改成 `0.5.0.dev0` 再往下做。
 - **浏览器测试**：发版脚本发现有 `tests/test_e2e.py`、`node` 和 Node 的 Playwright 时，自动设 `KB_E2E=1` 把浏览器端到端测试一起跑；条件不够时会说明没有跑。平时单独跑 `python3 -m unittest discover -s tests` 仍然默认跳过它们。
-- **自动检查**：`.github/workflows/ci.yml`。项目放进 Git 仓库并推到 GitHub 后，每次提交自动跑全部测试、检查模板和根目录一致、跑 `scripts/build_release.py --skip-tests --smoke`。改了打包流程要同步改它。
+- **自动检查**：`.github/workflows/ci.yml`。项目放进 Git 仓库并推到 GitHub 后，每次提交自动跑全部测试、检查生成的副本和来源一致（`scripts/sync_templates.py` 之后 `git diff --exit-code`）、跑 `scripts/build_release.py --skip-tests --smoke`。改了打包流程要同步改它。
 - **写服务器测试**：继承 `tests/test_server.py` 的 `ServerCase`（只有起服务、`call`、`upload` 这些准备和工具方法），**不要继承 `ServerTest`**（那是放用例的类，继承它会把它的用例再跑一遍）。
 
 ## 8. 遇到规格没写清的地方

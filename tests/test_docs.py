@@ -2,10 +2,13 @@
 
 只查能机械判断的几件事：没有“待实现”标记、06 第 2 节点名的函数在代码里找得到、
 测试数量只写在 README 一处；02 第 3 节的模块表、依赖、文件清单和代码一致，
-每个接口路径在 05 里、每个子命令在文档里。任务记录（10）和交接记录（12）是历史，不查。
+每个接口路径在 05 里、每个子命令在文档里；03 的建表语句、02 的配置表（T54）；
+文档里写的命令选项、kb.toml 片段、make 目标、tests/ 下的文件（T57）。任务记录（10）和交接记录（12）是历史，不查。
 """
+import argparse
 import ast
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -342,6 +345,141 @@ class CliCommands(unittest.TestCase):
         for group, cmd in nested:
             with self.subTest(cmd=f"{group} {cmd}"):
                 self.assertTrue(re.search(rf"kb {group} {cmd}\b", text), f"kb {group} {cmd} 在 README 和 docs 里都没写")
+
+
+# ---- T57：文档里用户照着敲的东西 ----
+
+USER_SKIP = {"00-PLAN.md", "DESIGN-0.3.md", "10-WORKPACKAGES.md", "12-HANDOFF.md", "13-TRIAL.md"}   # 当时的计划、任务和试用记录
+
+
+def user_docs():
+    files = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "extension" / "README.md"]
+    files += [p for p in sorted(DOCS.glob("*.md")) if p.name not in USER_SKIP]
+    return files + sorted((ROOT / "kb" / "templates").rglob("*.md"))
+
+
+def _subparsers(ap):
+    return next((a for a in ap._actions if isinstance(a, argparse._SubParsersAction)), None)
+
+
+GLOBAL_OPTS = {"--config", "--help", "--version", "-h"}
+KB_CMD = re.compile(r"(?<![\w./-])kb ([a-z]+)(?: ([a-z]+))?")
+CMD_END = re.compile(r"[`|;）)，。、\n]|&&| #")
+LONG_OPT = re.compile(r"(?<![\w-])(--[a-z][a-z0-9-]*)")
+
+
+def option_uses(text):
+    """文档里每一处“kb 子命令 … --选项”：(子命令, 二级子命令或 None, 选项, 允许的选项, 那一段原文)。
+    一段从 kb 开始，到反引号、管道、分号、句读或行尾为止；不是子命令的“kb 某某”跳过。"""
+    from kb import __main__ as cli
+    top = _subparsers(cli.build_parser())
+    for m in KB_CMD.finditer(text):
+        cmd, second = m.group(1), m.group(2)
+        if cmd not in top.choices:
+            continue
+        rest = text[m.end():]
+        end = CMD_END.search(rest)
+        seg = rest[:end.start()] if end else rest
+        p = top.choices[cmd]
+        nested = _subparsers(p)
+        if nested and second in nested.choices:
+            p = nested.choices[second]
+        else:
+            second = None
+        allowed = {s for a in p._actions for s in a.option_strings} | GLOBAL_OPTS
+        for o in LONG_OPT.findall(seg):
+            yield cmd, second, o, allowed, m.group(0) + seg
+
+
+LLM_KEYS = {"base_url", "api_key_env", "api_key", "model", "vision_model", "api", "allow_public", "keep_alive",
+            "max_input_chars", "num_ctx", "reasoning_effort", "think", "timeout"}       # [llm.external]、[llm.local] 里能写的
+FREE_TABLES = {("tags", "aliases"), ("fetch", "per_host")}                            # 键由用户起名
+SECTION_HINT = re.compile(r"`\[([a-z_.]+)\]`")
+
+
+def toml_blocks(text):
+    """文档里的 toml 代码块：(段名提示, 内容)。块里没写段名时，用它前面最近一处写在反引号里的 [段名]。"""
+    for m in re.finditer(r"```toml\n(.*?)```", text, re.S):
+        hints = SECTION_HINT.findall(text[max(0, m.start() - 300):m.start()])
+        yield (hints[-1] if hints else ""), m.group(1)
+
+
+def unknown_toml_keys(block, hint=""):
+    """一个 toml 代码块里 config.DEFAULTS 不认识的段和键。注释掉的不算；分类表和由用户起名的表不查。"""
+    from kb import config
+    try:
+        data = tomllib.loads(block)
+    except tomllib.TOMLDecodeError as e:
+        return [f"不是合法的 TOML：{e}"]
+    if hint and not re.search(r"^\s*\[", block, re.M):
+        for part in reversed(hint.split(".")):
+            data = {part: data}
+    bad = []
+
+    def walk(node, path, default):
+        for k, v in node.items():
+            here = path + (k,)
+            if not path and k == "categories":
+                continue
+            if path == ("llm",) and k in ("external", "local"):
+                bad.extend(f"llm.{k}.{x}" for x in v if x not in LLM_KEYS)
+                continue
+            if path in FREE_TABLES:
+                continue
+            if not isinstance(default, dict) or k not in default:
+                bad.append(".".join(here))
+            elif isinstance(v, dict) and isinstance(default[k], dict):
+                walk(v, here, default[k])
+    walk(data, (), config.DEFAULTS)
+    return bad
+
+
+class UserFacing(unittest.TestCase):
+    """T57：README、DEPLOY 和各篇文档里用户照着敲的命令选项、kb.toml 片段、make 目标、提到的测试文件都真的有。"""
+
+    def test_every_option_exists(self):
+        bad, seen = [], 0
+        for f in user_docs():
+            for cmd, second, opt, allowed, seg in option_uses(f.read_text(encoding="utf-8")):
+                seen += 1
+                if opt not in allowed:
+                    bad.append(f"{f.relative_to(ROOT)}：kb {cmd}{' ' + second if second else ''} 没有 {opt}（{seg.strip()[:80]}）")
+        self.assertGreater(seen, 200)
+        self.assertEqual(bad, [])
+
+    def test_option_check_notices_mistakes(self):
+        text = "用 `kb add a.md --dryrun` 试；`kb tags merge a --to b --no-alias` 可以；kb tags merge a --into b；`kb 命令 --x`"
+        self.assertEqual([(c, s, o) for c, s, o, allowed, _ in option_uses(text) if o not in allowed],
+                         [("add", None, "--dryrun"), ("tags", "merge", "--into")])
+
+    def test_toml_snippets(self):
+        bad, seen = [], 0
+        for f in user_docs():
+            for hint, block in toml_blocks(f.read_text(encoding="utf-8")):
+                seen += 1
+                bad += [f"{f.relative_to(ROOT)}：{k}" for k in unknown_toml_keys(block, hint)]
+        self.assertGreater(seen, 10)
+        self.assertEqual(bad, [])
+
+    def test_toml_check_notices_mistakes(self):
+        block = ('[serve]\nprot = 1\n[llm.local]\nmodle = "x"\n[categories.foo]\ndescription = "x"\n'
+                 '[tags.aliases]\nk8s = "Kubernetes"\n[[privacy.rules]]\ndomain = "a.com"\n')
+        self.assertEqual(unknown_toml_keys(block), ["serve.prot", "llm.local.modle"])
+        self.assertEqual(unknown_toml_keys('api = "ollama"\nmodle = "x"\n', "llm.local"), ["llm.local.modle"])
+        self.assertEqual(unknown_toml_keys("port = 1\n", "serve"), [])
+        self.assertEqual(unknown_toml_keys("[serve\n")[0][:8], "不是合法的 TOML"[:8])
+
+    def test_make_targets_and_test_files(self):
+        targets = set(re.findall(r"^([a-z0-9-]+):", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M))
+        bad = []
+        for f in user_docs():
+            text = f.read_text(encoding="utf-8")
+            bad += [f"{f.relative_to(ROOT)}：make {t}" for t in re.findall(r"(?:^|`)\s*make ([a-z][a-z0-9-]*)", text, re.M)
+                    if t not in targets]
+            bad += [f"{f.relative_to(ROOT)}：{t}" for t in re.findall(r"(?<![\w/])(tests/[\w./-]+\.(?:json|py|js)\b)", text)
+                    if not (ROOT / t).exists()]
+        self.assertIn("e2e", targets)
+        self.assertEqual(sorted(set(bad)), [])
 
 
 if __name__ == "__main__":

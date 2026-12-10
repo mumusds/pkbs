@@ -3,14 +3,14 @@
 > 读者：AI 开发者、测试者。总纲是 `docs/00-PLAN.md`，冲突时以它为准。
 > 本文里的测试**都已经写了并通过**。各节的来历不同：
 >
-> - 第 1 节：测试怎么跑、公共部件怎么用、0.3.0 就有的用例覆盖了什么。事实来自 `tests/` 下的代码。
+> - 第 1 节：测试怎么跑、公共部件怎么用、0.3.0 就有的用例覆盖了什么、后来加的测试文件各管什么。事实来自 `tests/` 下的代码。
 > - 第 2、3 节：0.4、0.5 动手之前写的测试规格和清单。用例名是当时建议的名字，实际的文件名和用例名以 `tests/` 为准（不同的地方在各节开头列了）。
 > - 第 4、5 节：总验收清单，和这个开发环境测不了的事项。
 > - 第 6 节：0.6 的测试清单。第 7 节：几千篇时的耗时。
 >
 > 处理逻辑的规格在 `docs/04-PIPELINE.md`（下面简称“04”），接口在 `docs/05-API.md`，扩展在 `docs/07-EXTENSION.md`。本文只写“怎么证明做对了”，不重复规格。
 
-目录：1 现有测试 · 2 浏览器测试 · 3 各工作包的测试清单 · 4 总验收清单 · 5 本环境测不了的事项
+目录：1 现有测试 · 2 浏览器测试 · 3 各工作包的测试清单 · 4 总验收清单 · 5 本环境测不了的事项 · 6 0.6 的测试清单 · 7 几千篇时的耗时
 
 ---
 
@@ -27,6 +27,8 @@ python3 -m unittest tests.test_pipeline.PipelineTest.test_low_confidence_goes_to
 python3 -m unittest discover -s tests -k near_copy  # 按名字筛
 ```
 
+- `make test` 就是第一行（不带 `-v`），浏览器测试跳过；`make e2e` 前面加 `KB_E2E=1`，连浏览器测试一起跑（第 2 节）。
+- CI（`.github/workflows/ci.yml`）：Python 3.12，装 `trafilatura`、`markdownify`、`lxml`、`pynacl` 之后跑全部测试，再查 `scripts/sync_templates.py` 生成的副本有没有改动，最后打包冒烟。CI 上没有 `qmd`，也不设 `KB_E2E`。
 - 框架是标准库 `unittest`，没有 pytest，没有 `conftest.py`，不需要装任何测试依赖。
 - 不联网，不需要真实模型。模型由 `tests/support.py` 的假接口顶替；网页抓取在需要的地方用 `mock.patch.object(fetch, "fetch")` 顶替。
 - 每个用例建一个临时目录当知识库，结束时删掉，不碰真实的库。
@@ -34,13 +36,15 @@ python3 -m unittest discover -s tests -k near_copy  # 按名字筛
 
   | 需要 | 跳过的用例 |
   |---|---|
-  | `git` | `test_mirror_search.MirrorTest`（3 个） |
-  | `qmd` | `test_mirror_search.SearchTest`（1 个）及其他用到索引的用例 |
-  | `PyNaCl` | `test_vault.CryptoTest`（3 个） |
-  | `node` | `test_vault.CryptoTest.test_same_format_as_the_browser_code`（用 `tests/vault_node.js` 在 Node 里跑网页端的加密代码，和 Python 端互相解密） |
+  | `git` | `test_mirror_search.MirrorTest`（3 个）、`test_find_tag.FindTagMirrorTest`、`test_fresh_head.MirrorHeadsTest`、`test_t0.MirrorMemo` |
+  | `qmd` | `test_mirror_search.SearchTest`（1 个）。别的用到检索的用例把 `qmd` 换成了假的，不跳过 |
+  | `PyNaCl` | `test_vault.CryptoTest`（3 个），以及 `test_server`、`test_idem`、`test_backup_verify` 里要建保险箱的几条 |
+  | `node` | `test_vault.CryptoTest.test_same_format_as_the_browser_code`（用 `tests/vault_node.js` 在 Node 里跑网页端的加密代码，和 Python 端互相解密）；`test_vectors.NodeVectorsTest` |
+  | `trafilatura`、`lxml` | `test_codeblocks`、`test_media` 里要真的转换网页的用例 |
+  | `KB_E2E=1` 和 Node 的 Playwright | `tests/test_e2e.py` 的全部浏览器测试（第 2 节） |
 
-  交付前要在这四样都装了的机器上跑一遍，输出里的 `skipped` 应为 0。
-- 当前结果：全部通过。现在的项数和耗时只写在 `README.md` 的“测试”一节（每个任务做完更新那一处）；各版发版时的项数在 `docs/DEPLOY.md` 第 10 节。数字以实际跑出来的为准。
+  交付前要在这些都装了的机器上跑一遍 `make e2e`。这时还会跳过的只有两项：没装 `web-ext` 时的 `web-ext lint`，和规则向量里“还没做完的任务”那一项（`PENDING` 是空的，它就跳过）。
+- 当前结果：全部通过。现在的项数和耗时只写在 `README.md` 的“测试”一节（每个任务做完更新那一处）；各版发版时的项数在 `docs/DEPLOY.md` 第 8 节（验收清单）。数字以实际跑出来的为准。
 
 ### 1.2 `tests/support.py` 的用法
 
@@ -56,8 +60,8 @@ python3 -m unittest discover -s tests -k near_copy  # 按名字筛
 
 **`MockLLM`**：一个监听 `127.0.0.1` 随机端口的 OpenAI 兼容假接口（`ThreadingHTTPServer`）。
 
-- `llm.url`：填进配置的接口地址。`llm.requests`：收到的每次请求 `{"kind": …, "text": 最后一条消息的文本}`；图片请求的 `text` 是 `"<image>"`。`llm.sent()`：所有请求文本拼起来，用来断言“某段内容有没有被发出去”。`llm.close()`。
-- `kind` 靠系统提示词里的字样判断：含“入库编辑”是 `analyze`，含“入库检查员”是 `injection`（0.4 加的 `link` 要先于 `analyze` 判断，见 1.3），其余是 `other`（返回空对象）。**改提示词时这两个词不能丢**，否则所有用例都会拿到空结果。
+- `llm.url`：填进配置的接口地址。`llm.requests`：收到的每次请求 `{"kind": …, "text": 最后一条消息的文本, "max_tokens": …}`；图片请求的 `text` 是 `"<image>"`。`llm.sent()`：所有请求文本拼起来，用来断言“某段内容有没有被发出去”。`llm.usage`：设了就在每次回答里带上 `usage`（测用量统计）。`llm.close()`。
+- `kind` 靠系统提示词里的字样判断：含“入库编辑”是 `analyze`，含“入库检查员”是 `injection`（0.4 加的 `link` 要先于 `analyze` 判断，见 1.3），其余是 `other`（返回 `{"topic": "测试流程卡"}`）。**改提示词时这两个词不能丢**，否则所有用例都会拿到空结果。
 - `analyze` 的回答规则（从用户消息里的 `[编号] 文本` 行算出来）：
 
   | 字段 | 规则 |
@@ -89,13 +93,13 @@ from tests.support import KBCase
 class MyTest(KBCase):
     def test_note_goes_to_dev(self):
         p = self.write("a.md", self.doc("用 venv 管理环境"))
-        r = pipeline.process_source(self.cfg, self.store, str(p), pipeline.Options())
-        self.assertEqual(r.status, "done")
-        self.assertEqual(r.category, "dev")
+        r = pipeline.process_source(self.cfg, self.store, p, pipeline.Options())    # 返回一个字典
+        self.assertEqual(r["status"], "archived")
+        self.assertEqual(r["category"], "dev")
         self.assertIn("venv", self.llm.sent())
 ```
 
-接口测试用 `tests/test_server.py` 的 `ServerCase`（它只有准备和工具方法；`ServerTest` 是继承它、放用例的类。**新的接口测试类继承 `ServerCase`，不要继承 `ServerTest`**，否则父类的用例会跟着再跑一遍。下文各表里写 `XxxTest(ServerTest)` 的，实现时都继承 `ServerCase`）：`setUp` 里建三个令牌（管理、可写、只读）并在随机端口起服务；`self.call(method, path, body, token=…)` 发请求并返回 `(状态码, JSON)`，`self.upload(name, text, **字段)` 走 `/v1/add` 上传。新的接口测试继承它或照它写。
+接口测试用 `tests/test_server.py` 的 `ServerCase`（它只有准备和工具方法；`ServerTest` 是继承它、放用例的类。**新的接口测试类继承 `ServerCase`，不要继承 `ServerTest`**，否则父类的用例会跟着再跑一遍）：`setUp` 里建三个令牌（管理、可写、只读，键是 `admin`、`writer`、`reader`）并在随机端口起服务；`self.call(method, path, body, token=…, headers=…)` 发请求并返回 `(状态码, JSON, 响应头)`，`self.upload(name, text, **字段)` 走 `/v1/add` 上传（默认用可写令牌）。新的接口测试继承它或照它写。
 
 ### 1.3 0.4、0.5 给 `MockLLM` 加的触发词〔已实现〕
 
@@ -112,10 +116,13 @@ class MyTest(KBCase):
 | 某一段含 `MODEL-CAT=名字` | `category` 直接填这个名字（用来造“模型填了表里没有的分类”） |
 | 某一段含 `CODE-RANGE-BEGIN`，其后某一段含 `CODE-RANGE-END` | `code_ranges` 加一项 `[前者编号, 后者编号]` |
 | 某一段含 `DROP-ME` | 编号进 `drop_blocks`（用来让模型“要求删代码块”） |
-| 系统提示词含“给网址写简介”（`LINK_SYSTEM`，04 的 5.3；它的第一句是“你是个人知识库的入库编辑，现在给网址写简介。”，所以这条要**先于**“入库编辑”判断） | `kind = "link"`；回答 `{"summary": "测试简介", "tags": ["示例"]}`；消息含 `TAGS=` 时同上 |
-| 某一段含 `MOCK-FAIL` | 返回 HTTP 500（测模型失败的路径） |
+| 系统提示词含“给网址写简介”（`LINK_SYSTEM`，04 的 5.3；它的第一句是“你是个人知识库的入库编辑，现在给网址写简介。”，所以这条要**先于**“入库编辑”判断） | `kind = "link"`；回答 `{"summary": "测试简介：<【标题】那一行的前 20 字>", "tags": ["示例"]}`（没有标题时是“测试简介：没有标题”）；消息含 `TAGS=` 时同上 |
+| `link` 请求的消息里有 `NO-SUMMARY` | 回答 `{"summary": "", "tags": []}` |
+| `link` 请求的消息里有 `MOCK-FAIL` | 返回 HTTP 500（测模型失败的路径）。别的请求不认这个词 |
 
-另加 `KBCase.add(text, name="a.md", **opts)`（T3 加）：写文件并调用 `process_source`，返回结果，省掉每个用例里的三行。
+后来又加了流程卡的两个触发词（T32，`tests/test_card_fallback.py` 用）：`other` 请求的消息里有 `CARD-ALWAYS-CUT`，或者有 `CARD-TOO-LONG` 且 `max_tokens` 小于 4096 时，返回写到一半的 JSON，`finish_reason` 是 `length`。
+
+`KBCase` 没有 `add`：要用的测试类各自写一个（例如 `PipelineTest.add`、`tests/test_tags.py` 的 `TagCase.add`），参数各不相同。
 
 ### 1.4 现有用例覆盖了什么
 
@@ -134,20 +141,20 @@ class MyTest(KBCase):
 | `release_local_never_reaches_external_model` | 选“只用本地”后外部模型没收到任何请求 |
 | `release_allow_processes_as_is` | 选“照常处理”后原文发出并入库 |
 | `release_works_after_original_file_is_gone` | 投递的原文件删了也能处理（用的是保存下来的原件） |
-| `release_reject` | 选“丢弃”后草稿和记录都清掉 |
+| `release_reject` | 选“丢弃”后草稿删掉，状态库里记成 `rejected` |
 | `explicitly_private_is_not_scanned` | 用户已标私密的文档不做敏感扫描 |
 | `injection_phrase_is_flagged_by_rules` | 规则命中的注入话术被包上可疑标记并进待确认 |
 | `long_document_middle_is_checked` | 长文档中段的注入（`MODEL-ONLY-INJECT`）也查得到（走第二次 `injection` 调用） |
 
 **`tests/test_sensitive.py`**（`ScanTest`，8 个）：`sensitive.scan`、`redact`、`injection_hits` 的纯函数测试。`id_card_needs_valid_checksum`、`bank_card_needs_luhn_and_context`、`keys`、`password_skips_placeholders`、`optional_rules_off_by_default`、`redact`、`summary_is_masked`、`injection_rules`。
 
-**`tests/test_remind.py`**（`ParseTest`，5 个）：`remind.parse` 和 `next_due`。固定的“现在”是 2026-12-06 10:30（东八区，周日）。`dates`、`clock_only_rolls_over`、`recurring`、`no_time`、`next_due`。04 第 8 节【现有问题 10】里的三种写法（“晚上 12 点”“今天 …”“半天后”）没有用例。
+**`tests/test_remind.py`**（`ParseTest`，5 个）：`remind.parse` 和 `next_due`。固定的“现在”是 2026-12-06 10:30（东八区，周日）。`dates`、`clock_only_rolls_over`、`recurring`、`no_time`、`next_due`。04 第 8 节【现有问题 10】里的三种写法（“晚上 12 点”“今天 …”“半天后”）T16 修了，用例在 `tests/vectors/remind_parse.json` 和同一文件的 `ParseRulesTest`。
 
 **`tests/test_manage.py`**（`ManageTest`，9 个）：`remove_deletes_files_and_allows_readd`、`remove_purge_deletes_source`、`move_changes_directory_and_metadata`、`move_never_loosens_privacy_silently`、`edit_note_tags_title`、`approve_review_item`、`cleanup_removes_old_uploads_but_keeps_pending`、`cleanup_trims_big_log`、`write_lock_blocks_second_process`。
 
 **`tests/test_mirror_search.py`**（4 个）：`MirrorTest`：`publish_exports_only_public_docs`、`refuses_repo_with_other_content`、`client_pull_and_read_by_id`。`SearchTest.find_filter_and_read`：真的跑 `qmd` 建索引，再 `find`、按分类过滤、`read`。
 
-**`tests/test_server.py`**（`ServerTest`，10 个）：`auth_and_scopes`、`session_login_requires_marker_header`、`upload_is_processed_and_temp_file_removed`、`sensitive_upload_is_held_then_released_from_admin`、`admin_edit_move_delete`、`static_page_has_strict_csp_and_share_redirects`、`writer_can_edit_body_and_delete_from_results`、`vault_stores_only_ciphertext`、`reminders`、`memo_bookmarks_and_later`。
+**`tests/test_server.py`**（`ServerTest`，11 个）：`auth_and_scopes`、`session_login_requires_marker_header`、`upload_is_processed_and_temp_file_removed`、`sensitive_upload_is_held_then_released_from_admin`、`admin_edit_move_delete`、`static_page_has_strict_csp_and_share_redirects`、`writer_can_edit_body_and_delete_from_results`、`vault_stores_only_ciphertext`、`reminders`、`memo_bookmarks_and_later`、`memo_hint`（T17 加）。
 
 **`tests/test_tier2.py`**（23 个）
 
@@ -160,7 +167,7 @@ class MyTest(KBCase):
 | `BackupTest` | `backup_and_restore_roundtrip`、`no_sources_and_rotation`、`restore_rejects_foreign_or_unsafe_archives`、`due` |
 | `LockSplitTest` | `sync_lock_does_not_block_ingest`、`queue_hands_sync_and_other_tasks_to_different_workers`、`server_accepts_uploads_while_syncing` |
 
-**`tests/test_tier3.py`**（13 个自己的，加继承的 10 个）
+**`tests/test_tier3.py`**（13 个；0.3.0 时 `AdminExtrasTest` 继承 `ServerTest`，多跑 10 个，现在继承 `ServerCase`）
 
 | 类 | 用例 |
 |---|---|
@@ -175,9 +182,9 @@ class MyTest(KBCase):
 
 **0.6.0 加的测试文件**（T15–T23；用例清单在第 6 节，这里只列文件和范围）：
 
-| 文件 | 项数 | 覆盖 |
+| 文件 | 0.6.0 时的项数 | 覆盖 |
 |---|---|---|
-| `tests/test_vectors.py`（加 `tests/vectors/*.json`、`tests/vectors_node.js`） | 11 | 四组规则的验收用例：提醒时间、敏感信息、命令匹配、网址旁的标签；Python 和 `kb/web/rules.js` 各跑一遍，结果要一致。`PENDING` 现在是空的 |
+| `tests/test_vectors.py`（加 `tests/vectors/*.json`、`tests/vectors_node.js`） | 11 | 四组规则的验收用例：提醒时间、敏感信息、命令匹配、网址旁的标签。提醒时间和敏感信息扫描只在 Python 这边跑；命令匹配、网址旁的标签、“放进保险箱”的提示还要在 Node 里对 `kb/web/rules.js` 跑一遍，结果要一致。`PENDING` 现在是空的。后来加了 `find_tag.json`（T40）、`tag_norm.json`（T44），见 6.1 |
 | `tests/test_remind.py`、`tests/test_sensitive.py`（增补） | 16、18 | T16 的解析修正、`in_past`、推送重试和迟到说明；T17 的 `conn_string`、`credential` 和短输入提示 |
 | `tests/test_browse.py` | 17 | 文档头部索引和缓存、`/v1/repos`、`/v1/links`、`kb repos`、`kb links`、私密过滤 |
 | `tests/test_related.py` | 15 | 相关的打分和理由、门槛、私密过滤、MCP 的 `kb_related` |
@@ -187,21 +194,49 @@ class MyTest(KBCase):
 | `tests/test_backup_verify.py`（增补到 30 项） | 30 | 备份验证的第 6、7 项：文档抽查、保险箱结构、`--vault` 试解 |
 | `tests/test_e2e.py`（增补） | 54 | 新增 `BrowseE2E`、`RelatedE2E`、`TrashE2E`、`ReviewE2E`、`IdemE2E` 等，流程见 6.3 |
 
-**检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（精确词、只描述现象、带分类过滤各一条），给 `kb eval run` 用，不在 `unittest` 里跑。
+**别的测试文件**（上面和第 3 节的表里找不到文件名的；规格在 `docs/10-WORKPACKAGES.md` 的同名任务里，文件开头的说明也写了）：
 
-**现在没有测试的地方**（写 0.4 时顺手补，或者至少别假设它们被测过）：
+| 文件 | 任务 | 覆盖 |
+|---|---|---|
+| `tests/test_t0.py` | T0 | 写 0.4 的文档时对照代码查出的问题，每条一个测试 |
+| `tests/test_audit.py` | T1 之后 | 那次全面审核查出的问题，每条一个测试 |
+| `tests/test_versions.py` | T6 | 人改正文时留旧版本（3.2 的 `VersionsTest`、`VersionsApiTest`） |
+| `tests/test_tags_manage.py` | T8 | 标签的体检、合并、别名、命令和接口（3.4 的 `MergeTest`、`CheckTest`、`TagsCliTest`、`TagsApiTest`） |
+| `tests/test_tags_suggest.py` | T9 | 分类建议队列（3.4 的 `CategorySuggestionTest`） |
+| `tests/test_rename.py` | T25 | 包名改成 `pkbs`：打包配置、发版脚本、同步脚本读密钥文件的顺序；旧名字只留在该留的地方 |
+| `tests/test_scale.py` | T27 | 造库计时脚本能跑、私密文档不漏；提速前后结果一样（第 7 节） |
+| `tests/test_docs.py` | T28、T53 | 文档里没有过期标记；模块表、接口路径、子命令这些和代码对得上 |
+| `tests/test_acceptance.py` | T31 | 验收脚本 `scripts/acceptance.py` 用假模型能跑完；测试不碰全局的 QMD 索引 |
+| `tests/test_card_fallback.py` | T32 | 流程卡生成不出来时，文档也搜得到 |
+| `tests/test_media.py`（加 `tests/samples/media/`） | T33 | 网页里的图片和表格在转换时不丢 |
+| `tests/test_remember.py` | T35 | 被拦下时选过的处理方式，再入库时记得 |
+| `tests/test_fresh_head.py` | T37 | 常变的头部字段不写进检索文件；查找、阅读时从头部现取 |
+| `tests/test_find_tag.py` | T39 | `kb find --tag`；只改了标签时 `kb doctor` 不再提示“暂时搜不到” |
+| `tests/test_tags_remove.py` | T42 | `kb tags remove` |
+| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
 
-- `convert.py` 的各个转换器（HTML、公众号、PDF、Word）没有单元测试。WP1 的样本测试会补上 HTML 和公众号。
-- `fetch.py` 的线路切换、`guard_url`。
-- `tools/enrich_md_for_rag.py`（流程卡）只被 `SearchTest` 间接跑到。
-- `kb/web/` 的前端和 `extension/` 完全没有自动化测试（第 2 节）。
-- `linklist.py`、`github.py` 的解析。
+**检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 和 `scripts/kb_sync.sh` 的评测门禁用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
+
+**现在没有测试的地方**（写 0.4 时列的，后来补上的已去掉；剩下的别假设它们被测过）：
+
+- `convert.py` 的 PDF、Word 转换器没有单元测试。HTML 和公众号由 `tests/test_codeblocks.py`、`tests/test_media.py` 的样本测着。
+- `fetch.py` 的线路切换。`guard_url` 只有几条（`tests/test_t0.py`、`tests/test_assets.py`）。
+- `linklist.py`、`github.py` 的解析没有专门的用例。
 
 ---
 
 ## 2. 浏览器测试〔0.4、0.5 写的，已实现〕
 
-> 这一节是动手之前写的规格，留着说明做法。实际的名字有几处不同，以 `tests/test_e2e.py` 为准：公共基类叫 `HomeCase`（继承 `tests/test_server.py` 的 `ServerCase`），不叫 `E2ECase`；没有 `tests/e2e/pages/` 目录，测试页面在 Python 里拼出来，由脚本用路由拦截送给浏览器；`TagsPageTest` 的用例合在 `AdminE2E` 里；另有 `ext_popup.js` 和 0.6.0 加的几个类（第 6.3 节）。
+> 这一节是动手之前写的规格，留着说明做法。实际的做法有几处不同，以 `tests/test_e2e.py` 为准：
+>
+> - 主页和后台的公共基类叫 `HomeCase`（继承 `tests/test_server.py` 的 `ServerCase`），不叫 `E2ECase`。`ExtCodeE2E` 直接继承 `unittest.TestCase`，`ExtPopupE2E`、`ExtensionE2E` 直接继承 `ServerCase`。
+> - 跑一个流程用 `run_case(case, **job)`，不叫 `run_js`。Python 把中心机地址、令牌、`case` 和别的参数写进一个任务文件，调 `node tests/e2e/<脚本> <任务.json> <结果.json>`，脚本把结果写进第二个文件。不用 `KB_BASE` 那几个环境变量，也不靠标准输出传结果。
+> - 没有 `tests/e2e/pages/` 目录，也没有 `tests/e2e/README.md`：测试页面在 Python 里拼出来，由脚本用路由拦截送给浏览器。`lib.js` 只有 `loadKB`、`openPage`（`ext_code.js` 用）；截图的 `shot` 在 `home.js` 里，`admin.js` 从那里取。
+> - 扩展的测试副本是直接复制 `extension/`，清单里加 `"host_permissions": ["<all_urls>"]`，没有 `build_test_extension`。浏览器用 `launchPersistentContext`，`channel: "chromium"`、`headless: true`。
+> - 跳过的条件多一样：没装 `trafilatura` 也跳过。要用检索的流程用 `HomeFlowE2E.fake_qmd` 顶替 `qmd`，不跳过。
+> - `TagsPageTest` 的用例合在 `AdminE2E` 里；另有 `ext_popup.js` 和后来加的几个类（第 6.3 节）。
+>
+> 现在的类和脚本：`ExtCodeE2E`（`ext_code.js`）、`ExtPopupE2E`（`ext_popup.js`）、`ExtensionE2E`（`extension.js`）；主页的 `HomeE2E`、`HomeFlowE2E`、`TagSearchE2E`、`BrowseE2E`、`RelatedE2E`、`ReviewE2E`、`IdemE2E`（`home.js`）；后台的 `AdminE2E`、`WebFixE2E`（`admin.js`）；`TrashE2E` 两个都用（主页的撤销、后台的回收站页）。
 
 ### 2.1 现状
 
@@ -214,13 +249,13 @@ class MyTest(KBCase):
 ```
 tests/test_e2e.py       Python 入口（unittest）：起中心机和假模型，调起下面的脚本，再查后端
 tests/e2e/
-  lib.js                浏览器这一侧的公共部件（2.3）
-  home.js               主页：搜索、添加、提醒、保险箱
-  admin.js              后台各页，含“标签”页
-  extension.js          扩展：四种动作、设置页、快捷键窗口
+  lib.js                读出扩展的 lib.js、打开一个不联网的页面（ext_code.js 用）
+  home.js               主页的各个流程；截图函数也在这里
+  admin.js              后台各页，含“标签”页、回收站
+  extension.js          扩展：四种动作、设置页、调出输入框、保险箱
+  ext_popup.js          把扩展装进 Chromium，从弹窗保存
   ext_code.js           扩展端代码块保真（样本，见 04 的 3.12）
-  pages/                测试用的静态页面（article.html、image.html、selection.html）
-  README.md             怎么装、怎么跑、怎么看失败截图
+  _out/                 截图（不提交）
 ```
 
 这些文件分几个任务建：T4 建了 `tests/test_e2e.py`、`lib.js`、`ext_code.js`、`ext_popup.js`（`ExtCodeE2E` 和 `ExtPopupE2E`）；T6 建 `home.js`（先只有 `edit_body_and_versions`）；T10 加了 `extension.js`（`ExtensionE2E`）；T11 给 `home.js` 加 `mini_mode`；T13 加 `admin.js` 并补齐 `home.js`。失败截图和对比用的截图都生成到 `tests/e2e/_out/`（不提交）。
@@ -238,7 +273,7 @@ tests/e2e/
 
   所以 `python3 -m unittest discover -s tests` 默认跳过它们（不依赖浏览器）；跑浏览器测试用 `KB_E2E=1 python3 -m unittest tests.test_e2e -v`。
 - 每个 Python 用例对应脚本里的一个流程：`self.run_js("home.js", "add_text_note")` 执行 `node tests/e2e/home.js add_text_note`，中心机地址、令牌、测试页面地址、输出目录通过环境变量传进去（`KB_BASE`、`KB_TOKEN_ADMIN`、`KB_TOKEN_WRITE`、`KB_TOKEN_READ`、`KB_PAGES`、`KB_OUT`）。脚本退出码非 0 即失败（错误信息在标准错误里）；标准输出的最后一行是一个 JSON，交回 Python 做断言。
-- `tests/test_e2e.py` 里的类：`HomeE2E`（`home.js`）、`AdminE2E` 和 `TagsPageTest`（`admin.js`）、`ExtensionE2E`（`extension.js`）、`ExtCodeE2E`（`ext_code.js`）。`docs/10-WORKPACKAGES.md` 引用的就是这一套名字。
+- `tests/test_e2e.py` 里的类：`HomeE2E`（`home.js`）、`AdminE2E` 和 `TagsPageTest`（`admin.js`）、`ExtensionE2E`（`extension.js`）、`ExtCodeE2E`（`ext_code.js`）。`docs/10-WORKPACKAGES.md` 引用的就是这一套名字（现在的类见本节开头）。
 
 ### 2.3 公共部件
 
@@ -367,13 +402,15 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 | `test_selection` | 选区落在一个代码块里、整个包住一个代码块、两端各切到一个代码块；不管选没选，整页那份相同 |
 | `test_flag_is_required` | 不带标记时 `pre[data-kb-code]` 按普通 `pre` 处理 |
 
+后来又加了 `test_names_that_only_look_like_a_sidebar`、`test_codemirror6_drawn_in_part`、`test_github_file_page`。
+
 `ext_popup.js`（`ExtPopupE2E`，T4 加的，规格里原来没有）：把扩展目录复制一份、清单里加上主机权限，真的装进 Chromium（`launchPersistentContext`，`channel: "chromium"`），在设置里写入中心机地址和令牌，打开样本页，再打开 `popup.html?tab=<标签页号>` 点“保存”。Python 这边起着真的服务并替队列线程做任务，检查：队列收到的参数里 `code_normalized` 为真、库里那篇的代码块逐字符等于期望。两个用例：整页（CSDN 样本）、选中代码块里的一段。右键菜单那条路（`background.js`）Playwright 点不到，只有一条静态检查（`ExtensionRules.test_extension_sends_the_flag`）。
 
 ---
 
 ## 3. 各工作包的测试清单〔0.4、0.5 写的，已实现〕
 
-> 这一节是动手之前写的清单，用例名是当时建议的名字。测试都已写了并通过，实际的类名有几处不同，以 `tests/` 为准：`tests/test_codeblocks.py` 里 `NormalizeTest` 这一组实际是 `Structures`、`Sites`，`LangTest` 是 `Languages`，`ThawTest` 是 `Thaw` 和 `Fences`（`SplitBlocksTest` 的用例也在 `Fences` 里），`RecallRetryTest` 是 `Convert`；`tests/test_layers.py` 里 `LayersTest` 是 `ExtractLayerTest`；`TagsPageTest` 合在 `tests/test_e2e.py` 的 `AdminE2E` 里。
+> 这一节是动手之前写的清单，用例名是当时建议的名字。测试都已写了并通过，实际的类名有几处不同，以 `tests/` 为准：`tests/test_codeblocks.py` 里 `NormalizeTest` 这一组实际是 `Structures`、`Sites`，`LangTest` 是 `Languages`，`ThawTest` 是 `Thaw` 和 `Fences`（`SplitBlocksTest` 的用例也在 `Fences` 里），`RecallRetryTest` 是 `Convert`，`looks_like_code` 的正反例在 `LooksLikeCode`（不在 `CodeRangesTest`）；`tests/test_layers.py` 里 `LayersTest` 是 `ExtractLayerTest`，`VersionsTest`、`VersionsApiTest` 在 `tests/test_versions.py`；3.3 里服务器接收扩展新字段的几条分在 `tests/test_codeblocks.py` 的 `ExtensionRules`、`tests/test_audit.py` 和 `tests/test_linkinfo.py` 的 `ImageOriginTest`；3.4 的 `MergeTest`、`CheckTest`、`TagsCliTest`、`TagsApiTest` 在 `tests/test_tags_manage.py`，`CategorySuggestionTest` 在 `tests/test_tags_suggest.py`；`TagsPageTest` 合在 `tests/test_e2e.py` 的 `AdminE2E` 里。用例名也有不少不同。标了“需要 `qmd`”的几条，实现时同步那一步把 `qmd` 当成没装、只跑流程卡工具，不会跳过；没有叫 `find_by_link_tag` 的用例。
 
 约定：没写基类的都继承 `KBCase`；“入库”指 `pipeline.process_source`；模型的行为用 1.3 的触发词控制。每个工作包的用例在实现之前先写好并确认是红的。
 
@@ -491,7 +528,7 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 - `test_every_site_has_samples`：七个站点目录都在，`index.json` 里的每一项都有对应的 `.html` 和 `.expected.json`，`kind` 是 `raw` 或 `rendered`，`origin` 是 `real` 或 `handwritten`。真实样本（`real`）每种结构要原始页和渲染后各一份；手写的每种结构一份、`kind` 写它模仿的那种。`generic/` 目录可有可无，不在这条检查里。
 - “站点规则和扩展里的那份一致”（`test_extension_rules_in_sync`：`extension/lib.js` 两个标记之间的内容等于 `codeblocks.rules_json()` 的输出，04 的 3.11）不在这个任务里：`rules_json()` 和标记到 T4 才有，这条用例归 T4。
 
-**规则确实在起作用的证明**（验收时手工做一次，不进自动化）：把 `SITE_RULES` 里任意一个站点的规则注释掉，对应站点的样本应该变红。全绿说明样本没覆盖到那条规则。做一条规则就够，在提交说明里写明是哪一条。
+**规则确实在起作用的证明**（验收时手工做一次，不进自动化）：把 `SITE_RULES` 里任意一个站点的规则注释掉，对应站点的样本应该变红。全绿说明样本没覆盖到那条规则。做一条规则就够，在提交说明里写明是哪一条。后来做成了自动化：`SamplesTest.test_each_site_rule_matters` 逐条去掉站点规则，断言变红的正好是那个站点的样本。
 
 扩展端：第 2.6 节的 `ext_code.js`。
 
@@ -543,7 +580,7 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 | `firefox_manifest_shape` | 有 `browser_specific_settings.gecko.id`；`background.scripts` 是 `["lib.js", "background.js"]`；没有 `service_worker`；命令里没有 `global` |
 | `no_browser_sniffing` | `extension/*.js` 里没有 `navigator.userAgent` |
 | `no_new_permissions` | 两份清单的 `permissions` 等于 `docs/07-EXTENSION.md` 第 6 节那张表 |
-| `versions_agree` | 清单的版本号是 `0.3.0` |
+| `versions_agree` | 两个包的清单和 `manifest.base.json` 是同一个版本号，号码在测试里写定（0.4.0 时是 `0.3.0`） |
 | （实现时加的）`merge_rules`、`build_is_repeatable`、`chromium_manifest_shape`、`commands`、`referenced_files_exist` | 合并规则（`null` 删键、不改入参）；同样的源码打出逐字节相同的压缩包；Chromium 清单的形状；三个命令和默认键；清单和页面引用的文件都在包里 |
 | `web_ext_lint`（`npx --no-install web-ext --version` 成功时才跑，否则跳过；跳过了要在发版说明里写“web-ext lint 未运行”） | `npx --no-install web-ext lint -s dist/kb-extension-firefox` 没有错误 |
 
@@ -697,7 +734,7 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 | `api_merge_admin_only` | `POST /v1/admin/tags/merge` 可写令牌 403，管理令牌 200；请求体和返回按 `docs/05-API.md` |
 | `api_check_admin_only` | 同上 |
 | `api_suggestions` | 列出、忽略，按 `docs/05-API.md` |
-| `agents_md_forbids_merge` | `AGENTS.md` 的禁止清单里有 `kb tags merge`、`kb tags alias`；模板副本同步（`PackagingTest.templates_match_project_files` 会查） |
+| `agents_md_forbids_merge` | `kb/templates/AGENTS.md` 的禁止清单里有 `kb tags merge`、`kb tags alias`（模板只有这一份） |
 | `housekeeping_runs_monthly_check` | 把 `meta.tags_checked_at` 设成 31 天前，调用一次日常维护：`meta.tags_checked_at`、`meta.tags_check` 记了新的体检时间和问题数量，`overview` 的 `tags_check` 里看得到；29 天前则不跑 |
 
 ### 3.5 WP5 存为网址的简介和标签、图片来源
@@ -834,7 +871,7 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 |---|---|
 | 3 `block_listing` 超预算 | 250 段的文档：`len(block_listing(blocks, 12000)) <= 12000`，且每段至少露出编号 |
 | 9 抓取超时不换线路 | `mock.patch` 直连抛 `TimeoutError`：会接着试代理和备用接口 |
-| 10 提醒时间 | “晚上 12 点”是次日 0:00；10:30 时说“今天提醒我 …”不得到已过去的时间；“半天后”是 12 小时后 |
+| 10 提醒时间（已修，T16） | “晚上 12 点”是次日 0:00；10:30 时说“今天提醒我 …”不得到已过去的时间；“半天后”是 12 小时后（T16 的做法：“今天 …”已过时照算，返回里 `in_past` 为真，建提醒时拒绝） |
 | 12 清单索引页 | `kb find` 给出的引用能被 `kb read` 读到 |
 | 13 `kb doctor` 的 Word 检查 | 判断的依据和 `convert.docx_to_markdown` 实际用的转换器一致 |
 | 16 透传字段的转义 | 备注里有 `"` 和 `\` 的文档，流程卡里显示的是原字符 |
@@ -989,8 +1026,9 @@ T10 实现后的实际情况（用例名以 `tests/test_e2e.py` 的 `ExtensionE2
 | `SensitiveScanVectors` | `sensitive.json` 的 `scan` | `sorted({f.kind for f in sensitive.scan(input)})` |
 | `SensitiveHintVectors` | `sensitive.json` 的 `hint` | `sensitive.hint(input)`（整组属于 T17） |
 | `LinkTagVectors` | `link_tags.json` | `quick.split_tags(input)`（网页那份 `rules.js` 的 `splitTags` 在 Node 那边） |
-| `CommandVectors` | `commands.json` | 用 `table` 按规则算出的结果等于 `expect`（保证用例自洽）；`rules.js` 的检查在 Node 那边 |
-| `NodeVectorsTest` | 上面四个 | 调 `node tests/vectors_node.js`：`rules.js` 的命令表、`matchCommands`、`commandBlocked`、`findCmd`、`splitTags`、`secretHint`；另有一条把 `KB_VECTORS_PENDING` 清空再跑，确认运行器真的会报不一致。没有 Node 时跳过 |
+| `TagNormVectors` | `tag_norm.json` 的 `pairs` | `tags.norm_key`：两个标签算不算同一个（T44 加） |
+| `CommandVectors` | `commands.json` | 用 `table` 按规则算出的结果等于 `expect`（保证用例自洽）；名字和别名不重复，每条命令有一个单字母键；`rules.js` 的检查在 Node 那边 |
+| `NodeVectorsTest` | `commands.json`、`link_tags.json`、`sensitive.json` 的 `hint`、`tag_norm.json`、`find_tag.json` | 调 `node tests/vectors_node.js`：`rules.js` 的命令表、`matchCommands`、`commandBlocked`、`findCmd`、`splitTags`、`secretHint`、`tagNorm`、`hashTag`、`hashTyping`，扩展 `lib.js` 的 `KB.tagNorm`、`KB.splitTags`；另有一条拿用例之外的句子逐条对照 `secretHint` 和 `sensitive.hint`；一条把 `KB_VECTORS_PENDING` 清空再跑，确认运行器真的会报不一致（`PENDING` 是空的时跳过）。`remind_parse.json` 和 `sensitive.json` 的 `scan` 只在 Python 这边跑。没有 Node 时跳过 |
 | `PendingTableTest` | — | `PENDING` 里的每个任务，在向量文件里至少还有一条用例（防止表里留着已经没有用例的任务；任务做完忘了删表由用例的“意外通过”报出来） |
 
 “预期失败”的约定见 `tests/vectors/README.md`。T15 完成时：不带 `task` 的用例全部通过；`PENDING = {"T16", "T17", "T18", "T21"}`。发 0.6.0 时 `PENDING` 必须是空的（T24 的验收）。
@@ -1087,6 +1125,8 @@ T21 做完后 `tests/test_vectors.py` 的 `PENDING` 是空的。
 `tests/e2e/admin.js` 加 `trash`：删两篇 → 侧栏角标是 2；回收站页两行；“放回去”一条 → 提示条、角标变 1、全部内容里有它；“清空回收站” → 确认框焦点在取消上，确认后是空态。
 
 每个流程亮、暗各跑一遍并截图到 `tests/e2e/_out/`，和现有流程一样。
+
+实现时：`rank`、`links_flat` 合成了 `home.js` 的 `browse`，`related_reader`、`related_receipt` 合成了 `related`（6.2 写了）；`secret_hint`、`remind_past` 并进了主页的整套流程 `home_flow`（`HomeFlowE2E`）；另加了 `idem_retry`（`IdemE2E`，T22）。回收站的两条（`TrashE2E`）和 `idem_retry` 只跑一遍，没有分亮暗。
 
 ### 6.4 0.6 的总验收清单
 

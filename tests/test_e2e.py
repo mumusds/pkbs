@@ -1027,6 +1027,15 @@ class HomeE2E(HomeCase):
         self.assertEqual(out["system"]["badges"], [["badge warn", "验证没过（2 个问题）"]])
         self.assertIn("上次备份验证没过（2 个问题），可能恢复不出完整的库", out["overview"]["text"])   # 出现在“需要处理”里
 
+    def test_backup_age_uses_warn_days(self):
+        """T57：概览里“上次备份是 N 天前”和 kb doctor 用同一个 [backup] warn_days；0 不提醒。"""
+        self.store.meta_set("last_backup", json.dumps({"at": time.time() - 20 * 86400, "file": "x.tar.gz", "size": 1, "verified": True}))
+        for days, shown in ((30, False), (10, True), (0, False)):
+            with self.subTest(warn_days=days):
+                self.cfg["backup"]["warn_days"] = days
+                out = self.run_case("backup_badge", as_="admin", tag=f"age{days}")
+                self.assertEqual("上次备份是 20 天前" in out["overview"]["text"], shown)
+
 
 
 if __name__ == "__main__":

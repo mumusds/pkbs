@@ -1241,7 +1241,8 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """命令行的全部子命令和选项。tests/test_docs.py 拿它核对文档里写的选项（T57）。"""
     ap = argparse.ArgumentParser(prog="kb", description="个人知识库：采集、清洗、分类、归档。")
     ap.add_argument("--config", help="kb.toml 路径（默认从当前目录向上查找，或读 KB_CONFIG）")
     ap.add_argument("--version", action="version", version=f"kb {__version__}")
@@ -1525,7 +1526,11 @@ def main() -> int:
     ta.add_argument("alias", metavar="别名")
     ta.add_argument("tag", metavar="标签")
     sub.add_parser("sync", help="生成流程卡并更新 QMD 索引").set_defaults(fn=cmd_sync)
+    return ap
 
+
+def main() -> int:
+    ap = build_parser()
     args = ap.parse_args()
     if getattr(args, "no_llm", False) and not args.category:
         ap.error("--no-llm 需要同时指定 --category")

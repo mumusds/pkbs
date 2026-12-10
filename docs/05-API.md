@@ -1272,6 +1272,7 @@ curl -s $KB/v1/status -H "Authorization: Bearer $KB_TOKEN"
 | `last_sync` | 对象 / null | `{at, rc}` |
 | `syncing` | 字符串 / null | 同步锁现在被谁占着，如 `kb serve 的自动同步（进程 123）` |
 | `syncing_since` | 时间戳 / null | 本进程从什么时候开始同步 |
+| `backup_warn_days` | 数字 | `[backup] warn_days`：上次备份超过这么多天，概览的“需要处理”里提醒；0 不提醒〔T57〕 |
 | `last_backup` | 对象 / null | `{at, file, size}`；备份后验证过的再带 `verified`（布尔）和 `problems`（问题条数），用了 `--no-verify` 的那次没有这两个〔T6d〕 |
 | `mirror` | 对象 / null | 配了 Git 镜像时：`{remote（去掉了账号密码）, auto_push, last}` |
 | `qmd` | 对象 | `enabled`、`running`、`port`、`since`、`rerank_setting`、`rerank_on`、`rerank_seconds`、`rerank_max` |

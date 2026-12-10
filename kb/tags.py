@@ -32,7 +32,7 @@ CACHE_VERSION = 2            # 0.6 起每项多了 tagged 和头部字段，范�
 SKIP_DIRS = ("_collections", "_links")     # 它们的 tags 是清单主题名，自动生成的，不是内容标签：不进标签统计（tagged 为假）
 HEAD_TEXT = ("source_type", "source_url", "captured_at", "updated_at", "trust", "repo", "language", "pushed_at",
              "refreshed_at", "note", "repo_description", "site", "author")     # 原样记下的头部字段（文字）
-MEMORY_TTL = 0.0             # kb serve 里设成 5：5 秒内重复调用不重新扫目录
+MEMORY_TTL = 0.0             # 大于 0 时，这么多秒内重复调用不重新扫目录。没有启用：kb serve 也是每次按修改时间重读（04 的 6.4）
 _memory: dict[str, tuple[float, "TagIndex"]] = {}
 
 STOP = frozenset("教程 笔记 文章 总结 学习 技术 分享 干货 入门 指南 其他 杂项 未分类 资料 收藏 "

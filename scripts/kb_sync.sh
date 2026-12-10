@@ -10,7 +10,7 @@ cd "$KB_ROOT"
 # 密钥从环境或 ~/.config/pkbs/env 读取，不写进脚本和仓库。
 # 包名还叫 agent-kb 时这个文件在 ~/.config/agent-kb/env：新位置没有时仍然读旧的，两处都有只读新的
 for envfile in "$HOME/.config/pkbs/env" "$HOME/.config/agent-kb/env"; do
-  # 文件里每行是“名字=值”、不带 export（docs/DEPLOY.md 1.5），所以用 set -a 让读到的变量传给下面的 kb 和 qmd
+  # 文件里每行是“名字=值”、不带 export（docs/DEPLOY.md 2.3），所以用 set -a 让读到的变量传给下面的 kb 和 qmd
   if [ -f "$envfile" ]; then set -a; . "$envfile"; set +a; break; fi
 done
 # 密钥的环境变量名照 kb.toml（或 KB_CONFIG 指的那份）里 [llm.external] 的 api_key_env；

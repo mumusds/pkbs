@@ -1965,7 +1965,7 @@ async function Overview(page) {
     if (o.category_suggestions) need(`模型建议新增 ${o.category_suggestions} 个分类`, '#/admin/cats', '去看看', 'info');
     if (!o.last_backup) need('还没有备份过', '#/admin/system', '去备份');
     else if (o.last_backup.verified === false) need(`上次备份验证没过（${o.last_backup.problems || 0} 个问题），可能恢复不出完整的库`, '#/admin/system', '重新备份', 'bad');
-    else if (o.last_backup.at && Date.now() / 1000 - o.last_backup.at > 14 * 86400) need(`上次备份是 ${Math.floor((Date.now() / 1000 - o.last_backup.at) / 86400)} 天前`, '#/admin/system', '去备份');
+    else if (o.last_backup.at && o.backup_warn_days > 0 && Date.now() / 1000 - o.last_backup.at > o.backup_warn_days * 86400) need(`上次备份是 ${Math.floor((Date.now() / 1000 - o.last_backup.at) / 86400)} 天前`, '#/admin/system', '去备份');
     if (o.last_sync && o.last_sync.rc) need('上次同步索引有错误', '#/admin/system', '查看', 'bad');
     if (o.qmd.enabled && !o.qmd.running) need('常驻 QMD 没有运行，语义检索会很慢', '#/admin/system', '查看');
     const kinds = Object.entries(o.kinds || {}).sort((a, b) => b[1] - a[1]), kmax = Math.max(1, ...kinds.map(k => k[1]));

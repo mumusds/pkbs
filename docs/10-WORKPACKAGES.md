@@ -2455,6 +2455,19 @@ T16–T23 ─► T24                 文档和发版 0.6.0
   3. `MEMORY_TTL` 的注释改成和 04 一致。
 - 不做的：00、`DESIGN-0.3.md`、13（当时的计划和试用记录）、10、12（任务记录）的逐句读；措辞和排版。
 - 文档：01、09、DEPLOY、README、CONTRIBUTING、11、12。
+- 状态：**完成**（2026-12-10）。
+  - 做了的：
+    1. 逐句读了六篇，按代码改了约五十处（读和改分给了三个助手，各管一部分，改完我看过差异、抽查了命令）：
+       - README：后台各页的名字和位置（“检查网页更新”在“系统”，分类在“分类”页）；备份里有什么；推送失败会重试；“日常使用”补上 `kb trash`、`kb repos`、`kb links`、`kb review`、`kb related`；斜杠命令表补上 `/排行`、`/回顾`。
+       - DEPLOY：对应的版本；`[tags] case_sensitive`；客户端转发哪些命令；镜像客户端重建向量要连 `.kb/mirror-state.json` 一起删；私密查找的查询词其实记在日志里；`kb eval` 的列名；验收脚本做的事；向量模型约 640 MB；`kb restore` 什么时候拒绝。
+       - 09：怎么跑测试和 CI 做什么；哪些测试在什么条件下跳过；`MockLLM`、`ServerCase` 的用法；最小例子写错了（`process_source` 返回字典、状态是 `archived`）；第 2、3 节开头写清和实际测试的差别；补了一张“别的测试文件”的表。
+       - 11、CONTRIBUTING：开发安装用 `.[dev]`；哪些文件是生成的、从哪来。01 没有要改的。
+    2. 查出一处代码和文档不一致、文档是对的：网页概览“上次备份是 N 天前”写死了 14 天，`[backup] warn_days`（默认 30）只管 `kb doctor`。改成概览也用 `warn_days`（`/v1/admin/overview` 多一个 `backup_warn_days`，0 不提醒）。
+    3. `kb/__main__.py`：建解析器的部分拆成 `build_parser()`，`main()` 调它。`tests/test_docs.py` 加 `UserFacing` 5 项：文档里 `kb 子命令 … --选项` 的选项都存在（现在查到三百多处）；toml 代码块的段和键在 `config.DEFAULTS` 里（块里没写段名时，用前面最近一处反引号里的 `[段名]`）；`make` 目标和提到的 `tests/` 文件存在；两项查法本身的例子。
+    4. `MEMORY_TTL` 的注释；`scripts/kb_sync.sh` 里指向 DEPLOY 的节号（1.5 → 2.3）；DEPLOY 第 10 节 MCP 那一句。
+    - 改坏检查：新的 `UserFacing` 放到规格提交（`3b685f8`）的旧文档上跑也全过：旧文档的错在说法上，选项、键、目标、文件名本来就对；查法本身用例子测（写错的选项、键、段名都报出来）。概览的测试 `HomeE2E.test_backup_age_uses_warn_days` 在旧代码上失败（30 和 0 两种设置下旧代码照样提醒）。
+  - 和规格不同的：多修了一处代码（概览的备份提醒），规格里只说“文档写的是有意的行为、代码没做到的，修代码”。
+  - 没验证的：外部工具的说法（QMD 的参数、Tailscale、Caddy、Ollama 的设置、显存和内存的建议）对不了代码；DEPLOY 里 systemd、launchd、cron 的片段仓库里没有对应的文件，没有试；09 第 2、3 节的计划表逐条的期望没有再核对。
 
 ---
 
