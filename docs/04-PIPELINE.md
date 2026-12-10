@@ -249,7 +249,7 @@
 
 | `opts.sensitive` | 行为 |
 |---|---|
-| `""`（默认） | `_hold_sensitive`：**不调用任何模型**。原件存进 `sources/`；正文原样写到 `review/<slug>-<id6>.md`，frontmatter 带 `held: "sensitive"`、`privacy: "local"`、`status: "draft"`、`category: "_unsorted"`，以及为之后继续处理保留的 `user_category`、`user_tags`、`user_trust`、`collections`、`note`。状态库记 `blocked_sensitive`、`privacy = local`。原因里只有打了星号的样子（`Finding.masked`：8 位以内露第 1 位，其余露前 4 位和后 2 位） |
+| `""`（默认） | `_hold_sensitive`：**不调用任何模型**。原件存进 `sources/`；正文原样写到 `review/<slug>-<id6>.md`，frontmatter 带 `held: "sensitive"`、`privacy: "local"`、`status: "draft"`、`category: "_unsorted"`，以及为之后继续处理保留的 `user_category`、`user_tags`、`user_trust`、`collections`、`note`。状态库记 `blocked_sensitive`、`privacy = local`。原因里只有打了星号的样子（`Finding.masked`：密码和 8 位以内的露第 1 位，其余露前 4 位和后 2 位；08 的 5.4） |
 | `"redact"` | `sensitive.redact`：命中片段换成 `[已打码：<类型>]`，`flags` 加 `redacted`，frontmatter 记 `redacted: <处数>`，然后照常处理 |
 | `"allow"` | 原样处理；命中的每一处记成指纹写进 `allowed_hits`（T35） |
 

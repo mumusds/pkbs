@@ -146,7 +146,7 @@ class MyTest(KBCase):
 | `injection_phrase_is_flagged_by_rules` | 规则命中的注入话术被包上可疑标记并进待确认 |
 | `long_document_middle_is_checked` | 长文档中段的注入（`MODEL-ONLY-INJECT`）也查得到（走第二次 `injection` 调用） |
 
-**`tests/test_sensitive.py`**（`ScanTest`，8 个）：`sensitive.scan`、`redact`、`injection_hits` 的纯函数测试。`id_card_needs_valid_checksum`、`bank_card_needs_luhn_and_context`、`keys`、`password_skips_placeholders`、`optional_rules_off_by_default`、`redact`、`summary_is_masked`、`injection_rules`。
+**`tests/test_sensitive.py`**（`ScanTest`，8 个）：`sensitive.scan`、`redact`、`injection_hits` 的纯函数测试。`id_card_needs_valid_checksum`、`bank_card_needs_luhn_and_context`、`keys`、`password_skips_placeholders`、`optional_rules_off_by_default`、`redact`、`summary_is_masked`、`injection_rules`。密码只露第 1 个字符、别的类型不变在 `tests/test_t62.py`；那里还钉住了“仅本地”分类没配本地模型时的几处提醒（08 第 11 节第 8 条）。
 
 **`tests/test_remind.py`**（`ParseTest`，5 个）：`remind.parse` 和 `next_due`。固定的“现在”是 2026-12-06 10:30（东八区，周日）。`dates`、`clock_only_rolls_over`、`recurring`、`no_time`、`next_due`。04 第 8 节【现有问题 10】里的三种写法（“晚上 12 点”“今天 …”“半天后”）T16 修了，用例在 `tests/vectors/remind_parse.json` 和同一文件的 `ParseRulesTest`。
 
@@ -213,7 +213,7 @@ class MyTest(KBCase):
 | `tests/test_fresh_head.py` | T37 | 常变的头部字段不写进检索文件；查找、阅读时从头部现取 |
 | `tests/test_find_tag.py` | T39 | `kb find --tag`；只改了标签时 `kb doctor` 不再提示“暂时搜不到” |
 | `tests/test_tags_remove.py` | T42 | `kb tags remove` |
-| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py`、`test_t59.py`、`test_t60.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
+| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py`、`test_t59.py`、`test_t60.py`、`test_t62.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
 
 **检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 和 `scripts/kb_sync.sh` 的评测门禁用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
 

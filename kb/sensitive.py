@@ -41,8 +41,9 @@ class Finding:
             a, b = self.secret[0] - self.start, self.secret[1] - self.start
             return re.sub(r"[\s，（）]+", " ", self.text[:a] + "****" + self.text[b:]).strip()[:80]   # 逗号和括号是 summarize 的分隔符
         t = self.text.strip().split("\n")[0]
-        if len(t) <= 8:
-            return t[:1] + "*" * (len(t) - 1)
+        if len(t) <= 8 or self.kind == "password":
+            # 密码的命中片段就是值本身：露头 4 尾 2 的话，10 位的密码只剩 4 位要猜（T62）。别的类型带公开前缀或本来就常这样打码
+            return t[:1] + "*" * min(len(t) - 1, 12)
         return t[:4] + "*" * min(len(t) - 6, 12) + t[-2:]
 
 
