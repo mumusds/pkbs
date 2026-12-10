@@ -2576,6 +2576,19 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - 扩展只在测试用的无头 Chromium 里走过，真实的 Chrome、Firefox 没有试。`chrome.storage.local` 在 Firefox 里卸载扩展会清掉，重装后第一次又是“第一次使用时信任”。
     - 每台设备第一次没解锁就存入的那一次仍然信任中心机给的公钥；网页按设计不记。
 
+### T61 Firefox 包写明会把哪些数据发出去
+
+- 现状：`web-ext lint` 有一条警告“缺 `data_collection_permissions`”。Mozilla 从 2025-11-03 起要求新上架的扩展在清单的 `browser_specific_settings.gecko.data_collection_permissions` 里声明会发到扩展以外的数据（已有的扩展“以后”也要）；Firefox 桌面版 140、安卓版 142 起由浏览器在安装时请用户同意，更早的版本要扩展自己做同意界面。我们的 Firefox 包现在 `strict_min_version` 是 128，没有这个键。
+- 依据（2026-12-10 读的）：https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/ 、https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings 、https://extensionworkshop.com/documentation/publish/add-on-policies/ 。“传输”指在扩展和本机浏览器之外处理的任何数据；没有因为“发到用户自己的服务器”或“端到端加密”而不算的说法。`none` 只能单独用，表示什么都不发。
+- 主人 2026-12-10 说：需要主人定的，先想清楚、给出建议，再按建议做。建议和理由：
+  1. `required` 写 `websiteContent`（存整页、存选中的部分、存图片：页面上看得到的文字和图片）、`browsingActivity`（存为网址：网址和标题）、`authenticationInfo`（保险箱：密码类内容，发出去的是密文）。前两样是扩展的本职，不同意就没法用。
+  2. 保险箱那一项放 `required` 而不是 `optional`：放 `optional` 就得在 Firefox 里另做“同意后才能用保险箱”的按钮和判断，这些代码这里没有 Firefox 测不了；宁可多声明，不少声明。以后上架商店、想让安装时的提示轻一点，再挪到 `optional` 并加那个按钮。
+  3. `strict_min_version` 提到 `140.0`：140 起浏览器自己请用户同意，扩展不用自己做同意界面；128 的长期支持版 2025-09-16 已经停止更新，140 的也在 2026-09 停了，现在的长期支持版是 153（https://endoflife.date/firefox ），提到 140 不会挡住还在受支持的 Firefox。安卓不单独写（现在不上架安卓）。
+- 改法：`extension/manifest.firefox.json`；Chromium 的包不变。扩展版本仍是 0.3.3（还没发过）。
+- 测试：`tests/test_extension_build.py` 核对 Firefox 清单的 `gecko`；`web-ext lint` 那项（装了 `web-ext` 才跑）多核对：没有 `MISSING_DATA_COLLECTION_PERMISSIONS`，也没有和最低版本有关的警告。
+- 文档：07 第 5 节的表和第 6 节、扩展的 README、DEPLOY 5.3 和第 10 节、08 的 Firefox 清单一行、12。
+- 状态：未开始。
+
 ## 每个任务的完成定义
 
 1. 规格里的行为都实现了，或者明确写出了没实现的部分和原因。
