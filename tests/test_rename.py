@@ -170,3 +170,31 @@ class SyncScriptEnvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildTestStepTest(unittest.TestCase):
+    """发版脚本跑测试那一步：输出写进文件，没通过时把最后几十行打出来（以前整个丢掉，看不出是哪一项）。"""
+
+    def test_failure_shows_tail_and_log(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "out.log"
+            cmd = [sys.executable, "-c", "import sys\nfor i in range(100): print('第', i, '行')\nprint('FAIL: test_x'); sys.exit(1)"]
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                    self.assertRaises(SystemExit) as cm:
+                br.run_tests(dict(os.environ), cmd=cmd, log=log)
+            self.assertIn(str(log), str(cm.exception.code))
+            self.assertIn("FAIL: test_x", err.getvalue())
+            self.assertNotIn("第 0 行", err.getvalue())                  # 只打最后 60 行
+            self.assertIn("第 0 行", log.read_text(encoding="utf-8"))     # 文件里是全部
+
+    def test_success_is_quiet(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                br.run_tests(dict(os.environ), cmd=[sys.executable, "-c", "print('ok')"], log=Path(d) / "out.log")
+            self.assertNotIn("ok\n", out.getvalue())

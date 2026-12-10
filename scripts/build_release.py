@@ -52,6 +52,18 @@ def run(cmd: list[str], **kw) -> None:
     subprocess.run(cmd, check=True, **kw)
 
 
+def run_tests(env: dict[str, str], cmd: list[str] | None = None, log: Path | None = None) -> None:
+    """跑全部测试。输出写进文件，不刷屏；没通过时打印最后 60 行和文件位置再退出，免得看不出是哪一项。"""
+    cmd = cmd or [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    log = log or Path(tempfile.gettempdir()) / "pkbs-build-tests.log"
+    print("＞", " ".join(str(c) for c in cmd), f"（输出在 {log}）", flush=True)
+    with open(log, "w", encoding="utf-8") as f:
+        rc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, env=env).returncode
+    if rc:
+        print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]), file=sys.stderr)
+        sys.exit(f"[错误] 测试没有全部通过，完整输出在 {log}")
+
+
 def files() -> list[Path]:
     out = []
     for name in INCLUDE:
@@ -109,8 +121,7 @@ def main() -> None:
             print("（带浏览器端到端测试）")
         else:
             print("（浏览器端到端测试没有跑：没有 tests/test_e2e.py，或没有 Node 的 Playwright）")
-        run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        run_tests(env)
         print("全部测试通过")
 
     DIST.mkdir(exist_ok=True)

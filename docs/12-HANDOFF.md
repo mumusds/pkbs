@@ -130,6 +130,7 @@
 - 状态库 `meta` 里先读后写的键：用 `Store.meta_update`，或者写入方都在写入锁里（03 第 7.1 节）。测“跨进程不丢更新”要让两个进程真的重叠：每个进程只写一两百次时，旧代码也测不出来（T55 用了 1500 次）。测试里写死了旧行为的（T55 之前 `test_trash` 断言放回后是 `status: review`），先对文档确认哪边对，再改测试。
 - `mock.patch("kb.server.time.sleep")` 换掉的是 `time` 模块本身的 `sleep`（`kb.server.time` 就是 `time`），测试自己调的 `time.sleep` 也一起没了。测试里要真的等一会儿，用 `threading.Event().wait(秒)`（T58）。
 - 新建的 `.kb/`、状态库、备份包只给属主（T58，`config.private_dir`、`private_file`）。测试里自己 `mkdir` 出来的 `.kb/` 是 0755，`kb doctor` 会多一条“状态目录别的用户也能进”的警告；数警告条数的测试要么用 `Store` 建目录，要么先 `chmod 700`。
+- `make build` 里跑测试那一步以前把输出整个丢掉。T58 之后第一次 `make build` 在这一步失败过一次，看不出是哪一项；同一棵树上全量浏览器测试、再跑一次 `make build` 都过了，没有再出现。现在输出在系统临时目录的 `pkbs-build-tests.log`，失败时打印最后 60 行（`build_release.run_tests`）。再遇到时先看那个文件，多半是某个浏览器测试偶尔超时。
 - 浏览器测试里要快进时间：`await page.clock.install()`，再 `page.clock.fastForward('04:00')`。在页面加载、列表画好之后再装，装完再 `reload` 会让主页的快捷入口一直出不来（T58 的 `vault_idle`）。
 
 ## 6. 还没验证、欠着的事

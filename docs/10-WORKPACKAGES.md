@@ -2507,6 +2507,7 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - 并发登录的测试里，慢的令牌查询用 `threading.Event().wait`：`mock.patch("kb.server.time.sleep")` 换掉的是整个 `time` 模块的 `sleep`，第一次写时连测试自己的等待也被换掉，旧代码碰巧也通过了。
     - `kb restore` 恢复出来的 `.kb/` 目录也设成 0700（规格只说“同样”）：恢复是新建的库，和 `kb init` 一致。
     - README 顺手补了 T55–T57 的条目（那三个任务当时没写进“0.7.0 之后”）。
+    - 规格外多做了一件：合并后 `make build` 在跑测试那一步失败过一次，脚本把输出丢掉了，看不出是哪一项；同一棵树上全量浏览器测试和再跑一次 `make build` 都过了。把这一步改成 `build_release.run_tests`：输出写进系统临时目录的 `pkbs-build-tests.log`，失败时打印最后 60 行；`tests/test_rename.py` 加了两项。
   - 没验证的：
     - Windows：权限位不起作用，代码在那里跳过；没有 Windows 环境，没跑过。
     - 已有的库升级后不会自动收紧权限，只有 `kb doctor` 提醒；主人自己的库没有跑过 `kb doctor`。
