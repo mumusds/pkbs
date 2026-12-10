@@ -152,3 +152,37 @@ def find_config(explicit: str | None) -> Config:
         if (d / "kb.toml").is_file():
             return Config(d / "kb.toml")
     raise SystemExit("[错误] 找不到 kb.toml：在知识库目录下运行，或用 --config / KB_CONFIG 指定。")
+
+
+# ---- 只有自己能读的目录和文件（T58，08 第 11.1 节第 19 条） ----
+# 状态库里有令牌的哈希，备份包里是整个库，.kb/ 下还有回收站和上传的文件。新建时就只给属主；
+# 已有的不改权限（可能有人有意这样设），由 kb doctor 提醒。Windows 不看这些权限位，跳过。
+
+def private_dir(path: Path) -> Path:
+    """目录不存在时建成 0700（上级目录照常建）。"""
+    if not path.is_dir():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+    return path
+
+
+def private_file(path: Path) -> Path:
+    """文件不存在时建一个空的 0600 文件，之后照常打开、写入，权限不变。"""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        pass
+    return path
+
+
+def shared_with_others(path: Path) -> bool:
+    """别的用户能读或能进（POSIX 的组和其他人的权限位）。不存在或是 Windows 时为假。"""
+    if os.name != "posix":
+        return False
+    try:
+        return bool(path.stat().st_mode & 0o077)
+    except OSError:
+        return False

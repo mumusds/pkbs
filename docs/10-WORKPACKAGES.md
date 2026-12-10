@@ -2493,7 +2493,25 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 不做（要主人定，或改动大）：第 4 条（拦下原因里露的几个字符）、第 8 条、第 9 条（b）DNS 重绑定、第 12、13 条（保险箱信任中心机的部分）。
 - 测试：每条修法一个测试，在旧代码上要失败（第 5 条是新加的核对，旧代码本来就符合）。
 - 文档：08 第 11 节、03（文件权限）、DEPLOY（备份和权限）、12。
-- 状态：未开始。
+- 状态：**完成**（2026-12-10）。
+  - 做了的：
+    1. `App.login`：检查时追加这次的时间（占名额），令牌对了再去掉；队列空了删掉这个地址；表超过 5000 个地址时清掉 5 分钟内没有失败的。
+    2. `search.find` 私密查找只记 `device`、`private`、`mode`、`fallback`、`ms`，`query` 是空串；`search.read` 读私密文档只记 `{"read": "", "private": true}`。`stats.compute` 的“常读的文档”不算没有路径的阅读，也不列私密文档（旧日志里还有路径）。
+    3. `config.private_dir`、`private_file`、`shared_with_others`。`Store` 新建 `.kb/`（0700）和状态库（0600，WAL、SHM 跟着）；`kb init` 建 `.kb/` 用 0700；`backup.create` 新建的备份目录 0700，包先以 0600 建空文件再用 `tarfile.open(fileobj=…)` 写；`backup.restore` 写状态库前先建成 0600，写完把状态库设 0600、所在目录设 0700（目录就是知识库目录时不动）。
+    4. `doctor.check_private`：`.kb/` 或备份目录别人能进时各一条警告，建议 `chmod 700 <目录>`。`doctor.check_push`：明文 `http://` 发到本机、局域网（含 `.local`、`.lan`、单段主机名）、Tailscale（100.64.0.0/10、`*.ts.net`）以外的地址时警告；地址里带 `{text}`/`{title}` 又没设 `content = "hint"` 时一条说明。两项都在 `check_library` 的备份提醒后面。
+    5. 用 `npm pack` 取了 `libsodium-sumo@0.8.4`、`libsodium-wrappers-sumo@0.8.4`：仓库里的 `sodium.js` 第 3 行、第 5 行和 `dist/modules-sumo/` 的两个文件逐字节相同，两份副本一样。哈希和重新核对的办法记在 `tests/test_t58.py` 的 `SodiumTest`。
+    6. `app.js`：`armVault()` 重新计 `VAULT_IDLE`（5 分钟）；解锁时和 `unlockVault()` 直接返回钥匙时都调它。
+    7. 08 第 11 节：第 15、17、18、19、22 条和 F2 标【T58 已修】或【已修】，第 21 条标【T58 已修提示】；开头一句写明 T58 之后仍然成立的是第 4、8、9（b）、12、13 条。另改了 08 的 1.3、2.4、4.4、7.8、8.2，03 的 1.2，04 的查询日志一步，06 的 4.3 和函数表，02 的 `config`、`store`、`doctor` 三行，DEPLOY 7.1 和查询统计一段，README“0.7.0 之后”（补了 T55–T58 用户看得到的变化）。
+    - 测试：`tests/test_t58.py` 15 项（权限那组只在 POSIX 上跑）；`tests/test_e2e.py` 的 `VaultIdleE2E` 1 项（Playwright 的假时钟快进 4、3、2.5 分钟）。放到规格提交（`ee20535`）的旧代码上：除了 `SodiumTest`（新加的核对，旧代码本来就符合），全部失败或出错；保险箱那项在旧代码上是第 7 分钟已经锁了。
+  - 和规格不同的：
+    - 并发登录的测试里，慢的令牌查询用 `threading.Event().wait`：`mock.patch("kb.server.time.sleep")` 换掉的是整个 `time` 模块的 `sleep`，第一次写时连测试自己的等待也被换掉，旧代码碰巧也通过了。
+    - `kb restore` 恢复出来的 `.kb/` 目录也设成 0700（规格只说“同样”）：恢复是新建的库，和 `kb init` 一致。
+    - README 顺手补了 T55–T57 的条目（那三个任务当时没写进“0.7.0 之后”）。
+  - 没验证的：
+    - Windows：权限位不起作用，代码在那里跳过；没有 Windows 环境，没跑过。
+    - 已有的库升级后不会自动收紧权限，只有 `kb doctor` 提醒；主人自己的库没有跑过 `kb doctor`。
+    - 推送地址的判断只看主机名和 IP 的字面，不解析域名（解析出内网地址的域名会被当成外面的地址提醒一次）。
+    - 浏览器里保险箱的续期只在无头 Chromium 里用假时钟试过；真实浏览器在后台标签页里的定时器会被节流，到点可能晚一些才锁。
 
 ## 每个任务的完成定义
 

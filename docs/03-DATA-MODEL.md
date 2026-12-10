@@ -42,12 +42,14 @@
 
 状态库所在的目录（`cfg.path("state").parent`）。整个目录在 `.gitignore` 里。
 
+新建时目录是 0700、`state.db` 是 0600（`-wal`、`-shm` 跟着它），只给属主（T58，`config.private_dir`、`private_file`；`kb init`、`Store`、`kb restore` 都这样建）。已有的目录不改权限，别人能进时 `kb doctor` 提醒。
+
 | 路径 | 是什么 | 谁写 | 备份 |
 |---|---|---|---|
 | `state.db`（及 `-wal`、`-shm`） | SQLite 状态库，见第 5 节 | `kb/store.py` | 是（用 SQLite 在线备份取快照，不直接拷文件） |
 | `state.db.bak-v<旧版本号>` | 升级表结构前另存的旧库 | `Store._migrate` | 否 |
 | `settings.json` | 网页后台改的设置（`pipeline` 阈值、`categories` 和回收站的 `trash.keep_days`），优先于 `kb.toml` | `Config.save_overlay` | 是 |
-| `queries.jsonl` | 查询日志，每次查找和阅读各一行 | `search.log_query` | 否 |
+| `queries.jsonl` | 查询日志，每次查找和阅读各一行。私密查找只记次数（词记成空串），读私密文档不记路径（T58） | `search.log_query` | 否 |
 | `write.lock`、`sync.lock` | 两把跨进程锁，内容是“谁占着” | `manage.write_lock` | 否 |
 | `uploads/<令牌名>/` | 上传的文件（`<内容哈希前 8 位>/<原文件名>`，T41）和扩展送来的页面（`page-<sha16>.html`）；处理完即删（空了的哈希子目录一起删）。结果是 `failed` 或 `blocked_private` 的上传文件留着等重试，条目还是这两种状态就一直不清；其余残留的超过 `keep_uploads_days` 天由 `manage.cleanup` 删 | `server.App._save_upload, add` | 否 |
 | `tmp-<条目 ID>/`、`tmp-refresh-<条目 ID>a\|b/`、`tmp-reprocess-<条目 ID>/` | 转换时的临时目录，超过 1 小时被清理 | `convert.convert_url`（目录由 `pipeline._process_source`、`refresh`、`manage._reconvert` 给） | 否 |

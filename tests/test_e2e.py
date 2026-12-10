@@ -1306,6 +1306,29 @@ class TagSearchE2E(HomeCase):
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class VaultIdleE2E(HomeCase):
+    """T58（08 F2）：网页里解锁的保险箱 5 分钟不用才锁，用一次续 5 分钟。"""
+
+    extra_toml = ServerCase.extra_toml + "[vault]\nweb_unlock = true\n"
+
+    def test_relocks_after_idle_not_after_unlock(self):
+        from kb import vault
+        password = "correct horse battery"
+        try:
+            rec, _, _ = vault.create(password)
+        except Exception as e:
+            self.skipTest(str(e))
+        self.assertEqual(self.call("POST", "/v1/vault/init", rec)[0], 200)
+        item = {**vault.seal(rec["pubkey"], vault.new_id(), "hunter2"), "label": "VPN"}
+        self.assertEqual(self.call("POST", "/v1/vault/items", item)[0], 200)
+        self.upload("a.md", self.doc(), no_llm=True, category="dev")         # 空库的主页没有快捷入口
+        out = self.run_case("vault_idle", as_="admin", password=password)
+        self.assertEqual(out["first"], {"prompted": True, "text": "hunter2"})
+        self.assertEqual(out["second"], {"prompted": False, "text": "hunter2"})
+        self.assertEqual((out["after4"], out["after7"], out["afterIdle"]), (True, True, False))
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
 class WebFixE2E(HomeCase):
     """T56：抽屉里没有正文的说明、图片的来源页面、后台详情的代码段数、“已入库”的标签提示。"""
 

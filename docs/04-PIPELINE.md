@@ -629,7 +629,7 @@ keywords: […]
    | `link_dead` 为真 | `link_dead` | 0.9 |
 
 10. 过滤备忘（见 2.11）；`days` 按 `updated_at` 或 `captured_at` 筛；`newest` 按日期倒序；截到 `n` 条。
-11. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。带标签的另记 `tag`；只按标签列出的（`mode` 是 `tag`）不记 `query`，不算一次查询。
+11. 每次查询往 `.kb/queries.jsonl` 记一行（`log_query`），`kb stats` 和 `kb eval suggest` 用。带标签的另记 `tag`；只按标签列出的（`mode` 是 `tag`）不记 `query`，不算一次查询。私密查找（T58）只记 `device`、`private: true`、`mode`、`fallback`、`ms`，`query` 记成空串，不记分类、类型、标签、命中；`search.read` 读私密文档只记 `{"read": "", "private": true}`。
 
 `search.read(cfg, store, spec)`：`spec = 引用[:起始行[:行数]]`。引用可以是文档 ID 的前 4–10 位、相对路径或 `qmd://…`。不带行号只返回流程卡（跳过 frontmatter，到 `raw_start_line` 为止）；`--raw` 从 `raw_start_line` 起读 120 行；带起始行默认读 80 行；一次最多 2000 行。路径必须落在索引目录里（防 `../`）。私密文档要 `allow_private`。原链接失效（头部 `link_dead`，或状态库里是 `gone`）时结果带 `link_dead`，每次都提示。〔T37〕结果另带头部里的 `note stars pushed_at archived stale`（有值的）；`format_read` 在读到流程卡时（起始行在 `raw_start_line` 之前）把它们写进第一行的说明（“项目：★… · 最近提交 … · 作者已归档”“用户备注：…”），不加进正文，行号不变。
 

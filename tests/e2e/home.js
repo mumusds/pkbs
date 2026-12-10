@@ -26,6 +26,38 @@ async function login(page, job) {
 }
 
 const CASES = {
+  /* T58（08 F2）：网页里解锁保险箱后，5 分钟不用才锁上；每用一次重新计时。用 Playwright 的假时钟快进 */
+  async vault_idle(page, job) {
+    const out = {};
+    await page.reload(); await page.waitForSelector('.quick button');      // 库里有文档时才有快捷入口
+    await page.click('.quick button[data-cmd="加密"]');
+    await page.waitForSelector('.vrow');
+    await page.clock.install();                   // 列表出来之后再换时钟：解锁的计时在这之后才开始
+    const unlocked = () => page.evaluate(() => !!vaultKeys);
+    const view = async () => {
+      await page.click('.vrow button:has-text("查看")');
+      const asked = await page.waitForSelector('input[aria-label="主密码"], pre.secret', { timeout: 60000 });
+      const prompted = await asked.evaluate(e => e.tagName === 'INPUT');
+      if (prompted) {
+        await page.fill('input[aria-label="主密码"]', job.password);
+        await page.click('.dialog button:has-text("解锁")');
+        await page.waitForSelector('pre.secret', { timeout: 60000 });
+      }
+      const text = await page.textContent('pre.secret');
+      await page.click('.dialog button:has-text("关闭")');
+      await page.waitForSelector('pre.secret', { state: 'detached' });
+      return { prompted, text };
+    };
+    out.first = await view();                     // 输主密码解锁
+    await page.clock.fastForward('04:00');
+    out.after4 = await unlocked();
+    out.second = await view();                    // 第 4 分钟又用了一次：不用再输
+    await page.clock.fastForward('03:00');        // 离解锁 7 分钟，离上次用 3 分钟
+    out.after7 = await unlocked();
+    await page.clock.fastForward('02:30');        // 离上次用 5 分半
+    out.afterIdle = await unlocked();
+    return out;
+  },
   /* T40：输入框里打 # 选标签；按标签列出、在标签里找；没有结果时的下一步；阅读区里点标签 */
   /* T44：认标签和服务器一样，ReAct 和 React 是两个 */
   async tag_norm(page, job) {

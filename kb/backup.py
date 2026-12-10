@@ -24,7 +24,7 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from .config import Config
+from .config import Config, private_dir, private_file
 from .search import KBError
 from .store import Store
 
@@ -50,8 +50,7 @@ def _members(cfg: Config, with_sources: bool) -> list[Path]:
 def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool = True,
            keep: int | None = None, check: bool = True) -> dict[str, Any]:
     """做一份备份。check：写完后验证一遍这个包能不能用来恢复（见 verify）；验证没过时包留着，旧备份这次不清理。"""
-    dest_dir = backup_dir(cfg, out)
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_dir = private_dir(backup_dir(cfg, out))       # 新建的备份目录 0700（T58）
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{PREFIX}{stamp}.tar.gz"
     tmp = dest.with_name(dest.name + ".part")
@@ -77,7 +76,8 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
         snap = Path(td) / "state.db"
         store.backup_to(snap)                   # 用 SQLite 的在线备份取一份一致的快照，服务不用停
         try:
-            with tarfile.open(tmp, "w:gz") as tar:
+            # 包里是整个库加状态库：写的时候就只给自己读写（T58），不是写完再改
+            with open(private_file(tmp), "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
                 data = json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8")
                 info = tarfile.TarInfo("backup.json")
                 info.size, info.mtime = len(data), int(time.time())
@@ -440,6 +440,7 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
                     or (dest != root and root not in dest.parents):
                 raise KBError(f"备份里有不该出现的条目：{m.name}，已停止，没有写入任何文件")
         root.mkdir(parents=True, exist_ok=True)
+        state_name = str(manifest.get("state") or ".kb/state.db")
         for m in members:
             if m.name == "backup.json":
                 continue
@@ -448,10 +449,16 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
                 dest.mkdir(parents=True, exist_ok=True)
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
+            if m.name == state_name:            # 状态库一写出来就只给自己（T58）
+                private_file(dest)
             with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
                 shutil.copyfileobj(fsrc, fdst)
             os.utime(dest, (m.mtime, m.mtime))
-    state = root / str(manifest.get("state") or ".kb/state.db")
+    state = root / state_name
     for extra in (state.with_name(state.name + "-wal"), state.with_name(state.name + "-shm")):
         extra.unlink(missing_ok=True)           # 覆盖恢复时，旧库留下的日志文件不能和新库混用
+    if os.name == "posix" and state.is_file():  # 恢复出来的 .kb/ 和状态库只给自己（T58），和新建的一样
+        state.chmod(0o600)
+        if state.parent != root:                # 状态库放在知识库目录本身时，不动知识库目录
+            state.parent.chmod(0o700)
     return {"root": str(root), "manifest": manifest, "files": sum(m.isfile() and m.name != "backup.json" for m in members)}

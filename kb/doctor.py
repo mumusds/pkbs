@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import time
 import urllib.error
+from pathlib import Path
 from typing import Any
 
 from .config import Config
@@ -358,6 +360,8 @@ def check_library(cfg: Config, rep: Report) -> None:
                 rep.warning(f"上次备份的文件已经不在原处（{prev.get('file')}）", "如果不是你移走的，重新运行 kb backup")
             else:
                 rep.ok(f"上次备份 {days:.0f} 天前：{prev.get('file')}")
+    check_private(cfg, rep, backup.backup_dir(cfg))
+    check_push(cfg, rep)
     baks = sorted(cfg.path("state").parent.glob("state.db.bak-v*"))
     if baks:
         rep.info(f"状态库升级时留下的旧库备份：{'、'.join(b.name for b in baks)}（在 {baks[0].parent}，确认一切正常后可以删掉）")
@@ -365,6 +369,45 @@ def check_library(cfg: Config, rep: Report) -> None:
     if host in ("0.0.0.0", "::"):
         rep.warning("[serve] host 设成了监听所有网卡。如果这台机器有公网地址，服务会直接暴露在明文 HTTP 上。",
                     "改成 Tailscale 地址，或保持 127.0.0.1 并在前面加 HTTPS 反向代理")
+
+
+def check_private(cfg: Config, rep: Report, backups: Path) -> None:
+    """状态目录、备份目录别的用户能不能进（T58，08 第 11.1 节第 19 条）。新建的已经只给自己，旧的只提醒。"""
+    from .config import shared_with_others
+    state_dir = cfg.path("state").parent
+    if state_dir != cfg.root and shared_with_others(state_dir):
+        rep.warning(f"状态目录 {state_dir} 别的用户也能进（里面有令牌的哈希、回收站、上传的文件、查询记录）",
+                    f"chmod 700 {shlex.quote(str(state_dir))}")
+    if backups.is_dir() and backups != cfg.root and shared_with_others(backups):
+        rep.warning(f"备份目录 {backups} 别的用户也能进（备份包里是整个库和状态库）", f"chmod 700 {shlex.quote(str(backups))}")
+
+
+def _plain_ok(host: str) -> bool:
+    """明文 http 推送到这些地方不提醒：本机、局域网、Tailscale（它自己加密）。"""
+    import ipaddress
+    host = host.strip("[]").lower()
+    if host == "localhost" or host.endswith((".local", ".lan", ".ts.net")) or "." not in host and ":" not in host:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip.is_link_local or ip in ipaddress.ip_network("100.64.0.0/10")
+
+
+def check_push(cfg: Config, rep: Report) -> None:
+    """提醒的推送地址：明文 http 发到外面、全文放在网址里（T58，08 第 11.1 节第 21 条）。"""
+    import urllib.parse
+    from . import remind
+    url = remind.webhook(cfg)
+    if not url:
+        return
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() == "http" and not _plain_ok(parts.hostname or ""):
+        rep.warning(f"提醒的推送地址是明文 http（{parts.hostname}）：提醒的内容在网上明文传", "换成 https 开头的地址")
+    if ("{text}" in url or "{title}" in url) and cfg["remind"].get("content") != "hint":
+        rep.info("推送地址里带 {text}：提醒的全文放在网址里，推送服务的访问日志里会留着。"
+                 '不想这样可以在 [remind] 里设 content = "hint"，只推“你有一条提醒到期了”')
 
 
 def check_sharing(cfg: Config, rep: Report) -> None:

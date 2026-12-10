@@ -233,7 +233,8 @@ class App:
         raise KBError("缺少令牌", 401)
 
     def login(self, token: str, ip: str) -> tuple[str, dict[str, Any]]:
-        """用令牌换一个登录会话。同一地址 5 分钟内最多失败 10 次。"""
+        """用令牌换一个登录会话。同一地址 5 分钟内最多失败 10 次。
+        检查时就占一个名额，令牌对了再还回去（T58）：同时来几十个请求也超不过 10 次。"""
         now = time.monotonic()
         with self._lock:
             q = self._login_fail.setdefault(ip, collections.deque())
@@ -241,12 +242,20 @@ class App:
                 q.popleft()
             if len(q) >= 10:
                 raise KBError("尝试次数过多，请 5 分钟后再试", 429)
+            q.append(now)
+            if len(self._login_fail) > 5000:          # 不让这张表无限长大：去掉 5 分钟内没有失败的地址
+                self._login_fail = {k: v for k, v in self._login_fail.items() if v and now - v[-1] <= 300}
         row = self.store.token_by_sha(hashlib.sha256(token.strip().encode()).hexdigest()) if token else None
         if not row:
-            with self._lock:
-                q.append(now)
             time.sleep(0.4)
             raise KBError("令牌无效", 401)
+        with self._lock:
+            try:
+                q.remove(now)
+            except ValueError:
+                pass
+            if not q and self._login_fail.get(ip) is q:
+                del self._login_fail[ip]
         sid = secrets.token_urlsafe(32)
         self.store.session_add(hashlib.sha256(sid.encode()).hexdigest(), row["name"],
                                float(self.scfg.get("session_days", 30)) * 86400)

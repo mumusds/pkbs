@@ -231,9 +231,10 @@ async function api(method, path, body)
 |---|---|---|
 | `URL_RE`、`REPO_RE` | 取链接；判断是不是 GitHub 仓库地址 | — |
 | `CMDS` | 命令表，第 3.3 节。在 `rules.js` 里 | — |
-| `vaultLib`、`vaultKeys`、`vaultTimer`、`vaultUntil` | 保险箱模块状态，第 4 节 | — |
+| `vaultLib`、`vaultKeys`、`vaultTimer`、`vaultUntil`、`VAULT_IDLE` | 保险箱模块状态，第 4 节 | — |
 | `loadVault()` | 按需加载 `/sodium.js`、`/vault.js` | 静态文件 |
 | `lockVault()` | 丢掉内存里的密钥 | — |
+| `armVault()` | 重新计 5 分钟，到点上锁（T58） | — |
 | `askSecret(title, help, fields, okLabel)` | 带若干输入框的对话框，返回各框的值或 `null` | — |
 | `unlockVault()` | 输主密码、解出密钥（仅 `web_unlock` 开时走到） | `GET /v1/vault?keys=1` |
 | `createVault()` | 设主密码、建保险箱、显示恢复码 | `POST /v1/vault/init` |
@@ -731,10 +732,10 @@ POST /v1/find {
 
 ### 4.3 内存里密钥的生命周期
 
-- `unlockVault()`：`vaultKeys` 有值就直接返回。否则 `GET /v1/vault?keys=1` 取记录 → `askSecret` 问主密码 → `Vault.unlock(record, 密码)`（Argon2id 在本页计算，几百毫秒到几秒）→ 得到 `{ak, sk, pk, pubkeyChanged}`。
+- `unlockVault()`：`vaultKeys` 有值就重新计时（`armVault()`）并直接返回。否则 `GET /v1/vault?keys=1` 取记录 → `askSecret` 问主密码 → `Vault.unlock(record, 密码)`（Argon2id 在本页计算，几百毫秒到几秒）→ 得到 `{ak, sk, pk, pubkeyChanged}`。
 - `pubkeyChanged` 为真（服务器上的公钥和私钥算出来的对不上）时弹红色提示“可能被人换过”，但仍然解锁。
-- 密钥存在模块变量 `vaultKeys` 里，同时 `vaultTimer = setTimeout(lockVault, 5 分钟)`。
-  **计时从解锁那一刻算，中途使用不会续期**（对话框文案写的是“5 分钟不用自动锁上”，实际是解锁满 5 分钟就锁）。
+- 密钥存在模块变量 `vaultKeys` 里，`armVault()` 设 `vaultTimer = setTimeout(lockVault, VAULT_IDLE)`（5 分钟）。
+  解锁时和之后每次 `unlockVault()` 直接返回钥匙时都调 `armVault()`，重新计时：5 分钟不用才锁，和对话框里说的一样（T58，08 F2）。
 - `lockVault()`：`vaultKeys = null`，清定时器。JS 无法真正擦除内存，旧的 `Uint8Array` 等垃圾回收。
 - 手动上锁：解锁后保险箱列表标题行出现“锁上”按钮；头像菜单里也有“立即锁上保险箱”，旁边是离自动上锁还有多久（`vaultUntil`）。
 - 密钥**不写入**任何存储（localStorage、IndexedDB、Cookie 都没有）。刷新、关闭页面即丢失。

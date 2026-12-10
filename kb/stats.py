@@ -87,7 +87,8 @@ def compute(cfg: Config, store: Any, days: float = 30, top: int = 10) -> dict[st
     unread = Counter(_norm(r["query"]) for r in searches
                      if r.get("hits") and id(r) not in useful_ids and _norm(r["query"]) not in useful_words)
     asked = Counter(_norm(r["query"]) for r in searches)
-    read_docs = Counter(ref_to_id.get(r["read"], r["read"]) for r in reads)
+    hidden = {i for i, r in docs.items() if r["privacy"] == "local"}      # 私密文档不进“常读的文档”（T58；旧日志里还有路径）
+    read_docs = Counter(d for d in (ref_to_id.get(r["read"], r["read"]) for r in reads if r["read"]) if d not in hidden)
     hit_docs = Counter(h for r in searches for h in r.get("hits") or [])
     touched = set(read_docs) | set(hit_docs)
     cold = sorted((r for i, r in docs.items() if i not in touched and r["privacy"] != "local"

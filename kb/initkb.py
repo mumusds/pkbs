@@ -126,7 +126,7 @@ def run(args: argparse.Namespace) -> int:
         made.append("kb.toml")
     for d in DIRS:
         if not (root / d).is_dir():
-            (root / d).mkdir(parents=True)
+            (root / d).mkdir(parents=True, mode=0o700 if d == ".kb" else 0o777)    # .kb/ 只给自己（T58）
             made.append(d + "/")
     if not (root / ".gitignore").exists():
         (root / ".gitignore").write_text(GITIGNORE, encoding="utf-8")

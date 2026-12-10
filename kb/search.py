@@ -342,6 +342,9 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                **({"tag": names[0] if len(names) == 1 else names} if tags else {})}
         if mode == "tag":
             del rec["query"]          # 只按标签列出不是一次查询：不进 kb stats 的“查过的词”，也不进 kb eval suggest
+        if private:                   # 私密查找只记次数（T58）：词、分类、标签、命中都不写进日志
+            rec = {"device": device, "private": True, "mode": mode, "fallback": fell_back, "ms": rec["ms"],
+                   **({"query": ""} if "query" in rec else {})}
         log_query(cfg, rec)
     out: dict[str, Any] = {"mode": mode, "collection": coll, "results": results}
     if tags:
@@ -452,7 +455,8 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
     count = max(1, count if whole else min(count, 2000))      # 读全文时不截断
     end = min(total, start + count - 1)
     rel = path.relative_to(cfg.path("ready_private") if private else cfg.path("ready")).as_posix()
-    log_query(cfg, {"device": device, "read": rel, "lines": [start, end]})
+    log_query(cfg, {"device": device, "read": "", "private": True} if private else     # 私密文档不记路径（T58）
+              {"device": device, "read": rel, "lines": [start, end]})
     out = {"ref": rel, "private": private, "start": start, "end": end, "total": total, "card_lines": card_end,
            "text": "\n".join(lines[start - 1:end])}
     mid = re.search(r"^\s*id:\s*\"?([0-9a-f]{10})\b", head, re.MULTILINE)

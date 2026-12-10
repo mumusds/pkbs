@@ -213,7 +213,7 @@ class MyTest(KBCase):
 | `tests/test_fresh_head.py` | T37 | 常变的头部字段不写进检索文件；查找、阅读时从头部现取 |
 | `tests/test_find_tag.py` | T39 | `kb find --tag`；只改了标签时 `kb doctor` 不再提示“暂时搜不到” |
 | `tests/test_tags_remove.py` | T42 | `kb tags remove` |
-| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
+| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
 
 **检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 和 `scripts/kb_sync.sh` 的评测门禁用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
 
@@ -236,7 +236,7 @@ class MyTest(KBCase):
 > - 跳过的条件多一样：没装 `trafilatura` 也跳过。要用检索的流程用 `HomeFlowE2E.fake_qmd` 顶替 `qmd`，不跳过。
 > - `TagsPageTest` 的用例合在 `AdminE2E` 里；另有 `ext_popup.js` 和后来加的几个类（第 6.3 节）。
 >
-> 现在的类和脚本：`ExtCodeE2E`（`ext_code.js`）、`ExtPopupE2E`（`ext_popup.js`）、`ExtensionE2E`（`extension.js`）；主页的 `HomeE2E`、`HomeFlowE2E`、`TagSearchE2E`、`BrowseE2E`、`RelatedE2E`、`ReviewE2E`、`IdemE2E`（`home.js`）；后台的 `AdminE2E`、`WebFixE2E`（`admin.js`）；`TrashE2E` 两个都用（主页的撤销、后台的回收站页）。
+> 现在的类和脚本：`ExtCodeE2E`（`ext_code.js`）、`ExtPopupE2E`（`ext_popup.js`）、`ExtensionE2E`（`extension.js`）；主页的 `HomeE2E`、`HomeFlowE2E`、`TagSearchE2E`、`BrowseE2E`、`RelatedE2E`、`ReviewE2E`、`IdemE2E`、`VaultIdleE2E`（`home.js`）；后台的 `AdminE2E`、`WebFixE2E`（`admin.js`）；`TrashE2E` 两个都用（主页的撤销、后台的回收站页）。
 
 ### 2.1 现状
 

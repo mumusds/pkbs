@@ -445,6 +445,7 @@ const REPO_RE = /^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i;
 const exactTags = () => (state.me && state.me.case_sensitive_tags) || TAG_EXACT;
 /* ---------- 保险箱：加密库只在用到时加载；主密码和明文不离开这个页面 ---------- */
 let vaultLib = null, vaultKeys = null, vaultTimer = 0, vaultUntil = 0;
+const VAULT_IDLE = 5 * 60000;
 function loadVault() {
   if (!window.isSecureContext) return Promise.reject(new Error('保险箱要求页面通过 HTTPS 或 localhost 打开（否则浏览器不提供加密功能）'));
   const one = src => new Promise((ok, bad) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => bad(new Error('加密库加载失败')); document.head.append(el); });
@@ -458,16 +459,21 @@ async function askSecret(title, help, fields, okLabel) {
   const ok = await dialog(title, h('div', { class: 'stack' }, help ? h('p', {}, help) : null, inputs), [{ label: '取消', value: false }, { label: okLabel || '确定', value: true, cls: 'primary' }]);
   return ok ? inputs.map(i => i.value) : null;
 }
+/* 解锁后 5 分钟不用就锁上：每用一次重新计时（T58，08 F2） */
+function armVault() {
+  clearTimeout(vaultTimer); vaultUntil = Date.now() + VAULT_IDLE;
+  vaultTimer = setTimeout(() => { lockVault(); window.dispatchEvent(new Event('kb-vault-lock')); }, VAULT_IDLE);
+}
 /* 只有 kb.toml 里开了 [vault] web_unlock 才会走到这里：在网页里输主密码 */
 async function unlockVault() {
-  if (vaultKeys) return vaultKeys;
+  if (vaultKeys) { armVault(); return vaultKeys; }
   const V = await loadVault();
   const st = await api('GET', '/v1/vault?keys=1');
   const got = await askSecret('解锁保险箱', '主密码只在这个页面里用来解密，不会发给服务器。5 分钟不用自动锁上。', [{ label: '主密码', auto: 'current-password' }], '解锁');
   if (!got) return null;
   const keys = await V.unlock(st.record, got[0]);
   if (keys.pubkeyChanged) toast('服务器上保存的公钥和你的私钥对不上，可能被人换过', true);
-  vaultKeys = keys; clearTimeout(vaultTimer); vaultUntil = Date.now() + 5 * 60000; vaultTimer = setTimeout(() => { lockVault(); window.dispatchEvent(new Event('kb-vault-lock')); }, 5 * 60000);
+  vaultKeys = keys; armVault();
   return keys;
 }
 async function createVault() {

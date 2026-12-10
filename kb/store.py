@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .config import private_dir, private_file
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY,
@@ -77,7 +79,7 @@ SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 class Store:
     def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_file(private_dir(path.parent) / path.name)     # 新建的 .kb/ 是 0700、状态库 0600（T58）；WAL、SHM 跟着状态库
         self.path = path
         # 等锁最多 30 秒：kb serve 和命令行可能同时写这个库
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=30)
