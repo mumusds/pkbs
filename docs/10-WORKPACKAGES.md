@@ -2370,6 +2370,37 @@ T16–T23 ─► T24                 文档和发版 0.6.0
   - 和规格不同的：规格说代码的缺陷在这个任务里修；查出来的有 11 处，拆成 T55（后端）和 T56（网页）各自写规格、测试，这个任务只改文档。修文档的活分给了几个助手各管一篇，改完我逐篇看过差异。
   - 没验证的：文字说法只能人对，测试只管得到建表语句和配置表；01、09、DEPLOY、README 没有逐句读。
 
+### T55 对文档时查出来的后端缺陷
+
+- 现状：T54 逐句对 03–08 时，有几处是文档写的是对的、代码没做到或做错了：
+  1. 上传的文件认出是浏览器书签文件、请求里又没带 `bookmark: true` 时，直接按网址存了：`dry_run` 照样写进库、`private` 当成普通网址存、`no_llm` 不报错（05 2.5：这几样和网址一起用回 400）。在线客户端 `kb add bookmarks.html --dry-run` 就会走到这里。
+  2. 存网址时用单个 `url` 字段加 `note`，说明被丢掉（只在 `urls` 恰好一条时才用）。
+  3. 后台“测试推送”时推送地址回了非 2xx，接口回 400；05 写的是推送失败回 502。
+  4. 状态库 `meta` 里两个键是先读后写、没有拿写入锁的（03 7.1：这些键的写入方都要在写锁里）：后台改设置时去掉已采纳的分类建议（`tags.drop_adopted`），模型用量 `llm_usage`（`usage.record` 只有进程内的锁，`kb sync` 和 `kb serve` 会同时记）。
+  5. `kb doctor` 查 `versions/` 时只认 `<日期>-<时间>.md`，同一秒存两版的 `-2.md` 被报成“不认识的文件”。
+  6. 文档换了路径（标题或分类变了）时，先删旧文件再写新文件、再改状态库；中间断了，状态库指向一个已经删掉的文件（04 4.1：不会出现“状态库说已入库而文件不存在”）。
+  7. `kb link` 没有打印从网址旁边的文字里认出的标签（04 7.3）。
+  8. 从回收站放回、分类已经没了的文档，头部写成 `status: review`；头部的状态只有 `active`、`draft`、`deprecated`（03 3.2）。
+  9. 同一来源出现在别的清单里时并进来的标签（`merge_into_doc`）不归一化、不限个数（03 3.2：最多 10 个）。
+  10. 网址旁边的文字以 `.` 结尾时没有当成一句话（04 7.3：句末的 `.` 算句子标点），`see this.` 会认成两个标签。
+  11. 后台“分类建议”接口（`GET /v1/admin/categories/suggestions`）列出例子文档的 ID 和标题时不看私密：没有 `allow_private` 的管理令牌能看到私密文档的标题（08 第 9.3 节：体检、合并都不给没有私密权限的令牌看私密文档的标题，这里也应该一样）。
+- 主人 2026-12-10 说：剩下不需要问的继续做下去，直到整个项目完成。
+- 改法：
+  1. `App.add`：上传的内容认出是书签文件时，和 `bookmark: true` 一样检查 `dry_run`、`no_llm`、`private`，回同样的 400。
+  2. 网址列表按 `urls`，没有时用 `url`；恰好一条时用 `note`。
+  3. `remind.push`：推送地址回了非 2xx（包括不跟随的跳转）时报 502；没配地址、地址格式不对仍是 400。
+  4. `Store.meta_update(k, fn)`：在一个 `BEGIN IMMEDIATE` 事务里读、改、写一个键，跨进程也不会丢更新。`usage.record`、`tags.drop_adopted`（和分类建议的其他写入）改用它。03 7.1 那句改成“先读后写的键用 `Store.meta_update`，或在写锁里”。
+  5. `doctor.check_layers` 用 `pipeline.VERSION_NAME` 认文件名。
+  6. `_process_source`、`_hold_sensitive`：先写新文件、改状态库，最后删旧文件。
+  7. `kb link`：从文字里认出了标签时，每条打印一行“从文字里认出的标签：A、B（网址）”。
+  8. `trash.restore`：头部写 `status: draft`。
+  9. `merge_into_doc`：新来的主题和标签按 `normalize(from_model=False)` 归一化，和已有的按 `combine` 合并（已有的在前，按 `norm_key` 去重，最多 10 个）。
+  10. `quick.split_tags` 和 `rules.js` 的 `splitTags`：剩下的文字以 `.` 结尾时算一句话。`tests/vectors/link_tags.json` 加用例。
+  11. `webadmin.suggestions_route`：令牌没有 `allow_private` 时，例子里不列私密文档。
+- 测试：每一条一个会在旧代码上失败的测试。`tests/test_trash.py` 里断言放回后是 `status: review` 的那一条按 03 改成 `draft`。
+- 不做的：别的 `meta` 键（都在写锁里）。
+- 文档：03、04、05、08、12。
+
 ---
 
 ## 每个任务的完成定义
