@@ -1231,7 +1231,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     idx = tagmod.load_index(app.cfg, app.store, fresh=True)
                     out = tagmod.listing(app.cfg, idx if who["allow_private"] else idx.public(), q=q.get("q") or "",
                                          category=q.get("category") or "", sort=q.get("sort") or "count",
-                                         limit=num(q.get("limit"), 200, "limit"))
+                                         limit=num(q.get("limit"), 200, "limit"), offset=num(q.get("offset"), 0, "offset"))
                 elif method == "POST" and path in IDEM_PATHS and self.headers.get("Idempotency-Key") is not None:
                     body = self._body()
                     run = {"/v1/add": lambda: app.add(who, body), "/v1/reminders": lambda: app.reminders(who, "POST", "", q, body),

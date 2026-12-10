@@ -1452,6 +1452,61 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["toast"], "已从 55 篇文档上去掉 55 个标签")
         self.assertEqual(self.tags_of_path("dev/single-54.md"), [])
 
+    def test_tags_big(self):
+        """T49：一千多个标签、两百多个只用过一次。直接写文档，不经过模型。"""
+        import hashlib
+
+        from kb import tags as T
+
+        def write(rel, id, tags):
+            p = self.cfg.path("library") / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": id, "title": rel, "category": "dev", "source_type": "web", "trust": "external", "privacy": "external",
+                    "status": "active", "captured_at": "2025-01-01", "tags": tags}
+            p.write_text(pipeline.render_doc(head, f"# {rel}\n\n正文。\n"), encoding="utf-8")
+        # 用哈希起名：字面互不接近，不会成组“疑似重复”
+        where = {}
+        for i in range(60):
+            names = ["x" + hashlib.sha256(f"{i}-{j}".encode()).hexdigest()[:9] for j in range(20)]
+            write(f"dev/b-{i:02d}.md", f"bbbbbb{i:04d}", names)
+            where.update(dict.fromkeys(names, f"dev/b-{i:02d}.md"))
+        singles = sorted(where)
+        for i in range(2):
+            write(f"dev/k-{i}.md", f"cccccc000{i}", ["Kubernetes", "PostgreSQL", "旧名字", "正则表达式"])
+        for i in range(3):
+            write(f"dev/c-{i}.md", f"dddddd000{i}", ["常用"])
+        T.alias(self.cfg, self.store, "re", "正则表达式")                                    # 内置三个（regex、regexp、正则），再记一个
+        step = [n for n in singles if "26" in n]                                              # 51 个：筛出来正好两页，第二页一个
+        self.assertEqual(len(step), 51)
+        out = self.run_case("tags_big", as_="admin", viewport={"width": 1280, "height": 900}, far=singles[-1], rename="旧名字", renameTo="新名字",
+                            many="正则表达式", total=1205, step="26")
+        self.assertEqual(out["first"]["rows"], 50)
+        self.assertEqual(out["first"]["head"], ["常用", "Kubernetes"])                       # 默认按次数，多的在前
+        self.assertEqual(out["first"]["pager"], "共 1205 个 上一页 1 / 25 下一页")
+        self.assertEqual(out["first"]["sortOn"], "count")
+        self.assertEqual(out["first"]["heads"], ["标签", "文档数 ↓", "别名", ""])
+        self.assertEqual(out["single"], {"count": "1200", "cut": "先列出前 200 个，处理完点“重新检查”看下一批", "rows": 200})
+        self.assertEqual(out["page2"], {"head": singles[45:47], "pager": "共 1205 个 上一页 2 / 25 下一页"})
+        self.assertEqual(out["byName"], {"head": ["Kubernetes", "PostgreSQL"], "th": "标签 ↑"})
+        self.assertEqual(out["far"], "共 1 个")                                               # 按次数排在第 1205 名
+        self.assertEqual(out["aliasK8s"], "k8s、kube")
+        self.assertEqual(out["aliasPg"], "pgsql、postgres")                                   # postgresql 认出来就是 PostgreSQL，不列
+        self.assertEqual(out["renameDialog"], {"title": "把“旧名字”改名为…", "value": "旧名字", "selected": 3})
+        self.assertEqual(out["same"], "名字没有变")
+        self.assertEqual(out["renameArmed"], "确认改名，改 2 篇")
+        self.assertIn("新名字", out["renameToast"])
+        self.assertEqual(out["renamed"], "2 篇")
+        self.assertEqual(self.tags_of_path("dev/k-0.md"), ["Kubernetes", "PostgreSQL", "新名字", "正则表达式"])
+        self.assertEqual(out["recheck"], "检查完了：0 组疑似重复，1200 个只用过一次。")
+        self.assertEqual(out["aliasMany"], "re、regex、regexp 等 4 个")
+        # 在第 2 页去掉一个：还停在第 2 页
+        self.assertEqual(out["stay"], {"gone": singles[45], "pager": "共 1204 个 上一页 2 / 25 下一页", "still": False})
+        self.assertNotIn(singles[45], self.tags_of_path(where[singles[45]]))
+        self.assertEqual(len(self.tags_of_path(where[singles[45]])), 19)
+        # 第 2 页只有一个，去掉之后退到第 1 页
+        self.assertEqual(out["stepFirst"], "共 51 个 上一页 1 / 2 下一页")
+        self.assertEqual(out["back"], {"last": [step[-1]], "pager": "共 50 个", "rows": 50})
+
     def tags_of_path(self, rel):
         return pipeline.read_frontmatter(self.cfg.path("library") / rel)[0].get("tags") or []
 

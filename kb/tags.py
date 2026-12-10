@@ -721,8 +721,9 @@ def format_check(res: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-def listing(cfg: Config, index: TagIndex, *, q: str = "", category: str = "", sort: str = "count", limit: int = 200) -> dict[str, Any]:
-    """GET /v1/tags 和 kb tags list 的结果：{total, tags: [{name, count}]}。"""
+def listing(cfg: Config, index: TagIndex, *, q: str = "", category: str = "", sort: str = "count", limit: int = 200,
+            offset: int = 0) -> dict[str, Any]:
+    """GET /v1/tags 和 kb tags list 的结果：{total, tags: [{name, count}]}。offset 给后台分页用（T49）。"""
     from .search import KBError
     if category and category not in cfg.categories and category not in index_categories(index):
         raise KBError(f"没有分类 '{category}'")
@@ -733,7 +734,8 @@ def listing(cfg: Config, index: TagIndex, *, q: str = "", category: str = "", so
         if n and (not word or word in alias_key(t.name)):
             rows.append({"name": t.name, "count": n})
     rows.sort(key=(lambda r: alias_key(r["name"])) if sort == "name" else (lambda r: (-r["count"], alias_key(r["name"]))))
-    return {"total": len(rows), "tags": rows[:max(1, min(int(limit), 1000))]}
+    start = max(0, int(offset))
+    return {"total": len(rows), "tags": rows[start:start + max(1, min(int(limit), 1000))]}
 
 
 def index_categories(index: TagIndex) -> set[str]:

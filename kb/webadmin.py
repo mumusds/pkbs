@@ -530,6 +530,7 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         if who["allow_private"]:                            # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
             T.record_check(store, res)
         return {"total": len(idx.tags), "duplicates": res["duplicates"][:limit], "singletons": res["singletons"][:limit],
+                "duplicates_total": len(res["duplicates"]), "singletons_total": len(res["singletons"]),     # 截断前的个数（T49）
                 "aliases": dict(sorted(idx.aliases.items())), "recorded": sorted(T.recorded_aliases(store))}
     if path == "tags/merge" and method == "POST":
         src = body.get("from")

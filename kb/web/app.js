@@ -2323,30 +2323,67 @@ async function Tags(page) {
   const chunks = xs => Array.from({ length: Math.ceil(xs.length / 50) }, (_, i) => xs.slice(i * 50, i * 50 + 50));   // 接口一次最多 50 个
   const picked = new Set();      // “只用过一次”里选中的标签名（T45）；重新读之后还在列表里的照旧选中
   /* 手动“并入…”：选目标标签，可以不记进别名表 */
-  function mergeInto(name, after) {
-    const target = h('input', { class: 'input', placeholder: '并入哪个标签（可以是一个新名字，相当于改名）', autocomplete: 'off', 'aria-label': '并入哪个标签' });
+  /* 并入…；rename 时是“改名”（T49）：就是并入一个新名字，输入框里先填好原来的名字 */
+  function mergeInto(name, after, rename) {
+    const verb = rename ? '改名' : '并入';
+    const target = h('input', { class: 'input', placeholder: rename ? '新名字' : '并入哪个标签（可以是一个新名字，相当于改名）', autocomplete: 'off', 'aria-label': rename ? '新名字' : '并入哪个标签' });
     const alias = h('input', { type: 'checkbox', checked: true });
     let armed = '';
+    if (rename) target.value = name;
     target.addEventListener('input', () => { armed = ''; });
-    dialog(`把“${name}”并入…`, h('div', {}, h('p', {}, `所有带“${name}”的文档会改成目标标签。`), h('div', { class: 'field' }, tagInput(target, () => { armed = ''; })),
-      h('label', { class: 'check' }, alias, h('span', {}, '记进别名表', h('small', {}, `以后再出现“${name}”，入库时自动换成目标标签`)))),
-      [{ label: '取消', value: false }, { label: '并入', cls: 'primary', keep: async btns => {
+    dialog(rename ? `把“${name}”改名为…` : `把“${name}”并入…`, h('div', {}, h('p', {}, rename ? `所有带“${name}”的文档会改成新名字。` : `所有带“${name}”的文档会改成目标标签。`),
+      h('div', { class: 'field' }, rename ? target : tagInput(target, () => { armed = ''; })),
+      h('label', { class: 'check' }, alias, h('span', {}, '记进别名表', h('small', {}, `以后再出现“${name}”，入库时自动换成${rename ? '新名字' : '目标标签'}`)))),
+      [{ label: '取消', value: false }, { label: verb, cls: 'primary', keep: async btns => {
         const to = target.value.trim().replace(/[,，]\s*$/, '');
         if (!to) return target.focus();
+        if (to === name) { toast('名字没有变', true); return target.focus(); }
         btns[1].disabled = true;
         try {
-          if (armed !== to) { const r = await merge([name], to, { dry_run: true, alias: alias.checked }); armed = to; btns[1].textContent = `确认并入，改 ${r.changed} 篇`; }
+          if (armed !== to) { const r = await merge([name], to, { dry_run: true, alias: alias.checked }); armed = to; btns[1].textContent = `确认${verb}，改 ${r.changed} 篇`; }
           else { const r = await merge([name], to, { alias: alias.checked }); toast(r.message); btns[0].click(); after(); }
         } catch (e) { fail(e); }
         btns[1].disabled = false;
       } }]);
+    if (rename) setTimeout(() => { target.focus(); target.select(); }, 0);
   }
+  /* 全部标签（T49）：筛选、排序、分页都交给服务器（标签可能有几千个，一次取不完），每页 50 个；别名列来自体检结果里的别名表 */
+  const ALL_PAGE = 50;
+  let allSort = 'count', allOffset = 0, allTimer = 0, allSeq = 0, aliasOf = new Map();
+  const allHead = h('thead'), allBody = h('tbody'), allPager = h('div', { class: 'pager' });
+  const aliasCell = name => {
+    const ex = exactTags(), k = tagNorm(name, ex);
+    const list = (aliasOf.get(k) || []).filter(a => tagNorm(a, ex) !== k);
+    return h('td', { class: 's aliases' }, list.slice(0, 3).flatMap((a, i) => [i ? '、' : '', h('code', {}, a)]), list.length > 3 ? ` 等 ${list.length} 个` : '');
+  };
+  const sortTh = (label, key) => h('th', { class: 'sortable' + (key === 'count' ? ' num' : '') + (allSort === key ? ' on' : ''), tabindex: 0, 'data-sort': key, 'aria-sort': allSort === key ? (key === 'name' ? 'ascending' : 'descending') : null,
+    onclick: () => { if (allSort !== key) { allSort = key; allOffset = 0; loadAll(); } }, onkeydown: e => { if (e.key === 'Enter') e.target.click(); } }, label, allSort === key ? (key === 'name' ? ' ↑' : ' ↓') : '');
+  async function loadAll() {
+    const seq = ++allSeq, w = filter.value.trim();
+    let r;
+    try { r = await api('GET', `/v1/tags?limit=${ALL_PAGE}&offset=${allOffset}&sort=${allSort}&q=${encodeURIComponent(w)}`); }
+    catch (e) { if (seq === allSeq) allBody.replaceChildren(h('tr', {}, h('td', { colspan: 4 }, h('span', { class: 'muted' }, '读取失败：' + e.message)))); return; }
+    if (seq !== allSeq) return;
+    if (r.total && allOffset >= r.total) { allOffset = Math.floor((r.total - 1) / ALL_PAGE) * ALL_PAGE; return loadAll(); }   // 合并、去掉之后页数变少了：退到最后一页
+    allHead.replaceChildren(h('tr', {}, sortTh('标签', 'name'), sortTh('文档数', 'count'), h('th', {}, '别名'), h('th', {}, '')));
+    allBody.replaceChildren(...r.tags.map(t => h('tr', { 'data-tag': t.name }, h('td', {}, h('span', { class: 't' }, t.name)), h('td', { class: 'num' }, t.count + ' 篇'), aliasCell(t.name),
+      h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'rename', onclick: () => mergeInto(t.name, load, true) }, '改名'),
+        h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)))),
+      ...(r.tags.length ? [] : [h('tr', {}, h('td', { colspan: 4 }, h('span', { class: 'muted' }, w ? '没有这个标签' : '还没有标签')))]));
+    const pages = Math.ceil(r.total / ALL_PAGE), cur = Math.floor(allOffset / ALL_PAGE) + 1;
+    allPager.replaceChildren(`共 ${r.total} 个`, ...(pages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: cur <= 1, onclick: () => { allOffset -= ALL_PAGE; loadAll(); } }, '上一页'), `${cur} / ${pages}`,
+      h('button', { class: 'btn sm', 'data-act': 'next', disabled: cur >= pages, onclick: () => { allOffset += ALL_PAGE; loadAll(); } }, '下一页')] : []));
+  }
+  filter.addEventListener('input', () => { clearTimeout(allTimer); allTimer = setTimeout(() => { allOffset = 0; loadAll(); }, 250); });
   let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
   async function load(recheck) {
-    let chk, all;
-    try { [chk, all] = await Promise.all([api('GET', '/v1/admin/tags/check?limit=200'), api('GET', '/v1/tags?limit=1000')]); }
+    let chk;
+    try { chk = await api('GET', '/v1/admin/tags/check?limit=200'); }
     catch (e) { return body.replaceChildren(banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: load }, '重试'))); }
     const dupes = chk.duplicates.slice().sort((a, b) => (ORDER[a.confidence] || 0) - (ORDER[b.confidence] || 0));
+    // 体检结果每样只列前 200 个；数字和提示用截断前的个数（T49），和侧栏、概览、kb doctor 一致
+    const dupTotal = chk.duplicates_total ?? chk.duplicates.length, singleTotal = chk.singletons_total ?? chk.singletons.length;
+    const cut = (n, all, unit) => all > n ? h('span', { class: 'help', 'data-cut': '' }, `先列出前 ${n} ${unit}，处理完点“重新检查”看下一批`) : null;
     const dupeRow = (g, gi) => {
       const radios = g.tags.map(t => h('input', { type: 'radio', name: 'keep-' + gi, value: t.name, checked: t.name === g.suggest, onchange: () => { btn.disarm(); keepName.textContent = keep(); } }));
       const keep = () => (radios.find(r => r.checked) || {}).value || '';
@@ -2438,16 +2475,8 @@ async function Tags(page) {
     drawBulk();
     const recorded = new Set(chk.recorded || []);
     const aliases = Object.entries(chk.aliases || {}).sort((a, b) => (recorded.has(b[0]) - recorded.has(a[0])) || a[0].localeCompare(b[0]));
-    const allBody = h('tbody');
-    const drawAll = () => {
-      const w = filter.value.trim().toLowerCase();
-      const rows = all.tags.filter(t => !w || t.name.toLowerCase().includes(w));
-      allBody.replaceChildren(...rows.slice(0, 300).map(t => h('tr', { 'data-tag': t.name }, h('td', {}, h('span', { class: 't' }, t.name)), h('td', { class: 'num' }, t.count + ' 篇'),
-        h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)))),
-        ...(rows.length ? [] : [h('tr', {}, h('td', { colspan: 3 }, h('span', { class: 'muted' }, w ? '没有这个标签' : '还没有标签')))]),
-        ...(rows.length > 300 ? [h('tr', {}, h('td', { colspan: 3 }, h('span', { class: 'muted' }, `还有 ${rows.length - 300} 个，输入几个字筛选`)))] : []));
-    };
-    filter.oninput = drawAll;
+    aliasOf = new Map();                                    // 正名（按认标签的规则）→ 会自动换成它的写法
+    for (const [a, t] of Object.entries(chk.aliases || {})) { const k = tagNorm(t, exactTags()); aliasOf.set(k, [...(aliasOf.get(k) || []), a]); }
     /* 别名表：合并时记下的（可以删）一直列着；配置和内置的有一百多条，收起来，要看再展开 */
     const aliasRow = ([a, t]) => h('tr', {}, h('td', {}, h('code', {}, a), ' → ', h('b', {}, t)),
       h('td', { class: 'acts' }, recorded.has(a) ? h('button', { class: 'btn sm ghost danger', 'data-act': 'unalias', onclick: async ev => {
@@ -2467,21 +2496,21 @@ async function Tags(page) {
         h('table', { class: 'table mid' }, tb), more ? h('div', { style: 'padding:10px 16px' }, more) : null);
     };
     body.replaceChildren(
-      h('div', { class: 'card', id: 'tags-dupes' }, h('div', { class: 'card-head' }, h('h3', {}, '疑似重复'), dupes.length ? h('span', { class: 'count warn' }, dupes.length) : null,
-        h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), mergeAll,
+      h('div', { class: 'card', id: 'tags-dupes' }, h('div', { class: 'card-head' }, h('h3', {}, '疑似重复'), dupTotal ? h('span', { class: 'count warn' }, dupTotal) : null,
+        cut(chk.duplicates.length, dupTotal, '组') || h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), mergeAll,
         h('button', { class: 'btn sm ghost', 'data-act': 'recheck', onclick: () => load(true) }, '重新检查')),
         dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox] : empty('okc', '没有疑似重复的标签', '', null, 'sm')),
       h('div', { class: 'cols' },
-        h('div', { class: 'card', id: 'tags-single', style: 'overflow:hidden' }, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), chk.singletons.length ? h('span', { class: 'count' }, chk.singletons.length) : null),
+        h('div', { class: 'card', id: 'tags-single', style: 'overflow:hidden' }, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), singleTotal ? h('span', { class: 'count' }, singleTotal) : null, cut(chk.singletons.length, singleTotal, '个')),
           singles.length ? [bulk, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, allBox), h('th', {}, '标签 · 用在哪篇'), h('th', {}, ''))),
             h('tbody', {}, singleRows))] : empty('', '没有只用过一次的标签', '', null, 'sm')),
         h('div', { class: 'card', id: 'tags-alias' }, h('div', { class: 'card-head' }, h('h3', {}, '别名表'), h('span', { class: 'help' }, '入库时左边的写法自动换成右边的')),
           aliases.length ? aliasTable() : empty('', '还没有别名', '合并标签时会自动记下。', null, 'sm'))),
       h('div', { class: 'card', id: 'tags-all' }, h('div', { class: 'card-head' }, h('h3', {}, '全部标签'), h('span', { class: 'count' }, chk.total), h('span', { class: 'spacer' }), h('div', { style: 'width:220px' }, filter)),
-        h('table', { class: 'table mid' }, allBody)));
-    drawAll();
-    const c = document.getElementById('tags-count'); if (c) { c.textContent = dupes.length; c.hidden = !dupes.length; }
-    if (recheck === true) toast(`检查完了：${dupes.length} 组疑似重复，${chk.singletons.length} 个只用过一次。`);
+        h('div', { class: 'table-wrap' }, h('table', { class: 'table mid' }, allHead, allBody)), allPager));
+    loadAll();
+    const c = document.getElementById('tags-count'); if (c) { c.textContent = dupTotal; c.hidden = !dupTotal; }
+    if (recheck === true) toast(`检查完了：${dupTotal} 组疑似重复，${singleTotal} 个只用过一次。`);
   }
   page.replaceChildren(h('p', { class: 'sub' }, '标签是模型打的，也可以手动改。写法不一样的同一个意思（k8s / K8S / kubernetes）在这里合并；合并会改现有文档，并记下别名，以后入库自动归一。没用的标签可以去掉，只改现有文档。'), body);
   load();

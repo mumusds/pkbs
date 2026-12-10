@@ -2413,12 +2413,13 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 | `category` | 字符串 | | 只统计这个分类里的文档 |
 | `sort` | 字符串 | `count` | `count` 按次数从多到少；`name` 按名字 |
 | `limit` | 整数 | 200 | 夹到 1 到 1000 |
+| `offset` | 整数 | 0 | 跳过排好序的前几个，用来翻页〔T49〕；负数当 0，超过 `total` 返回空的 `tags` |
 
 返回：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `total` | 整数 | 不同标签的个数（筛选后、截断前） |
+| `total` | 整数 | 不同标签的个数（筛选后、截断前，和 `offset` 无关） |
 | `tags` | 数组 | 每项 `{name, count}`。`name` 是归一化之后的写法 |
 
 ```bash
@@ -2429,7 +2430,7 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 {"total": 87, "tags": [{"name": "python", "count": 31}, {"name": "nginx", "count": 12}, {"name": "备份", "count": 9}]}
 ```
 
-错误：400 `没有分类 '...'`。
+错误：400 `没有分类 '...'`；`limit`、`offset` 不是数字时 400 `参数 <名> 应该是数字`。
 
 统计范围（`docs/04-PIPELINE.md` 6.3）：已入库文档头部的 `tags`；不含 `review/`、`_collections`、`_links`（那里的标签是自动生成的主题名），包含 `_memo`（用户自己打的）。
 
@@ -2449,6 +2450,8 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 |---|---|---|
 | `total` | 整数 | 不同标签的总数 |
 | `duplicates` | 数组 | 疑似重复的组，每项见下 |
+| `duplicates_total` | 整数 | 疑似重复一共多少组，不受 `limit` 截断〔T49〕 |
+| `singletons_total` | 整数 | 只用过一次的一共多少个，不受 `limit` 截断〔T49〕 |
 | `singletons` | 数组 | 只用过一次的标签。每项 `{name, id, title, suggest}`：`id` 和 `title` 是用它的那篇文档；`suggest` 是最接近的已有标签（`kb/tags.py` 的候选算法算的），没有就是空串，界面不显示建议 |
 | `aliases` | 对象 | 当前生效的别名表：`{<别名>: <正名>}`，三个来源合并之后的 |
 | `recorded` | 字符串数组 | `aliases` 里哪些别名是合并时记下的（存在状态库里，可以用 `DELETE /v1/admin/tags/alias` 删）；其余来自 `kb.toml` 或内置，删不了 |
@@ -2474,6 +2477,7 @@ curl -s $KB/v1/admin/tags/check -H "Authorization: Bearer $KB_TOKEN"
  "duplicates": [{"tags": [{"name": "k8s", "count": 14, "user": 3}, {"name": "K8S", "count": 2, "user": 0}],
                  "suggest": "k8s", "rule": "R1", "confidence": "sure", "reason": "只差大小写"}],
  "singletons": [{"name": "临时笔记", "id": "c0ffee1234", "title": "示例", "suggest": ""}],
+ "duplicates_total": 1, "singletons_total": 1,
  "aliases": {"kubernetes": "k8s", "js": "javascript"}, "recorded": ["kubernetes"]}
 ```
 

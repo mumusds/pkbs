@@ -223,6 +223,93 @@ const CASES = {
     return out;
   },
 
+  /* 大库（T49）：一千多个标签、两百多个只用过一次。全部标签的筛选、翻页、排序交给服务器；别名列；改名；体检的数字是总数 */
+  async tags_big(page, job) {
+    const out = {};
+    const A = '#tags-all';
+    await go(page, job, '/tags', `${A} tbody tr[data-tag]`);
+    const names = () => page.locator(`${A} tbody tr[data-tag]`).evaluateAll(xs => xs.map(x => x.dataset.tag));
+    const pager = () => page.evaluate(s => [...document.querySelector(s + ' .pager').childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), A);
+    const only = async t => { await page.fill(`${A} input[type=search]`, t);
+      await page.waitForFunction(([s, t]) => [...document.querySelectorAll(s + ' tbody tr[data-tag]')].map(x => x.dataset.tag).join('|') === t, [A, t]); };
+    const n0 = await names();
+    out.first = { rows: n0.length, head: n0.slice(0, 2), pager: await pager(), sortOn: await page.getAttribute(`${A} th.sortable.on`, 'data-sort'),
+      heads: await page.locator(`${A} thead th`).allTextContents() };
+    out.single = { count: await page.textContent('#tags-single .card-head .count'), cut: await page.textContent('#tags-single [data-cut]'),
+      rows: await page.locator('#tags-single tbody tr').count() };
+    await shot(page, job, 'admin-tags-big');
+    await page.$eval(A, el => el.scrollIntoView({ block: 'start' }));
+    await shot(page, job, 'admin-tags-all');
+    await page.$eval(`${A} .pager`, el => el.scrollIntoView({ block: 'end' }));
+    await shot(page, job, 'admin-tags-pager');
+    // 下一页
+    await page.click(`${A} [data-act=next]`);
+    await page.waitForFunction(s => /2 \/ /.test(document.querySelector(s + ' .pager').textContent), A);
+    out.page2 = { head: (await names()).slice(0, 2), pager: await pager() };
+    // 按名字排：回到第 1 页
+    await page.click(`${A} th[data-sort=name]`);
+    await page.waitForFunction(s => document.querySelector(s + ' th.sortable.on').dataset.sort === 'name' && /1 \//.test(document.querySelector(s + ' .pager').textContent), A);
+    out.byName = { head: (await names()).slice(0, 2), th: await page.textContent(`${A} th.sortable.on`) };
+    // 筛选：按次数排在 1000 名以后的也找得到
+    await only(job.far);
+    out.far = await pager();
+    // 别名列：内置的别名对上正名；和标签本身认成同一个的写法不列
+    await only('Kubernetes');
+    out.aliasK8s = await page.textContent(`${A} tr[data-tag="Kubernetes"] td.aliases`);
+    await only('PostgreSQL');
+    out.aliasPg = await page.textContent(`${A} tr[data-tag="PostgreSQL"] td.aliases`);
+    // 改名：输入框里先填好原来的名字；先说会改几篇，再点才改
+    await only(job.rename);
+    await page.click(`${A} tr[data-tag="${job.rename}"] [data-act=rename]`);
+    await page.waitForSelector('.overlay .dialog');
+    out.renameDialog = { title: await page.textContent('.overlay .dialog h3, .overlay .dialog .title'), value: await page.inputValue('.overlay .dialog .field input'),
+      selected: await page.evaluate(() => { const i = document.querySelector('.overlay .dialog .field input'); return i.selectionEnd - i.selectionStart; }) };
+    await page.click('.overlay .dialog .actions .btn.primary');                // 名字没变：不调接口
+    out.same = await page.locator('.toast').last().textContent();
+    await page.fill('.overlay .dialog .field input', job.renameTo);
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForFunction(() => /确认改名/.test(document.querySelector('.overlay .dialog .actions .btn.primary').textContent));
+    out.renameArmed = await page.textContent('.overlay .dialog .actions .btn.primary');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    await page.waitForFunction(s => /没有这个标签/.test(document.querySelector(s + ' tbody').textContent), A);
+    out.renameToast = await page.locator('.toast').last().textContent();
+    await only(job.renameTo);
+    out.renamed = await page.textContent(`${A} tr[data-tag="${job.renameTo}"] td.num`);
+    // 重新检查：提示里是总数
+    await page.click('#tags-dupes [data-act=recheck]');
+    await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => /检查完了/.test(t.textContent)));
+    out.recheck = await page.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).find(t => /检查完了/.test(t)));
+    // 别名多于 3 个：列 3 个，后面写“等 N 个”
+    await only(job.many);
+    out.aliasMany = await page.textContent(`${A} tr[data-tag="${job.many}"] td.aliases`);
+    const total = n => page.waitForFunction(([s, n]) => document.querySelector(s + ' .pager').textContent.startsWith(`共 ${n} 个`), [A, n]);
+    const drop = async t => { const b = `${A} tr[data-tag="${t}"] [data-act=remove]`;
+      await page.click(b); await page.waitForFunction(b => /确认去掉/.test(document.querySelector(b).textContent), b); await page.click(b); };
+    // 去掉之后停在原来那一页
+    await page.fill(`${A} input[type=search]`, '');
+    await total(job.total);
+    await page.click(`${A} th[data-sort=count]`);                              // 前面换成了按名字排，换回来
+    await page.waitForFunction(s => document.querySelector(s + ' th.sortable.on').dataset.sort === 'count', A);
+    await page.click(`${A} [data-act=next]`);
+    await page.waitForFunction(s => /2 \/ /.test(document.querySelector(s + ' .pager').textContent), A);
+    const gone = (await names())[0];
+    await drop(gone);
+    await total(job.total - 1);
+    out.stay = { gone, pager: await pager(), still: (await names()).includes(gone) };
+    // 这一页空了：退到上一页
+    await page.fill(`${A} input[type=search]`, job.step);
+    await page.waitForFunction(s => /^共 \d+ 个上一页1 \//.test(document.querySelector(s + ' .pager').textContent), A);
+    out.stepFirst = await pager();
+    await page.click(`${A} [data-act=next]`);
+    await page.waitForFunction(s => /2 \/ 2/.test(document.querySelector(s + ' .pager').textContent), A);
+    const last = await names();
+    await drop(last[0]);
+    await page.waitForFunction(s => !/上一页/.test(document.querySelector(s + ' .pager').textContent), A);
+    out.back = { last, pager: await pager(), rows: (await names()).length };
+    return out;
+  },
+
   /* “只用过一次”的多选和批量（T45）：按建议并入、从文档上去掉，都是就地确认 */
   async tags_bulk(page, job) {
     const out = {};
