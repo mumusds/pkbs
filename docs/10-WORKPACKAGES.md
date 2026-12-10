@@ -2531,7 +2531,19 @@ T16–T23 ─► T24                 文档和发版 0.6.0
   4. 走代理时不固定（不解析目标域名）。
   5. 跳转到内网地址时直接报错，不去试代理。
 - 文档：08 第 11 节第 9 条和 2.x 里讲 SSRF 的地方、02 的 `fetch` 行、09、12。
-- 状态：未开始。
+- 状态：**完成**（2026-12-10）。
+  - 做了的：
+    1. `fetch._pinned_connect`：连接时解析一次（`getaddrinfo(host, port, 0, SOCK_STREAM)`），所有地址都过 `_internal`，有一个是内网或本机就抛 `Forbidden`；然后逐个连查过的 IP，连上一个就用。`_PinnedHTTP`、`_PinnedHTTPS` 只把 `http.client` 连接的 `_create_connection` 换成它，HTTPS 的 `server_hostname` 仍是 `self.host`（域名）。
+    2. `_PinnedHTTPHandler`、`_PinnedHTTPSHandler` 带一个 `pin(主机名)`：为真且请求不走代理（`req.has_proxy()`、`_tunnel_host`）时用固定 IP 的连接，否则照旧。`_open` 里 `pin = GUARD_INTERNAL and 主机 != own_host`，备用抓取接口传自己的主机做 `own_host`；`fetch_image` 用和 `check` 同一个 `guarded`（`kb serve` 里全部、平时除了和页面同一主机的）。
+    3. `guard_url` 的判断抽成 `_internal`；拒绝时抛 `Forbidden`（`FetchBlocked` 的子类，调用方原来的处理不变）。`fetch()` 直连时遇到 `Forbidden` 直接往外抛，不再去试代理和备用接口。
+    4. 文档：08 的威胁表、3.5 的 SSRF 一段、11.1 第 9 条和开头一句；04 的内网保护一段和图片下载一步；02 的 `fetch` 行加 `Forbidden`；09 的测试表和“没有测试的地方”；README“0.7.0 之后”。
+    - 测试：`tests/test_t59.py` 11 项。放到规格提交（`e011fec`）的旧代码上 8 项失败或出错；把 `Forbidden` 换成 `FetchBlocked` 再跑，两项重绑定的用例在旧代码上都“没有报错”，也就是真的请求到了本机的“内网服务”。另外 3 项（不在 `kb serve` 里照旧按域名连、走代理不固定、备用接口在内网）是防回归，旧代码本来就过。
+  - 和规格不同的：
+    - 规格外多了一项真的 TLS 握手：用 `openssl` 现造一张只写 `tls.test` 的自签证书，本机起 HTTPS 服务，连到“外网 IP”时按域名验证通过；换成 `other.test` 就验不过。没有 `openssl` 时跳过。
+    - 解析不了的域名在连接时报 `OSError`（`urllib` 包成 `URLError`），和以前一样算“直连失败”，会去试代理。
+  - 没验证的：
+    - 没有对着真实的重绑定域名、真实网站跑过（测试不碰网络）。这个环境的出网走 HTTPS 代理，直连本来就不通，固定 IP 的路径在这里只能用本机服务试。
+    - 环境变量里设了代理时不固定（由代理去解析和连接），这和以前一样依赖代理所在的网络；`guard_url` 仍按中心机本地的解析先查一次。
 
 ## 每个任务的完成定义
 

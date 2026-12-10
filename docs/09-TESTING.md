@@ -213,14 +213,14 @@ class MyTest(KBCase):
 | `tests/test_fresh_head.py` | T37 | 常变的头部字段不写进检索文件；查找、阅读时从头部现取 |
 | `tests/test_find_tag.py` | T39 | `kb find --tag`；只改了标签时 `kb doctor` 不再提示“暂时搜不到” |
 | `tests/test_tags_remove.py` | T42 | `kb tags remove` |
-| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
+| `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py`、`test_t59.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
 
 **检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 和 `scripts/kb_sync.sh` 的评测门禁用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
 
 **现在没有测试的地方**（写 0.4 时列的，后来补上的已去掉；剩下的别假设它们被测过）：
 
 - `convert.py` 的 PDF、Word 转换器没有单元测试。HTML 和公众号由 `tests/test_codeblocks.py`、`tests/test_media.py` 的样本测着。
-- `fetch.py` 的线路切换。`guard_url` 只有几条（`tests/test_t0.py`、`tests/test_assets.py`）。
+- `fetch.py` 的线路切换只有 `tests/test_t59.py` 里两条（跳转到内网不试代理、备用接口在内网）。内网检查在 `tests/test_t0.py`、`tests/test_assets.py`、`tests/test_t59.py`（连接时固定 IP）。
 - `linklist.py`、`github.py` 的解析没有专门的用例。
 
 ---

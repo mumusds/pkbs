@@ -174,7 +174,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（1003 项，其中 72 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（1014 项，其中 72 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -482,6 +482,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 同一个地址同时来很多次错的登录，以前能多试几次，现在严格 5 分钟 10 次。
   - 网页里解锁的保险箱，以前从解锁算满 5 分钟就锁；现在和提示说的一样，5 分钟不用才锁。
   - 提醒的推送地址是明文 `http://`、发到外面时，`kb doctor` 提醒换成 https。
+  - 中心机替别人抓网页和正文里的图片时，连接的就是检查过的那个地址。以前先查域名、连接时再解析一次，域名的主人可以让第二次解析指到中心机本机或内网（DNS 重绑定）。走代理时照旧由代理去连。
 - 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）

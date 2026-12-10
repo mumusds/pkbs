@@ -163,7 +163,7 @@
 | ↳ 含 `GONE_MARKERS` 之一 | “该内容已被发布者删除”“此内容因违规无法查看”“此内容被投诉且经审核涉嫌侵权”“该公众号已迁移”“此帐号已被屏蔽”“此帐号已自主注销”“内容已删除” | `FetchGone` |
 | ↳ 含 `BLOCK_MARKERS` 之一 | “环境异常”“完成验证后即可继续访问”“请在微信客户端打开链接”“访问过于频繁”“请完成安全验证”“Just a moment...”“cf-challenge”“Attention Required! \| Cloudflare”“Verify you are human”“captcha-delivery.com” | `FetchBlocked` |
 
-内网保护（`fetch.guard_url`）：`kb serve` 运行时 `GUARD_INTERNAL = True`（`kb serve --allow-internal-fetch` 关掉它），拒绝不是 `http`/`https` 的网址，以及解析到内网、回环、链路本地、保留、组播、未指定地址（`0.0.0.0`）和 `100.64.0.0/10`（运营商 NAT，Tailscale 也在里面）的网址，重定向的目标也查（`_GuardRedirect`）。要抓的网址在 `fetch.fetch` 一开始就查过；备用接口自己的地址不查（它可以在内网），但它的重定向照样查（`_open(…, guard=True)`）。
+内网保护（`fetch.guard_url`）：`kb serve` 运行时 `GUARD_INTERNAL = True`（`kb serve --allow-internal-fetch` 关掉它），拒绝不是 `http`/`https` 的网址，以及解析到内网、回环、链路本地、保留、组播、未指定地址（`0.0.0.0`）和 `100.64.0.0/10`（运营商 NAT，Tailscale 也在里面）的网址，重定向的目标也查（`_GuardRedirect`）。要抓的网址在 `fetch.fetch` 一开始就查过；备用接口自己的地址不查（它可以在内网），但它的重定向照样查（`_open(…, guard=True)`）。连接时不再按域名连：`_pinned_connect` 解析一次、全部地址查过，再直接连查过的 IP（防 DNS 重绑定；HTTPS 的证书和 SNI 用域名）；走代理的请求不固定。查出内网地址抛 `Forbidden`，直接报错，不转去试代理和备用接口。
 
 抓取失败后的处理（`_process_source` 的 `except`）：
 
@@ -2398,7 +2398,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 
 1. 从 Markdown 里取出全部 `![…](地址)`，相对地址按页面地址补全，只留 `http`/`https`，去重，按出现顺序。
 2. 对照表里已经存下来的、以及记了“太大”“类型不支持”的地址跳过（重新处理、`kb reprocess` 时不重复下载）；记了“下载失败”“超过上限”的下次会再试一次。
-3. 逐个下载（`fetch.fetch_image`）：过 `fetch.guard_url(force=True)`（不许访问内网地址，重定向后的地址也要过；任何时候都查，不只在 `kb serve` 里。唯一的例外：不在 `kb serve` 里运行、且图片和页面同一个主机时放行，这样本机命令行入库内网 wiki 时图也能存）；请求头带 `Referer: <页面地址>` 和配置里的 UA；每张超时 10 秒；边下边数，超过 `image_max_mb` 就断开。**不走第三方的备用抓取接口**；私密来源也不走代理（和抓页面的规则一致）。
+3. 逐个下载（`fetch.fetch_image`）：过 `fetch.guard_url(force=True)`（不许访问内网地址，重定向后的地址也要过，连接时只连查过的 IP；任何时候都查，不只在 `kb serve` 里。唯一的例外：不在 `kb serve` 里运行、且图片和页面同一个主机时放行，这样本机命令行入库内网 wiki 时图也能存）；请求头带 `Referer: <页面地址>` 和配置里的 UA；每张超时 10 秒；边下边数，超过 `image_max_mb` 就断开。**不走第三方的备用抓取接口**；私密来源也不走代理（和抓页面的规则一致）。
 4. 只收 `image/png`、`image/jpeg`、`image/gif`、`image/webp`，并用文件头的几个字节再核对一次类型；别的（包括 SVG，它能带脚本）记 `{"error": "类型不支持"}`。
 5. 上限：每篇最多 `images_per_doc` 张（默认 40），总共最多 30 MB，整个步骤最多 60 秒；超了的记 `{"error": "超过上限"}`，不再下。
 6. 失败不影响入库。头部写 `assets: <存下来的张数>`；有没存下来的，入库说明里记一条“N 张图片没存下来（防盗链、超时或太大）”。

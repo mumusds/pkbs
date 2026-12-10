@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import itertools
 import os
@@ -40,14 +41,26 @@ class FetchGone(Exception):
     """内容已不存在（404、410、被作者删除）。重试没有意义。"""
 
 
+class Forbidden(FetchBlocked):
+    """地址是内网或本机：规则不允许，换线路也没有意义。"""
+
+
 GUARD_INTERNAL = False     # kb serve 运行时打开：拒绝抓取内网和本机地址，防止有人借中心机访问内部服务
 
 
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")      # 运营商级 NAT 的网段，Tailscale 的地址也在这里面
 
 
+def _internal(addr: str) -> bool:
+    ip = ipaddress.ip_address(addr.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return bool(ip in _CGNAT or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified)
+
+
 def guard_url(url: str, force: bool = False) -> None:
-    """拒绝内网和本机地址。平时只在 kb serve 里生效；force=True 时总是检查（正文里的图片地址是网页给的，不是用户给的）。"""
+    """拒绝内网和本机地址。平时只在 kb serve 里生效；force=True 时总是检查（正文里的图片地址是网页给的，不是用户给的）。
+    这里按域名先查一次，好早点报错；真正连接时 _pinned_connect 会再解析、再查，并且只连查过的 IP。"""
     if not GUARD_INTERNAL and not force:
         return
     p = urllib.parse.urlsplit(url)
@@ -58,12 +71,74 @@ def guard_url(url: str, force: bool = False) -> None:
         addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
     except OSError:
         return                     # 解析不了的交给后面的请求去报错
+    if any(_internal(a) for a in addrs):
+        raise Forbidden(f"拒绝抓取内网或本机地址（{host}）")
+
+
+def _pinned_connect(address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[attr-defined]
+                    source_address: Any = None, *args: Any, **kwargs: Any) -> socket.socket:
+    """连接时只解析一次：所有地址都查过，再直接连这些 IP（不再按域名连），DNS 重绑定就没有空子。"""
+    host, port = address
+    try:
+        infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise OSError(f"解析不了 {host}：{e}") from None
+    addrs = list(dict.fromkeys(ai[4][0] for ai in infos))
+    if not addrs:
+        raise OSError(f"解析不了 {host}")
+    if any(_internal(a) for a in addrs):
+        raise Forbidden(f"拒绝抓取内网或本机地址（{host}）")
+    err: OSError | None = None
     for a in addrs:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        ip = getattr(ip, "ipv4_mapped", None) or ip
-        if ip in _CGNAT or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
-                or ip.is_unspecified:
-            raise FetchBlocked(f"拒绝抓取内网或本机地址（{host}）")
+        try:
+            return socket.create_connection((a, port), timeout, source_address)
+        except OSError as e:
+            err = e
+    raise err  # type: ignore[misc]
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _pinned_connect
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """证书校验和 SNI 用的还是域名（self.host），只是 TCP 连到查过的 IP。"""
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _pinned_connect
+
+
+def _via_proxy(req: urllib.request.Request) -> bool:
+    return bool(getattr(req, "_tunnel_host", None)) or req.has_proxy()
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    """pin(主机名) 为真、又不走代理时，用固定 IP 的连接。走代理时是代理去解析和连接，不固定。"""
+    def __init__(self, pin: Any) -> None:
+        super().__init__()
+        self.pin = pin
+
+    def http_open(self, req):
+        if not _via_proxy(req) and self.pin(urllib.parse.urlsplit(req.full_url).hostname or ""):
+            return self.do_open(_PinnedHTTP, req)
+        return super().http_open(req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, pin: Any) -> None:
+        super().__init__()
+        self.pin = pin
+
+    def https_open(self, req):
+        if not _via_proxy(req) and self.pin(urllib.parse.urlsplit(req.full_url).hostname or ""):
+            return self.do_open(_PinnedHTTPS, req, context=self._context)
+        return super().https_open(req)
+
+
+def _pinned(pin: Any) -> list[Any]:
+    return [_PinnedHTTPHandler(pin), _PinnedHTTPSHandler(pin)]
 
 
 class _GuardRedirect(urllib.request.HTTPRedirectHandler):
@@ -101,10 +176,11 @@ def classify(text: str) -> None:
 
 
 def _open(url: str, timeout: int, ua: str, proxy: str | None = None,
-          headers: dict[str, str] | None = None, guard: bool = True) -> tuple[bytes, str, str]:
+          headers: dict[str, str] | None = None, guard: bool = True, own_host: str = "") -> tuple[bytes, str, str]:
+    """own_host：备用抓取接口自己的主机，它可以在内网，不固定；它跳转去的地址照样检查。"""
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
                                                **(headers or {})})
-    handlers: list[Any] = [_GuardRedirect()] if guard else []
+    handlers: list[Any] = [_GuardRedirect(), *_pinned(lambda h: GUARD_INTERNAL and h != own_host)] if guard else []
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
     opener = urllib.request.build_opener(*handlers)
@@ -129,9 +205,11 @@ def fetch_image(url: str, *, referer: str = "", ua: str = "", timeout: int = 10,
     带 Referer（很多图床没有它就拒绝）；边下边数，超过 max_bytes 就断开并抛 TooLarge。
     图片地址来自网页内容，所以总是拒绝内网和本机地址，重定向后的地址也查；
     唯一的例外：不在 kb serve 里运行时，和页面同一个主机的图片放行（内网的 wiki 页面，图也在那台机器上）。"""
+    def guarded(host: str) -> bool:
+        return GUARD_INTERNAL or not same_host or host != same_host
+
     def check(u: str) -> None:
-        host = urllib.parse.urlsplit(u).hostname or ""
-        if GUARD_INTERNAL or not same_host or host != same_host:
+        if guarded(urllib.parse.urlsplit(u).hostname or ""):
             guard_url(u, force=True)
 
     class Redirect(urllib.request.HTTPRedirectHandler):
@@ -145,7 +223,8 @@ def fetch_image(url: str, *, referer: str = "", ua: str = "", timeout: int = 10,
     headers = {"User-Agent": ua or BROWSER_UA, "Accept": "image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5"}
     if referer:
         headers["Referer"] = referer
-    with urllib.request.build_opener(Redirect()).open(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:
+    with urllib.request.build_opener(Redirect(), *_pinned(guarded)).open(urllib.request.Request(url, headers=headers),
+                                                                       timeout=timeout) as resp:
         declared = resp.headers.get("Content-Length")
         if declared and declared.isdigit() and int(declared) > max_bytes:
             raise TooLarge(url)
@@ -177,6 +256,8 @@ def fetch(url: str, cfg: dict[str, Any], timeout: int = 30, allow_third_party: b
         data, final, ctype = _open(url, timeout, ua)
         _checked(data, ctype)
         return data, final, ctype, "direct"
+    except Forbidden:
+        raise
     except FetchBlocked as e:
         blocked = e
     if not allow_third_party:
@@ -212,7 +293,8 @@ def fetch(url: str, cfg: dict[str, Any], timeout: int = 30, allow_third_party: b
             hname, _, hval = fb["header"].partition(":")
             headers[hname.strip()] = hval.strip().replace("{key}", key)
         try:
-            data, _final, ctype = _open(target, int(fb.get("timeout", max(timeout, 60))), ua, headers=headers, guard=True)      # 备用接口本身可以在内网，但它转去的地址要检查
+            data, _final, ctype = _open(target, int(fb.get("timeout", max(timeout, 60))), ua, headers=headers, guard=True,
+                                        own_host=urllib.parse.urlsplit(target).hostname or "")      # 备用接口本身可以在内网，但它转去的地址要检查
             if fb.get("returns", "html") == "markdown":
                 ctype = "text/markdown"
             _checked(data, ctype)

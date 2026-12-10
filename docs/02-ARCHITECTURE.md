@@ -128,7 +128,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `store.py` | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | `config` |
 | `pipeline.py` | 入库流水线：来源标识、隐私路由、转换、敏感检查、清洗与分类（一次模型调用）、标签归一、把关、归档；四层落盘（原件、抽取层、历史版本、代码块校验）；文档头部的读写 | `process_source`、`Options`、`source_key`、`pick_models`、`private_by_rule`、`split_blocks`、`block_listing`、`save_layers`、`save_version`、`list_versions`、`code_intact`、`render_doc`、`read_frontmatter`、`update_frontmatter`、`write_atomic` | `assets codeblocks config convert fetch github linklist llm sensitive similar store tags usage` |
 | `convert.py` | 各种来源 → Markdown：HTML（trafilatura，缺失时内置提取器；公众号专用提取；代码块、图片和表格先换成占位符再提取）、PDF、Word、图片（视觉模型）、文本、Markdown | `convert_url`、`convert_file`、`html_to_markdown`、`wechat_to_markdown`、`Converted`、`NeedsVision`、`is_url`、`canonical_url`、`decode_bytes` | `codeblocks media` |
-| `fetch.py` | 下载网页：按域名限速、识别“被限制/已失效”、代理和备用接口轮换、内网地址防护 | `fetch`、`throttle`、`classify`、`guard_url`、`FetchBlocked`、`FetchGone`、`GUARD_INTERNAL` | — |
+| `fetch.py` | 下载网页：按域名限速、识别“被限制/已失效”、代理和备用接口轮换、内网地址防护 | `fetch`、`throttle`、`classify`、`guard_url`、`FetchBlocked`、`FetchGone`、`Forbidden`、`GUARD_INTERNAL` | — |
 | `github.py` | GitHub 仓库：API 取信息和 README | `parse_repo_url`、`canonical`、`repo_facts`、`readme`、`status_line` | `fetch` |
 | `linklist.py` | 链接清单文件的识别和解析；随手起的文件名不当主题 | `looks_like_list`、`parse`、`source_key`、`LinkList`、`Entry`、`URL_RE`、`LIST_EXT` | `convert github` |
 | `llm.py` | 模型接口：OpenAI 兼容和 Ollama 原生；JSON 对话、图片转写；本地地址校验 | `LLM`（`chat_json`、`transcribe_image`、`max_input_chars`、`vision_model`）、`extract_json`、`host_is_own` | — |
