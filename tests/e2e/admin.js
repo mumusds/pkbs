@@ -15,6 +15,52 @@ const tagFind = async (page, k, w) => {
 };
 
 const CASES = {
+  /* T56：编辑抽屉没有正文时说清楚为什么；图片的来源页面和代码段数；后台“已入库”的标签框有提示 */
+  async t56(page, job) {
+    const out = {};
+    /* 查找结果的元信息行 */
+    await page.goto(job.base + '/');
+    await page.waitForSelector('.sbox textarea');
+    await page.fill('.sbox textarea', 'venv'); await page.press('.sbox textarea', 'Enter');
+    await page.waitForSelector('.results .result .meta a.origin');
+    out.resultOrigin = await page.locator('.results .result .meta a.origin').evaluateAll(as => as.map(a => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel })));
+    out.resultMeta = await page.locator('.results .result .meta').allTextContents();
+    /* 编辑抽屉：太长的、还没有文档的 */
+    const why = async id => {
+      await page.evaluate(id => editDrawer(id, () => {}), id);
+      await page.waitForSelector('.drawer [data-why=no-body]');
+      const t = await page.textContent('.drawer [data-why=no-body]');
+      await page.click('.drawer .drawer-head .ic');
+      await page.waitForSelector('.drawer', { state: 'detached' });
+      return t;
+    };
+    out.long = await why(job.long);
+    out.failed = await why(job.failed);
+    /* 后台“全部内容”的详情 */
+    await page.goto(job.base + '/#/admin/items');
+    await page.waitForSelector('.split .table tr.click');
+    await page.click(`.split .table tr.click:has-text("${job.title}")`);
+    await page.waitForSelector('.pane-body .pane-title');
+    await page.waitForFunction(t => document.querySelector('.pane-body .pane-title').textContent === t, job.title);
+    out.sub = await page.textContent('.pane-body .pane-title + .row .s');
+    out.kv = await page.locator('.pane-body dl.kv').evaluate(dl => {
+      const dts = [...dl.querySelectorAll('dt')];
+      const dt = dts.find(x => x.textContent === '图片来源');
+      const a = dt && dt.nextElementSibling.querySelector('a');
+      return a ? { text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel } : null;
+    });
+    /* 标签框：输入时提示库里已有的标签 */
+    const box = '.pane-body .form .tagbox input';
+    out.tagbox = await page.locator(box).count();
+    await page.click(box);
+    await page.keyboard.press('End');
+    await page.keyboard.type('，部');
+    await page.waitForSelector('.pane-body .tagbox .menu:not([hidden]) .menu-item');
+    out.menu = await page.locator('.pane-body .tagbox .menu-item').allTextContents();
+    await shot(page, job, 'admin-item-origin');
+    return out;
+  },
+
   /* 每一页都能打开、没有脚本错误；导航、概览的“需要处理” */
   async tour(page, job) {
     const out = { pages: {} };

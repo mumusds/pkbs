@@ -480,6 +480,11 @@ async function createVault() {
   await dialog('记下恢复码', h('div', { class: 'stack' }, h('p', {}, '只显示这一次。抄在纸上或存进别的密码管理器；忘了主密码时用它重设。两样都丢了，内容就永远解不开了。'), h('pre', { class: 'secret' }, v.recovery)), [{ label: '我已经记下了', value: true, cls: 'primary' }]);
   return true;
 }
+/* 图片的来源页面：“来自 <页面标题>”，链接到那一页。只认 http/https（06 N7） */
+function originLink(r) {
+  const text = '来自 ' + (r.origin_title || r.origin_url).slice(0, 60);
+  return /^https?:\/\//i.test(r.origin_url) ? h('a', { class: 'origin', href: r.origin_url, target: '_blank', rel: 'noopener noreferrer', title: r.origin_url }, text) : h('span', { class: 'origin' }, text);
+}
 /* 标签输入框：输入时提示库里已有的标签和用过几次，减少“代码评审 / code-review / 评审”这样的重复 */
 function tagInput(input, onEdit) {
   const menu = h('div', { class: 'menu', role: 'listbox', hidden: true });
@@ -1342,6 +1347,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       r.code_blocks ? `${r.code_blocks} 段代码` : '',
       r.whenText || (r.when ? fmtTime(r.when) : ''),
       r.later === 2 ? '已读' : ''].filter(Boolean).map((b, i) => h('span', { class: i ? 'sep' : '' }, b));
+    if (r.origin_url) bits.push(h('span', { class: bits.length ? 'sep' : '' }, originLink(r)));        // 图片的来源页面（06 N7）
     const touch = matchMedia('(hover: none)').matches;
     const row = h('article', { class: 'result' + (r.rank ? ' rank' : '') }, r.rank ? h('span', { class: 'rank-no' }, String(r.rank)) : null, title,
       h('div', { class: 'meta' },
@@ -1662,7 +1668,7 @@ async function editDrawer(id, onDone) {
     h('label', { class: 'field' }, h('span', {}, '标题'), title),
     h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', {}, '分类'), cat), h('div', { class: 'field' }, h('span', {}, '标签'), tagInput(tags))),
     h('label', { class: 'field' }, h('span', {}, '备注'), note),
-    text ? h('div', { class: 'field grow' }, h('span', {}, '正文（Markdown）'), text) : h('div', { class: 'help' }, d.preview_note || '这篇文档太长，不能在网页里改正文。'));
+    text ? h('div', { class: 'field grow' }, h('span', {}, '正文（Markdown）'), text) : h('div', { class: 'help', 'data-why': 'no-body' }, d.body === null ? '这篇文档太长，不能在网页里改正文。' : '这一条还没有文档。'));
   /* 历史版本页：每次保存改过的正文，改之前的那一版会留下（最近 10 版）。左边选一版，下面是它和现在编辑框里内容的差别；
      “填回正文”只是把内容填回编辑框，要点“保存”才生效——保存时现在这一版又会留下，所以恢复本身也能撤销。 */
   const histTab = h('div', { class: 'pane-tab', role: 'tabpanel', hidden: true });
@@ -2148,12 +2154,13 @@ function Items(page, status, q) {
         : d.status === 'blocked_sensitive' ? heldActions(d, '/v1/admin/items/', () => load())
         : d.status === 'archived' ? archivedActions(d)
         : (['failed', 'blocked_private', 'gone'].includes(d.status) ? h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: run('retry', null, '已重新排队') }, '重新处理')) : null);
-      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || d.source), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || d.kind, d.category].filter(Boolean).join(' · '))),
+      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || d.source), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || d.kind, d.category, d.code_blocks ? `${d.code_blocks} 段代码` : ''].filter(Boolean).join(' · '))),
         /* 详情的第一块固定是“为什么没有直接入库”（改动清单第 33 条） */
         d.status !== 'archived' && (d.reasons || d.error) ? h('div', { class: 'why-box' + (d.error ? ' bad' : '') }, icon(d.error ? 'badc' : 'alert'), h('div', {}, h('b', {}, d.status === 'failed' ? '处理失败' : d.status === 'blocked_sensitive' ? '为什么被拦下' : '为什么没有直接入库'), h('div', {}, [d.reasons, d.error].filter(Boolean).join('；')))) : null,
         d.status === 'archived' && d.reasons ? h('p', { class: 's' }, d.reasons) : null,
         actions, h('dl', { class: 'kv', style: 'padding:0' }, h('dt', {}, 'ID'), h('dd', {}, h('code', {}, d.id)), h('dt', {}, '来源'), h('dd', {}, /^https?:/.test(d.source_key) ? h('a', { href: d.source_key, target: '_blank', rel: 'noopener noreferrer' }, d.source_key) : d.source_key),
           d.doc_path ? [h('dt', {}, '文件'), h('dd', {}, h('code', {}, d.doc_path))] : null,
+          d.origin_url ? [h('dt', {}, '图片来源'), h('dd', {}, originLink(d))] : null,
           d.excerpt ? [h('dt', {}, '范围'), h('dd', {}, '网页上选中的一段，不是整页')] : null,
           d.link_dead ? [h('dt', {}, '原链接'), h('dd', {}, h('span', { class: 'badge warn' }, '已失效'), ' 这里保存的是失效前抓到的内容')] : null,
           (d.previous_sources || []).length ? [h('dt', {}, '以前抓到的原件'), h('dd', {}, d.previous_sources.map(v => h('div', {}, v.split(' ')[0], ' ', h('code', {}, v.split(' ').slice(1).join(' ')))), h('div', { class: 'help' }, '内容更新前的原件，留在中心机的知识库目录里'))] : null,
@@ -2174,7 +2181,7 @@ function Items(page, status, q) {
     };
     return h('div', { class: 'form', style: 'padding:0;gap:12px' },
       h('div', { class: 'grid' }, h('label', { class: 'field wide' }, h('span', {}, '标题'), title),
-        h('label', { class: 'field wide' }, h('span', {}, '备注'), note), h('label', { class: 'field wide' }, h('span', {}, '标签'), tags)),
+        h('label', { class: 'field wide' }, h('span', {}, '备注'), note), h('div', { class: 'field wide' }, h('span', {}, '标签'), tagInput(tags))),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary sm', onclick: act(() => api('POST', `/v1/admin/items/${d.id}/edit`, { title: title.value, note: note.value, tags: tags.value }), '已保存') }, '保存修改'),
         h('span', { class: 'spacer' }), sel,

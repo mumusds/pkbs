@@ -1297,6 +1297,36 @@ class TagSearchE2E(HomeCase):
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class WebFixE2E(HomeCase):
+    """T56：抽屉里没有正文的说明、图片的来源页面、后台详情的代码段数、“已入库”的标签提示。"""
+
+    SCRIPT = "admin.js"
+    fake_qmd = HomeFlowE2E.fake_qmd
+
+    def test_t56(self):
+        a = self.upload("a.md", self.doc(extra="```bash\nexport A=1\n```"), no_llm=True, category="dev")[1]["results"][0]["id"]
+        path = self.root / self.store.get(a)["doc_path"]
+        pipeline.update_frontmatter(path, {"origin_url": "https://example.com/page", "origin_title": "示例页面"})
+        self.upload("b.md", self.doc("pip 用法"), no_llm=True, category="dev", tags=["部署"])
+        long = self.upload("c.md", self.doc("长文档"), no_llm=True, category="dev")[1]["results"][0]["id"]
+        with (self.root / self.store.get(long)["doc_path"]).open("a", encoding="utf-8") as f:
+            f.write("很长的正文。" * 70000)                                          # 超过 40 万字：接口不给正文
+        self.store.upsert(id="0f0f0f0f0f", source_key="https://example.com/fail", content_sha="0" * 64, kind="web",
+                          status="failed", error="抓取失败")
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", self.fake_qmd):
+            out = self.run_case("t56", as_="admin", long=long, failed="0f0f0f0f0f", title="venv 用法")
+        self.assertEqual(out["resultOrigin"], [{"text": "来自 示例页面", "href": "https://example.com/page", "target": "_blank",
+                                                "rel": "noopener noreferrer"}])
+        self.assertTrue(any("来自 示例页面" in m and "1 段代码" in m for m in out["resultMeta"]), out["resultMeta"])
+        self.assertEqual(out["long"], "这篇文档太长，不能在网页里改正文。")
+        self.assertEqual(out["failed"], "这一条还没有文档。")
+        self.assertIn("1 段代码", out["sub"])
+        self.assertEqual(out["kv"], {"text": "来自 示例页面", "href": "https://example.com/page", "target": "_blank",
+                                     "rel": "noopener noreferrer"})
+        self.assertEqual(out["tagbox"], 1)
+        self.assertTrue(any("部署" in m for m in out["menu"]), out["menu"])
+
+
 class AdminE2E(HomeCase):
     """T13c：后台每一页、标签页的合并、分类建议、令牌对话框、两种边界状态。截图放在 tests/e2e/_out/。"""
 

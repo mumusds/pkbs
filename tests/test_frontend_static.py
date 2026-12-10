@@ -69,6 +69,13 @@ class FrontendStaticTest(unittest.TestCase):
         self.assertIn("tags: () => Tags(page, param)", js)                     # 标签页在地址第三段（T50）
         self.assertIn("trash: Trash", js)
 
+    def test_every_tags_field_has_suggestions(self):
+        """06 M4：添加面板、编辑抽屉、后台“已入库”三处的标签框都套了 tagInput（T56 补了后台那一处）。"""
+        js = read(WEB / "app.js")
+        body = re.search(r"function archivedActions\(d\) \{(.*?)\n  \}\n", js, re.S).group(1)
+        self.assertIn("tagInput(tags)", body)
+        self.assertGreaterEqual(js.count("tagInput("), 4)                     # 定义一处，用三处
+
     def test_rules_file(self):
         """rules.js：命令表和用例文件是同一张；只有纯函数；先于 app.js 加载；app.js 里不再有第二份。"""
         import json
