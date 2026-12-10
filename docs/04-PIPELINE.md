@@ -41,9 +41,10 @@
                                │  GitHub 仓库走接口                      failed（被限制；或需要视觉模型而没有）
                                ▼
                               ④ 转换成 Markdown   【T1 已实现：HTML 先 freeze 代码块 → 提取 → thaw】
-                               │                  【0.4：写抽取层 sources/<sha16>.extract.md】
                                ▼
                               ⑤ 按内容去重（网址）────────────────────► unchanged / duplicate
+                               │                  【0.4：save_layers 写原件 sources/<sha16><ext> 和抽取层 .extract.md；
+                               │                    网页再存正文图片 assets.localize（9.1）】
                                ▼
                               ⑥ 敏感信息扫描 ────────────────────────► blocked_sensitive（文档进 review/，等用户处理）
                                ▼
@@ -59,7 +60,7 @@
                                ▼
                               ⑪ 把关：分类/把握/质量/过短/可疑/近似重复 ──► 有任何一条 → review
                                ▼                                           都没有 → archived
-                              ⑫ 归档：sources/ 原件 + 文档文件（原子写）+ 状态库一行
+                              ⑫ 归档：文档文件（原子写）+ 状态库一行
                                ▼
                          （之后）kb sync：⑬ 流程卡 → ⑭ QMD 索引
 ```
@@ -72,7 +73,7 @@
 | ② | `_process_source` 开头 | `Options`、状态库已有行 | — | `unchanged`（清单里处理过的网址，只合并标签和说明）；文件内容哈希没变 `unchanged`；同内容另一来源 `duplicate`；`--dry-run` 返回 `would_process`；私密且无本地模型 `blocked_private` |
 | ③ | `fetch.fetch` / `github.repo_facts` + `github.readme` / 读文件 | 网址或路径 | 字节、最终网址、Content-Type、线路 | `FetchGone` → `gone`；`FetchBlocked` → `failed`；库里已有 archived/review 的文档时两者都**不改状态库**，只在返回值里报错 |
 | ④ | `convert.convert_url` / `convert.convert_file` | 字节 | `convert.Converted` | `NeedsVision` → `failed`（私密时 `blocked_private`）；其他异常由外层记 `failed` |
-| ⑤ | `_process_source` | `sha256(conv.raw)` | — | `unchanged` / `duplicate` |
+| ⑤ | `_process_source`；之后 `pipeline.save_layers`、`assets.localize` | `sha256(conv.raw)` | 没有重复时写原件、抽取层（4.2），网页再存正文图片（9.1） | `unchanged` / `duplicate` |
 | ⑥ | `sensitive.scan`、`sensitive.redact`、`_hold_sensitive` | 正文 | 命中列表 | 命中且没有选处理方式 → `blocked_sensitive` |
 | ⑦ | `pipeline.split_blocks` | 正文 | 段落列表 | — |
 | ⑧ | `LLM.chat_json(ANALYZE_SYSTEM, …)` | 段落清单（截断显示） | JSON 判断 | 调用失败 → 异常 → `failed`（私密时 `blocked_private`） |
@@ -92,8 +93,8 @@
 | `blocked_sensitive` | 含敏感信息，已拦下 | `review/`（frontmatter 有 `held: "sensitive"`） | `kb release <id> --local/--redact/--allow/--reject`（`manage.release_item`） |
 | `blocked_private` | 私密内容，没有可用的本地模型 | 无 | `kb retry` |
 | `failed` | 处理失败 | 无 | `kb retry --all`，或重新提交 |
-| `gone` | 原文已失效，库里也没有旧版本 | 无 | 重新提交 |
-| `rejected` / `removed` | 丢弃 / 删除后的墓碑，防止清单导入时被重新抓回 | 无 | 重新提交会重新处理 |
+| `gone` | 原文已失效，库里也没有旧版本。例外：`kb refresh --type repo` 发现仓库没了时，文档留着（2.12） | 无；仓库是 `raw_mds/<分类>/`（头部 `status: deprecated`、`gone: true`） | 重新提交 |
+| `rejected` / `removed` | 丢弃 / 删除后的墓碑，防止清单导入时被重新抓回 | 无；回收站开着时文档在 `.kb/trash/<id>/` 里留到过期（10.7） | 重新提交会重新处理；还在回收站的可以放回（`trash.restore`） |
 
 `unchanged`、`duplicate`、`would_process` 只是 `process_source` 的返回值，不写进状态库。
 
@@ -117,9 +118,9 @@
 
 文档 ID = `sha256(key 的 UTF-8)` 的前 10 位十六进制。文件名里只用前 6 位。
 
-`Options` 的字段（`pipeline.Options`）：`category`、`tags`、`private`、`trust`、`force`、`no_llm`、`dry_run`、`topics`（清单主题，作为标签）、`note`、`skip_known`（清单导入：处理过的网址不重抓）、`prefetched`（扩展送来的已渲染页面）、`sensitive`（`""` 拦下 / `"redact"` 打码 / `"allow"` 误报放行）、`reuse_file`（原文件不在时改读 `sources/` 里的留存）、`excerpt`、`title`（沿用这个标题）。
+`Options` 的字段（`pipeline.Options`）：`category`、`tags`、`private`、`trust`、`force`、`no_llm`、`dry_run`、`topics`（清单主题，作为标签）、`note`、`skip_known`（清单导入：处理过的网址不重抓）、`prefetched`（扩展送来的已渲染页面）、`sensitive`（`""` 拦下 / `"redact"` 打码 / `"allow"` 误报放行）、`reuse_file`（原文件不在时改读 `sources/` 里的留存）、`excerpt`、`title`（沿用这个标题）、`code_normalized`（扩展已经归一化了代码，3.11）、`origin_url`、`origin_title`（图片的来源页面，7.2）。
 
-私密的判定（任何一条成立即 `pre_private`）：`opts.private`；`pipeline.private_by_rule`（`[[privacy.rules]]` 的 `glob` 匹配文件绝对路径，`domain` 匹配网址主机名或其子域）；用户指定的分类是 `local_only`。
+私密的判定（任何一条成立即 `pre_private`）：`opts.private`；这个来源以前就是私密的（`kept_private`，见 2.4 的“再处理时记得”）；`pipeline.private_by_rule`（`[[privacy.rules]]` 的 `glob` 匹配文件绝对路径，`domain` 匹配网址主机名或其子域）；用户指定的分类是 `local_only`；图片的来源页面命中隐私规则（`private_by_rule(cfg, opts.origin_url)`）。
 
 模型的选择（`pipeline.pick_models`）：
 
@@ -129,6 +130,8 @@
 | 用户没指定分类，且存在 `local_only` 分类，且配了本地模型 | 本地模型（先在本机分类，避免把将来会判成私密的内容发出去） |
 | 其余 | 外部模型；没有外部就用本地 |
 | `--no-llm` | 不调用模型：分类取用户指定的（没指定则进待确认），其余取默认值 |
+
+识图的模型跟着分析走：分析用的是本地模型（`pre_private`，或先在本机分类），或者 `[privacy] vision = "local"`（`pipeline.vision_local_only`）时，只用本地模型的 `vision_model`；本地没有识图能力就不识图，`NeedsVision` 时记 `blocked_private` 搁置，不退到外部模型。其余情况用分析那个模型的 `vision_model`。
 
 分类结果落在 `local_only` 分类、而分析这一步已经用了外部模型时，记一条不拦的说明“该分类设为仅本地处理，但分类这一步已使用外部模型”。
 
@@ -160,7 +163,7 @@
 | ↳ 含 `GONE_MARKERS` 之一 | “该内容已被发布者删除”“此内容因违规无法查看”“此内容被投诉且经审核涉嫌侵权”“该公众号已迁移”“此帐号已被屏蔽”“此帐号已自主注销”“内容已删除” | `FetchGone` |
 | ↳ 含 `BLOCK_MARKERS` 之一 | “环境异常”“完成验证后即可继续访问”“请在微信客户端打开链接”“访问过于频繁”“请完成安全验证”“Just a moment...”“cf-challenge”“Attention Required! \| Cloudflare”“Verify you are human”“captcha-delivery.com” | `FetchBlocked` |
 
-内网保护（`fetch.guard_url`）：`kb serve` 运行时 `GUARD_INTERNAL = True`，拒绝解析到内网、回环、链路本地、保留、组播地址的网址，重定向的目标也查（`_GuardRedirect`）。备用接口的请求不做这个检查（`guard=False`）。
+内网保护（`fetch.guard_url`）：`kb serve` 运行时 `GUARD_INTERNAL = True`（`kb serve --allow-internal-fetch` 关掉它），拒绝不是 `http`/`https` 的网址，以及解析到内网、回环、链路本地、保留、组播、未指定地址（`0.0.0.0`）和 `100.64.0.0/10`（运营商 NAT，Tailscale 也在里面）的网址，重定向的目标也查（`_GuardRedirect`）。要抓的网址在 `fetch.fetch` 一开始就查过；备用接口自己的地址不查（它可以在内网），但它的重定向照样查（`_open(…, guard=True)`）。
 
 抓取失败后的处理（`_process_source` 的 `except`）：
 
@@ -179,8 +182,8 @@
 | PDF | Content-Type 含 `application/pdf`，或最终网址以 `.pdf` 结尾；文件 `.pdf` | `pymupdf4llm.to_markdown` → 没装则系统命令 `pdftotext -layout`（记说明） | 去空白后的字数 < `80 × 页数` 判为扫描件：有视觉模型时把前 `max_vision_pages`（默认 20）页渲染成 150dpi PNG 逐页转写，没有则 `NeedsVision` |
 | 图片 | Content-Type 以 `image/` 开头；文件 `.png .jpg .jpeg .webp .gif` | 视觉模型 + `convert.VISION_PROMPT`（原文见 5.1） | 没有视觉模型 → `NeedsVision` |
 | Word | `.docx` | `markitdown` → `pandoc -f docx -t gfm --wrap=none` → 内置解析 `_docx_builtin`（只取段落和“标题 N”样式，记说明） | |
-| Markdown | `.md .markdown` | 原样；`_markdown_file` 读出文件自带 frontmatter 里的 `source_url`/`url`/`source`、`title`、`author`、`date` | 带 `source_url` 的 md 之后按外部内容对待（见 2.9 的 trust） |
-| 纯文本 | `.txt .text`；网址返回 `text/plain`、`text/markdown` | 原样 | 经备用接口抓到的 markdown：`kind = "web"`，`raw_ext = ".md"` |
+| Markdown | `.md .markdown` | 原样，去掉文件自带的 frontmatter；`_markdown_file` 从里面读出 `source_url`/`url`/`source`、`title`、`author`、`date`，再把 `verified_at`、`applies_to`、`owner`（kb-contribute 的草稿带的，单行值，截 200 字）记进 `extra` | 带 `source_url` 的 md 之后按外部内容对待（见 2.9 的 trust） |
+| 纯文本 | `.txt .text`；网址返回 `text/plain`、`text/markdown` | 原样 | 网址不是直连抓到的（代理或备用接口）：`kind = "web"`，`raw_ext = ".md"`；直连的 `kind = "txt"`，`raw_ext = ".txt"` |
 | 本地 HTML | `.html .htm .mhtml` | 同网页，但没有网址（不走公众号分支） | |
 
 编码（`convert.decode_bytes`）：依次试 Content-Type 里的 charset、前 2048 字节里的 `charset=`、`utf-8-sig`、`gb18030`，都不行按 UTF-8 替换坏字节。
@@ -196,7 +199,7 @@
    - 图片不少于 3 张且文字少于 300 字：记说明“正文以图片为主”。
 2. 通用路径：`trafilatura.extract(text, url, output_format="markdown", include_links=True, include_images=True（T6a）, include_tables=True, include_comments=False, favor_precision=True)`，元数据来自 `trafilatura.extract_metadata`。
    交给提取器之前，正文里的图片和表格先换成占位符（`kb/media.py` 的 `freeze`），提取之后换回来（`thaw`），再换回代码块〔T33〕。原因：提取器只留地址以 `.png`、`.jpg` 这类结尾的图片（SVG、`/img/remote/1460000017329983` 这种都丢），按类名丢掉 `span.expandable-image`、`figure.diagram-medium` 这类容器里的图，还会把一些表格整张丢掉或散成一格一段。留不留仍由提取器决定：占位符在导航、页脚里，就跟着一起丢。
-   - 图片：地址按顺序取 `src`、`data-src`、`data-original`、`data-lazy-src`、`data-actualsrc`、`srcset` 里最大的那张、`<picture>` 里 `<source>` 的；`data:`、`blob:`、`javascript:` 不算地址；补全成绝对地址，只留 `http`/`https`；地址里的空格、括号转成 `%20`、`%28`、`%29`。宽或高（属性，或 `style` 里的 `width`、`height`、`max-*`）明写着不超过 64 像素的不收，从页面上去掉（头像、小图标）。
+   - 图片：地址按顺序取 `src`、`data-src`、`data-original`、`data-lazy-src`、`data-actualsrc`、`srcset` 和 `data-srcset` 里最大的那张、`<picture>` 里 `<source>` 的；`data:`、`blob:`、`javascript:`、`about:` 不算地址；补全成绝对地址，只留 `http`/`https`；地址里的空格、括号、尖括号转成 `%20`、`%28`、`%29`、`%3C`、`%3E`。宽或高（属性，或 `style` 里的 `width`、`height`、`max-*`）明写着不超过 64 像素的不收，从页面上去掉（头像、小图标）。
    - 图片不换成文字（只有占位符的段落常被提取器当成杂质丢掉），换成地址是 `https://kbmedia.invalid/0000.png` 的 `<img>`：提取器认得 `.png`。只装着这张图的几层容器（`p div span a picture figure center font`，到 `article section td li` 这类正文结构就停）整个换成一个干净的 `<p><img></p>`；`figure` 里的 `figcaption` 单独成段跟在图后面（和图片说明一样、又像文件名的不要，例如 `emma_1`）。图片夹在一段文字中间的，原地换地址。图片自己、只装着它的容器、再外面一层，类名或 id 像广告、分享、作者、头像、logo、二维码、导航、侧栏、评论、相关推荐、图标的，不动，交给提取器照旧处理（`has-`、`with-` 这类状态名不算，见第 3 节的 `_SKIP_NAMES`）。
    - 换回来是 `![说明](地址)`，说明取 `alt`，没有就取 `title`；换行压成空格，方括号换成圆括号。
    - 表格换成一段文字 `KBMEDIA0000X`，换回来是 GFM 表格，单独成段（在引用、列表里的也拿出来）。第一行做表头；`colspan`、`rowspan` 占的格子内容写在第一格，其余留空；格子里的链接、行内代码、加粗、斜体、图片照常转，块级元素和 `<br>` 写成 `<br>`，源码里的换行只是空白；`|` 和 `*` 转义。这几种不换：表格里套表格；在 `nav header footer aside dialog menu` 里；格子里有代码块（`pre` 或已经是代码占位符）；只有一行或一列；有字的格子里，过半是“字大半是链接”的格子（语言列表、上一页下一页）。
@@ -250,7 +253,7 @@
 | `"redact"` | `sensitive.redact`：命中片段换成 `[已打码：<类型>]`，`flags` 加 `redacted`，frontmatter 记 `redacted: <处数>`，然后照常处理 |
 | `"allow"` | 原样处理；命中的每一处记成指纹写进 `allowed_hits`（T35） |
 
-用户的四个选择（`manage.release_item(cfg, store, id, action)`）：`local`（转私密，只给本地模型）、`redact`、`allow`、`reject`（删文件，状态 `rejected`）。前三个都从 `sources/` 里的原件重新走一遍 `process_source`（文件来源用 `reuse_file`，网页来源用 `prefetched`，都带 `force=True`）。
+用户的四个选择（`manage.release_item(cfg, store, id, action)`）：`local`（转私密，只给本地模型）、`redact`、`allow`、`reject`（文档移进回收站，10.7；状态 `rejected`）。前三个都从 `sources/` 里的原件重新走一遍 `process_source`（文件来源用 `reuse_file`，网页来源用 `prefetched`，都带 `force=True`）。
 
 **再处理时记得**（T35）。同一个来源再走流水线（`kb add --force`、扩展再存一次、网页提交、`kb refresh`、`kb reprocess --mode full`、`kb release`）时，看这个来源已有的文档的头部（`_existing_meta`：已入库的、待确认的、被拦下的草稿都算）：
 
@@ -289,7 +292,8 @@
 【分类表】
 - <分类名>：<description>
 …
-<提示行，可能有 0 到 4 行>
+<提示行，可能有 0 到 5 行>
+<【已有标签】和【标签示例】两节，都可能没有（5.2）>
 【来源】<conv.source_url 或文件名>
 【转换器给出的标题】<conv.title 或 （无）>
 
@@ -305,6 +309,7 @@
 | 用户指定了分类 | `用户已指定分类：<名>（category 直接填它）` |
 | 有清单主题 | `【所属清单】a、b（用户收藏时归的主题，可作为分类和标签的参考）`。随手起的清单名（`linklist.generic_topic`，见 2.11 的“链接清单”）不写进来（T41） |
 | 有备注 | `【用户备注】…` |
+| 图片带了来源页面（7.2） | `【图片来自网页】<origin_title，没有时写（没有标题）>（<origin_url>）` |
 | GitHub 仓库 | `【这是一个 GitHub 项目】owner/repo：简介（主题词：…）。正文是它的 README；summary 写它是什么、用来做什么。徽章、赞助、贡献者名单属于可删内容，安装和用法不删。` |
 
 调用方式（`LLM.chat_json`）：`temperature = 0.1`，`max_tokens = 1500`，要求 JSON（OpenAI 兼容接口用 `response_format = {"type": "json_object"}`，Ollama 用 `format = "json"`）；返回不是合法 JSON 时重问一次；`extract_json` 会去掉 `<think>…</think>`、围栏，取第一个 `{` 到最后一个 `}`。HTTP 429/5xx 和网络错误按 `2^n` 秒退避重试（最多 4 次，单次最长 30 秒）；400 且报错里提到 `response_format` / `think` / `reasoning` 时去掉那个字段重试。
@@ -319,11 +324,11 @@
 
 | 字段 | 规则 |
 |---|---|
-| 标题 | `opts.title` → 模型的 `title` → `conv.title` → 正文前 3000 字里的第一个 `# ` 标题 → 网址（或文件名去后缀）；空白压成一个空格，截到 80 字；节选在后面加“（节选）”（先截到 76 字） |
+| 标题 | `opts.title` → 模型的 `title` → `conv.title` → 正文前 3000 字里的第一个 `# ` 标题 → 网址（或文件名去后缀）；空白压成一个空格，截到 80 字；节选在后面加“（节选）”（先截到 76 字；标题里已经有“节选”时不加） |
 | 分类 | `opts.category` → 模型的 `category`；不在 `cfg.categories` 里 → `_unsorted` 并记“分类未确定（模型给出：…）” |
 | 把握 | 用户指定分类时为 1.0；否则取模型的 `confidence`，解析失败为 0 |
 | 质量 | 模型的 `quality`；没调用模型时为 3 |
-| 标签 | `[*opts.topics, *opts.tags, *模型的 tags]` 去重保序，截到 10 个 |
+| 标签 | 用户的（`topic_tags(opts.topics)`、`opts.tags`）和模型的 `tags` 各过一遍 `tags.normalize`（6.4：单个标签最长 40 字，模型的最多留 6 个），用户的在前，`tags.combine` 按 `norm_key` 去重保序，截到 10 个 |
 | 摘要 | 模型的 `summary`，空白压成一个空格 |
 
 ### 2.7 注入指令检查
@@ -348,10 +353,10 @@
 <!-- KB_SUSPECT_END -->
 ```
 
-`flags` 加 `injection_suspect`，原因记“N 个段落疑似包含针对 AI 的指令（已标记，确认入库时默认移除）”，文档进待确认。`manage.approve_item` 确认时默认把标记和里面的段落一起删掉（并删掉 `flags` 行）；`keep_suspicious=True` 时只去掉标记、保留内容。
+`flags` 加 `injection_suspect`，原因记“N 个段落疑似包含针对 AI 的指令（已标记，确认入库时默认移除）”，文档进待确认。`manage.approve_item` 确认时默认把标记和里面的段落一起删掉（并从 `flags` 里去掉 `injection_suspect`，别的标记留着）；`keep_suspicious=True` 时只去掉标记、保留内容。
 
 【现有问题 2，T0 已修】0.3.0 里模型返回的 `suspicious_blocks` 没有排除代码块，代码块可能被包上标记并在确认时删掉。现在围栏代码块既不会被模型标成可疑，也不会被规则标成可疑（`pipeline._process_source` 过滤，`sensitive.injection_hits` 跳过围栏）。
-【现有问题 4，归 T3】`approve_item` 删 `flags` 行时把 `redacted`、`near_duplicate` 也一起删了。
+【现有问题 4，T3 已修】0.3.0 的 `approve_item` 删 `flags` 行时把 `redacted`、`near_duplicate` 也一起删了。现在只去掉 `injection_suspect`。
 
 ### 2.8 把关与近似重复
 
@@ -383,17 +388,17 @@
 
 ### 2.9 归档与文件命名
 
-**原件**：`sources/<content_sha256 前 16 位><raw_ext 或 .bin>`，已存在就不写。`raw_ext`：网页 `.html`，PDF `.pdf`，网上的图片 `.img`，备用接口的 markdown `.md`，纯文本 `.txt`，本地文件用原扩展名，仓库 `.md`（内容是仓库信息的 JSON + 空行 + README）。
+**原件**：`sources/<content_sha256 前 16 位><raw_ext 或 .bin>`，由 `pipeline.save_layers` 用 `write_atomic` 写（4.2）。已存在且大小和原件相同就不写；大小不对是上次写到一半，重写。`raw_ext`：网页 `.html`，PDF `.pdf`，网上的图片 `.img`，经代理或备用接口抓到的 markdown、纯文本 `.md`，直连的纯文本 `.txt`，本地文件用原扩展名，仓库 `.md`（内容是仓库信息的 JSON + 空行 + README）。
 
 **文档文件**：
 
 - 已入库：`raw_mds/<分类>/<slug>-<id 前 6 位>.md`
 - 待确认、被拦下：`review/<slug>-<id 前 6 位>.md`
-- `pipeline.slugify(title)`：非单词字符的连续串换成 `-`，去掉首尾的 `-_`，转小写，截 60 字，空了用 `doc`。中文属于单词字符，保留。
+- `pipeline.slugify(title)`：非单词字符的连续串换成 `-`，去掉首尾的 `-_`，转小写，截 60 字后再去掉末尾的 `-`，空了用 `doc`。中文属于单词字符，保留。
 - 同一 ID 的旧文件路径不同（标题或分类变了）时删掉旧文件。
-- 写法：`pipeline.write_atomic(path, text)`，先写 `<文件名>.tmp` 再 `replace`。`_hold_sensitive`、`manage.edit_item`、`manage.approve_item`、`quick.save_memo`、`quick.save_links`、`write_collection` 都用它（【现有问题 5】的这一半 T0 已修；原件 `sources/` 还是直接 `write_bytes`，归 T5）。
+- 写法：`pipeline.write_atomic(path, text)`，先写 `<文件名>.tmp` 再 `replace`。`_hold_sensitive`、`manage.edit_item`、`manage.approve_item`、`quick.save_memo`、`quick.save_links`、`write_collection` 都用它，原件和抽取层（`save_layers`）也用它（【现有问题 5】：文档文件这一半 T0 修了，原件那一半 T5 修了）。
 
-**frontmatter 的格式**（`pipeline.fm_line`、`render_doc`、`read_frontmatter`、`update_frontmatter`）：每行 `key: <JSON 值>`。字符串和列表元素用 `json.dumps(ensure_ascii=False)`，布尔写 `true`/`false`，数字直接写；值为空串、`None`、空列表的键不写。正文不以 `# ` 开头时自动补一行 `# <标题>`。读的时候逐行 `json.loads`，失败就当原始字符串。
+**frontmatter 的格式**（`pipeline.fm_line`、`render_doc`、`read_frontmatter`、`update_frontmatter`）：每行 `key: <JSON 值>`。字符串先把连续空白压成一个空格、去掉首尾空白，再 `json.dumps(ensure_ascii=False)`；列表元素直接 `json.dumps`（不压空白）；布尔写 `true`/`false`，数字直接写；值为空串、`None`、空列表的键不写。正文不以 `# ` 开头时自动补一行 `# <标题>`。读的时候逐行 `json.loads`，失败就当原始字符串。
 
 **常规入库写的字段**（按写入顺序）：
 
@@ -403,6 +408,7 @@
 | `title` | 见 2.6 |
 | `status` | 已入库 `active`；待确认 `draft` |
 | `category`、`tags` | 见 2.6 |
+| `user_tags` | 用户给的标签（清单主题、`--tags`），归一化之后（6.6） |
 | `trust` | `opts.trust` → 有 `source_url` 则 `external` → `[trust]` 表按类型（默认 `docx/txt/md = own`，其余 `external`） |
 | `privacy` | `pre_private` 或分类是 `local_only` → `local`，否则 `external` |
 | `source_type` | `conv.kind`：`web html pdf docx txt md image repo` |
@@ -410,20 +416,29 @@
 | `captured_at` | 当天日期 |
 | `source_file` | 原件的相对路径 |
 | `content_sha256` | 原件的完整哈希 |
+| `extract_file` | 抽取层的相对路径（4.2） |
+| `assets` | 存到本地的正文图片张数（9.1） |
 | `summary` | 模型的摘要 |
 | `flags` | `redacted`、`injection_suspect`、`near_duplicate` |
 | `review_reasons` | 待确认时是拦下它的原因列表 |
 | `collections`、`note` | 清单主题、用户备注 |
 | `redacted` | 打码处数 |
+| `allowed_hits` | 确认过的误报的指纹（2.4） |
 | `excerpt` | 节选为 `true` |
-| 仓库字段 | 见 2.12 |
+| `code_normalized` | 扩展归一化过代码的页面为 `true`（9.2） |
+| `origin_url`、`origin_title` | 图片的来源页面（7.2） |
+| 转换器的 `extra` | 仓库字段（2.12）；Markdown 文件自带的 `verified_at`、`applies_to`、`owner`（2.3） |
+| `code_blocks`、`code_sha256`、`code_promoted` | 代码块个数、合并哈希、兜底采纳数（3.6、3.10） |
 | `previous_versions` | 见下 |
+| `tags_by`、`tags_at`、`revisions` | 重新处理时沿用旧文档的（见下） |
 
 **重新处理同一 ID 时**（旧文档文件还在）：
 
 - 内容哈希变了、旧文档有 `source_file` 且不是被拦下的草稿：把 `"<旧 captured_at> <旧 source_file>"` 追加进 `previous_versions`，去重后只留最后 `KEEP_VERSIONS = 5` 条。旧原件留在 `sources/`，`kb remove --purge` 时一起删（`manage.remove_item`）。
-- `collections` 取新旧并集；`note` 用 `merge_note` 合并（按 `；` 拆开去重）；旧 `collections` 并进 `tags`。
-- 其余字段全部按这次的结果重写。用户之前手改的标题、标签、正文都会被覆盖，除非调用方把它们通过 `Options` 传回来（`refresh.check_one` 传了标题、标签、分类、trust）。
+- `collections` 取新旧并集；`note` 用 `merge_note` 合并（按 `；` 拆开去重）。
+- 标签按 6.6 的规则：旧文档 `tags_by: user` 的原样沿用（只追加这次新出现的清单主题），`tags_by`、`tags_at` 跟着沿用；否则旧的 `user_tags` 和旧 `collections`（随手起的清单名除外）接着算用户标签，排在模型这次的标签前面。
+- `revisions` 沿用；图片这次没带来源页面时沿用旧的 `origin_url`、`origin_title`。旧文档有 `edited_at`（人改过正文）时，先把它整篇存进 `versions/` 再覆盖（4.3）。
+- 其余字段全部按这次的结果重写。用户之前手改的标题、正文都会被覆盖，除非调用方通过 `Options` 传回来。`refresh.check_one` 传了分类、标题、私密、`force=True`，直连抓到的网页还放进 `prefetched`（不再抓第二次）；`trust` 只在没人改过正文时沿用；不传标签。
 
 **状态库**（`store.upsert`）：`id, source_key, content_sha, kind, status, category, privacy, title, doc_path, reasons（全部原因用 ； 连接）, simhash, checked_at（网址才有）`。
 
@@ -431,10 +446,10 @@
 
 | 函数 | 行为要点 |
 |---|---|
-| `approve_item` | 见 2.7；用正则改 `status`、`category`、`privacy`，删 `review_reasons`；移到 `raw_mds/<分类>/`（原子写） |
+| `approve_item` | 见 2.7；用正则改 `status`、`category`、`privacy`，删 `review_reasons`；移到 `raw_mds/<分类>/`（原子写）。丢弃（`reject=True`）时文档移进回收站（10.7），状态 `rejected` |
 | `move_item` | 只动已入库的；私密只会变严：移进 `local_only` 分类变私密，移出后仍私密，除非 `make_public=True`；删掉索引目录里的旧副本 |
-| `edit_item` | 改标题（≤80 字）、备注（≤500 字）、标签（去重，≤10 个）、正文（≤200 万字）。改了正文：`trust` 变 `own`，`simhash` 清空待重算 |
-| `remove_item` | 删文档和索引副本，状态 `removed`；`purge=True` 连原件和旧版本的原件一起删 |
+| `edit_item` | 改标题（≤80 字）、备注（≤500 字）、标签（过 `tags.normalize`，≤10 个；变了记 `tags_by`、`tags_at`，6.6）、正文（≤200 万字）。改了正文：先存旧版（4.3），`trust` 变 `own`，写 `edited_at`、`revisions` 加一，重算 `code_blocks`、`code_sha256`，`simhash` 清空待重算 |
+| `remove_item` | 删掉索引副本，文档文件和 `versions/<id>/` 移进回收站（10.7；回收站关着时直接删），状态 `removed`；`purge=True` 不进回收站，文档、旧版和原件（连旧版本的原件、它们的抽取层和 `.assets/`）立刻删掉 |
 | `write_lock` | 两把互不相干的文件锁：`write`（入库、确认、删改）和 `sync`（流程卡、索引、镜像）。等不到报 423 |
 
 ### 2.10 流程卡生成（`tools/enrich_md_for_rag.py`，`SCRIPT_VERSION = "2.1"`）
@@ -444,7 +459,9 @@
 ```
 python enrich_md_for_rag.py --input-dir raw_mds --output-dir rag_ready_mds \
     --private-output-dir rag_ready_private --prune \
-    [--base-url … --model … --api-key …]        # 有外部模型时
+    [--base-url … --model …]                    # 有外部模型时；密钥走环境变量 OPENAI_API_KEY
+    [--max-calls N]                             # 设了每日上限时：今天还能调用几次外部模型（9.3）
+    --report .kb/enrich-report-<进程号>.json     # 报告里的调用次数由 cmd_sync 记进用量，读完删掉
 环境变量 KB_LOCAL_LLM_JSON、KB_LOCAL_MODEL        # 有本地模型时（不出现在进程列表里）
 ```
 
@@ -466,6 +483,7 @@ qmd:
     <透传字段，见下>
 source_file: "<相对 raw_mds 的路径>"
 source_sha256: <源文件去掉常变字段之后的全文的 SHA-256>
+body_sha256: <源文件正文部分（头部之后）的 SHA-256，6.5>
 enrich_version: <SCRIPT_VERSION>-<sha256(版本 + 模型名 + 两段提示词)[:10]>
 topic: "…"
 keywords: […]
@@ -538,8 +556,8 @@ keywords: […]
 - 每个主题一篇：`raw_mds/_links/<slug(主题)>-<id6>.md`，`id = sha256("links:" + 主题)[:10]`，标题“网址：<主题>”。
 - 一行一条：`- [<标题或网址>](<网址>) — <说明>（<YYYY-MM-DD>）`；标题里的 `[`、`]` 换成全角括号；没有说明就没有 ` — …` 这一段。
 - 去重：用正则 `^- \[.*?\]\((https?://[^)\s]+)\)` 取出已有的网址，按 `linklist.source_key` 规范化后比较。
-- `fetch_titles=True` 时，没有标题的链接最多取 10 个网页标题（`_page_title`：只直连，超时 8 秒，失败就算了）。
-- frontmatter：`category _links`、`tags [主题]`、`trust own`、`privacy external`、`source_type link`、`no_card true`、`captured_at`（首次）、`updated_at`（当天）。
+- `fetch_titles=True` 时，没有标题的链接最多取 10 个网页标题（`_page_info`：只直连，超时 8 秒，失败就算了；同一次请求顺带取出 `<meta name="description">` 或 `og:description`，给 7.1 的简介用）。
+- frontmatter：`category _links`、`tags`（主题名在前，后面是各行“标签：”续行里出现次数最多的几个，合起来最多 10 个；`_doc_tags`，7.1、7.3）、`trust own`、`privacy external`、`source_type link`、`no_card true`、`captured_at`（首次）、`updated_at`（当天）。
 - 输入的三种来源：`parse_bookmarks`（浏览器导出的书签文件，文件夹层级取最后两级用 ` - ` 连成主题，根文件夹名忽略）、`linklist.parse`（清单文件）、`links_from_text`（每行“标题 网址 说明”）。
 
 **链接清单 `kb/linklist.py`**
@@ -574,11 +592,11 @@ keywords: […]
 | 新旧原件字节完全相同 | `unchanged` | 记检查时间；之前标过失效的去掉标记 |
 | 新旧各转一遍 Markdown，`similar.changed_chars < [refresh] min_change_chars`（80） | `unchanged` | 同上；不调用模型 |
 | 新正文规范化后不到旧的一半 | `shrunk` | 不覆盖，提示人工看一下 |
-| 其余（包括旧原件不在了、扫描件比不了） | `updated` | `process_source(force=True)`，沿用分类、标题、标签、trust、私密 |
+| 其余（包括旧原件不在了、扫描件比不了） | `updated` | `process_source(force=True)`，沿用分类、标题、私密；`trust` 只在没人改过正文（没有 `edited_at`）时沿用；标签不传，用户的由流水线按 6.6 保留；直连抓到的网页作为 `prefetched` 传下去，不再抓一次 |
 
 `similar.changed_chars`：两边各按行去掉数字和标点、转小写，长度 ≥ 8 的行计数；差集（两个方向）的字数之和。数字去掉是因为阅读数、日期每次都变。
 
-【现有问题 6】`check_one` 把旧标签当成用户标签传回去，模型的新标签又追加在后面，每更新一次标签多几个；用户手改过正文的文档（`trust: own`）更新后正文被网页内容覆盖，`trust` 却还是 `own`。
+【现有问题 6，已修：标签 T7（6.6），改过正文的 T6（4.3）】0.3.0 的 `check_one` 把旧标签当成用户标签传回去，模型的新标签又追加在后面，每更新一次标签多几个；用户手改过正文的文档（`trust: own`）更新后正文被网页内容覆盖，`trust` 却还是 `own`。
 
 ### 2.14 检索（`kb/search.py`、`kb/qmdd.py`）
 
@@ -769,7 +787,7 @@ def html_to_markdown(text, url="", normalized=False):
 | G2 | 行号表格：`table.highlighttable`、`table.rouge-table`、`table.lntable`、`table.hljs-ln`，以及 `div.highlight`、`figure.highlight`、`div.highlighter-rouge` 里的 `table` | 判定：同一行里有一个单元格的类名命中装饰表达式（3.4）或文本只有数字和空白，另一个单元格里有 `pre` 或类名含 `code`。容器取这张表；它的父元素是下面“向上提升”能吸收的包装时取父元素 |
 | G3 | `.CodeMirror`、`.cm-editor` | 编辑器。见 3.7 的说明 |
 | G4 | `pre` | 最常见的情况。排除：文本只有数字和空白的（行号列，如 Rouge 的 `pre.lineno`、Hexo 的 `td.gutter > pre`）；已在别的容器里的。不按类名排除：Prism 的行号插件给装代码的 `pre` 自己加了 `line-numbers` 类 |
-| G5 | 块级 `code`：不在 `pre` 里，并且（含有 `<br>`，或有两个以上行元素子节点） | 行内 `code`（没有换行、不在 `pre` 里）不动，交给提取器按行内代码处理 |
+| G5 | 块级 `code`：不在 `pre` 里，并且（子孙里有 `<br>`，或子孙里有两个以上行元素） | 行内 `code`（没有换行、不在 `pre` 里）不动，交给提取器按行内代码处理 |
 
 **范围限制**：只冻结正文区域里的容器，避免把评论区、侧栏的代码捞出来又找不到位置。
 
@@ -784,12 +802,12 @@ def html_to_markdown(text, url="", normalized=False):
 **去重和向上提升**：
 
 1. 候选里互相嵌套的，只留最外层。
-2. 向上提升：容器的父元素如果除了这个容器以外只剩装饰（去掉 3.4 的装饰元素后文本为空白），并且父元素不是 `body article main li td th blockquote`、不是 `scope` 本身，就把父元素当成容器。最多提升 3 层。这一步用来连同容器外面的“语言角标 + 复制按钮”一起拿掉（例如 GitHub 的 `div.highlight` 里 `pre` 的兄弟 `div.zeroclipboard-container`）。
+2. 向上提升：容器的父元素如果除了这个容器以外只剩装饰（去掉 3.4 的装饰元素后文本为空白，也没有图片 `img`），并且父元素不是 `html body article main li td th blockquote`、不是 `scope` 本身，就把父元素当成容器。最多提升 3 层。这一步用来连同容器外面的“语言角标 + 复制按钮”一起拿掉（例如 GitHub 的 `div.highlight` 里 `pre` 的兄弟 `div.zeroclipboard-container`）。
 3. 提升只影响“替换掉哪个元素”，代码文本仍然从原来的容器里取。
 
 **空容器**：按 3.4 算出的文本为空（或只有空白）的容器不冻结，保持原样。
 
-**没有 `pre`、`code` 的页面**：`freeze` 先用一条正则粗筛（`<pre`、`<code`、`syntaxhighlighter`、`CodeMirror`、`cm-editor`、`blob-code`、`react-file-line`），都没有就直接返回，不解析页面。新增的站点规则如果容器不含 `pre`/`code`，要把它的特征类名加进这条正则。
+**没有 `pre`、`code` 的页面**：`freeze` 先用一条正则粗筛（`<pre`、`<code`、`syntaxhighlighter`、`CodeMirror`、`cm-editor`、`blob-code`、`react-file-line`、`react-code-lines`），都没有就直接返回，不解析页面。新增的站点规则如果容器不含 `pre`/`code`，要把它的特征类名加进这条正则。
 
 ### 3.4 第 2、3 步：去掉装饰，还原换行和缩进
 
@@ -811,10 +829,11 @@ def html_to_markdown(text, url="", normalized=False):
    ```
 
    （`hljs-ln-numbers`、`hljs-ln-n`、`pre-numbering`、`code-snippet__line-index`、`rouge-gutter` 都被这条覆盖。）
-2. 标签：`button`、`clipboard-copy`、`svg`、`textarea`（CodeMirror 的隐藏输入框除外，见 3.7）。
-3. Hugo chroma 的行号：`span.ln`、`span.lnt`。
-4. 站点规则追加的 `decorations` 选择器。
-5. 仅扩展端：计算样式 `user-select: none` 或 `display: none` 的元素。
+2. 标签：`button`、`clipboard-copy`、`svg`、`textarea`（CodeMirror 的也一样，见 3.7）。
+3. 带 `aria-live` 属性的元素（`_DECOR_ATTRS`），以及 CodeMirror 6 的 `.cm-content` 里空的 `div[contenteditable=false]` 占位块（`_cm_gap`）。都是 T38 加的，见 3.7。
+4. Hugo chroma 的行号：`span.ln`、`span.lnt`。
+5. 站点规则追加的 `decorations` 选择器。
+6. 仅扩展端：计算样式 `user-select: none` 或 `display: none` 的元素。
 
 **装饰表达式只对容器的子孙生效，不对容器自己和它的祖先生效。** 例：Prism 的行号插件给 `pre` 自己加了 `line-numbers` 类，容器不能因此被删；它里面的 `span.line-numbers-rows` 才是装饰。
 
@@ -871,13 +890,13 @@ def html_to_markdown(text, url="", normalized=False):
 
 ### 3.5 第 4 步：标注语言
 
-**先从页面取**（按顺序，第一个得到非空结果的算数）。查找的元素依次是：容器里的第一个 `code` → 容器里的第一个 `pre` → 容器自己 → 容器的父元素 → 祖父元素。对每个元素依次看：
+**先从页面取**（按顺序，第一个得到非空结果的算数）。查找的元素依次是：容器里的第一个 `code` → 容器里的第一个 `pre` → 容器里的第一个 `div.syntaxhighlighter`（它可能包在站点自己的容器里）→ 容器自己 → 容器的父元素 → 祖父元素。对每个元素依次看：
 
 1. 属性 `data-lang`、`data-language`、`lang`（`lang` 只在 `code`、`pre` 上看，避免拿到页面语言 `zh-CN`）。
-2. 类名 `language-x`、`lang-x`。
+2. 类名 `language-x`、`lang-x`。元素有 `hljs` 时只看排在 `hljs` 前面的：highlight.js 先加 `hljs`、再把它自己猜的语言加成 `language-x`，那不是作者声明的。
 3. 类名 `highlight-source-x`、`highlight-text-x`（GitHub）；`highlight-x`（Sphinx，如 `highlight-python`）。
 4. 类名或属性里的 `brush: x`（SyntaxHighlighter，如 `class="brush:python;gutter:true;"`）。
-5. hljs 的第二个类名：元素有 `hljs`（或是 `figure.highlight`、`div.highlight`）时，其余类名里**在已知语言表里**的第一个。
+5. 类名本身就是语言：元素有 `hljs` 或 `syntaxhighlighter`（SyntaxHighlighter 渲染后是 `div.syntaxhighlighter.<语言>`），或是 `figure.highlight`、`div.highlight`、`pre[name=code]`（CSDN 很老的文章）时，类名里**在已知语言表里**的。
 6. Sandpack（react.dev 的代码块和在线示例）：元素有 `sp-cm` 时，类名 `sp-x` 里 `x` 在已知语言表里的（`sp-javascript`、`sp-css`）。T36 加的。
 
 取到的值过别名表；不在已知语言表里、或归一后为空的，当作没取到，继续往下找。站点规则可以给 `lang_ignore`（一个正则），匹配的类名不当语言（例如公众号的 `code-snippet__js`）。
@@ -887,7 +906,7 @@ def html_to_markdown(text, url="", normalized=False):
 | 别名 | 归一 | 别名 | 归一 |
 |---|---|---|---|
 | `js` `node` `nodejs` `mjs` `cjs` `ecmascript` | `javascript` | `ts` | `typescript` |
-| `py` `py3` `python3` `python2` | `python` | `sh` `shell` `zsh` `shellscript` `ksh` | `bash` |
+| `py` `py3` `python3` `python2` | `python` | `sh` `shell` `zsh` `shellscript` `ksh` `bsh` | `bash` |
 | `console` `terminal` `shell-session` `shellsession` | `console` | `yml` | `yaml` |
 | `c++` `cxx` `cc` `hpp` | `cpp` | `c#` `cs` | `csharp` |
 | `golang` | `go` | `rs` | `rust` |
@@ -912,7 +931,7 @@ def html_to_markdown(text, url="", normalized=False):
 
 | 顺序 | 语言 | 条件 |
 |---|---|---|
-| 1 | 按解释器 | 第一行是 shebang `#!…`：含 `bash`/`sh`/`zsh`/`ksh` → `bash`；`python` → `python`；`node` → `javascript`；`perl`、`ruby`、`php` 同名 |
+| 1 | 按解释器 | 第一行是 shebang `#!…`：含 `bash`/`sh`/`zsh`/`ksh` → `bash`；`python` → `python`；`node` → `javascript`；`perl`、`ruby`、`php` 同名；都不是就返回空串，不再看后面的规则 |
 | 2 | `php` | 开头（去空白）是 `<?php` |
 | 3 | `html` | 开头（忽略大小写）是 `<!DOCTYPE html` 或 `<html` 后跟空白或 `>` |
 | 4 | `xml` | 开头是 `<?xml` |
@@ -994,7 +1013,7 @@ def html_to_markdown(text, url="", normalized=False):
 - `code_sha256`：`combined_sha(hashes(clean_body))`，也就是每个代码块的**文本**（不含围栏行和语言）各取 sha256，再对“每个哈希加一个换行”拼起来的串取 sha256；没有代码块时不写。
 - `code_promoted`：第 6 步采纳的区间个数（3.10）；0 时不写。【T3，已实现】
 
-前两个字段 T1 已实现：`pipeline.code_meta(body)` 按最终落盘的正文算（打码、清洗之后），覆盖转换阶段记在 `conv.extra` 里的值。正文之后再变，头部要跟着变：`pipeline.refresh_code_meta(整篇文档文本)` 重算并改写这两行，`manage.approve_item` 移除可疑段落后已经调用它；T6 的“改正文”也必须调用。
+前两个字段 T1 已实现：`pipeline.code_meta(body)` 按最终落盘的正文算（打码、清洗之后），覆盖转换阶段记在 `conv.extra` 里的值。正文之后再变，头部要跟着变：`pipeline.refresh_code_meta(整篇文档文本)` 重算并改写这两行，`manage.approve_item` 移除可疑段落后、`manage.edit_item` 改正文后都调用它。
 
 `tools/enrich_md_for_rag.py` 的 `PASSTHROUGH_KEYS` 已加上 `code_blocks`（数字，QMD 里可以按“有没有代码”过滤）。没有提高 `SCRIPT_VERSION`，旧流程卡在文档下次变化时才带上这个字段。
 
@@ -1073,7 +1092,7 @@ class SiteRule:
 
 结构二（富文本编辑器写的文章）：`<pre class="has" name="code"><code class="language-python hljs"><ol class="hljs-ln"><li><div class="hljs-ln-numbers"><div class="hljs-ln-line hljs-ln-n" data-line-number="1"></div></div><div class="hljs-ln-code"><div class="hljs-ln-line">代码</div></div></li>…</ol></code></pre>`。行号在 `div.hljs-ln-numbers` 里（装饰表达式命中），每行代码一个 `div.hljs-ln-line`。也见过标准的 `table.hljs-ln`（G2 覆盖）。【不确定：`ol.hljs-ln` 这种写法需用真实样本确认】
 
-结构三（很老的文章）：`<pre class="python" name="code">代码</pre>`，语言在 `pre` 的类名上（按“hljs 的第二个类名”那条规则的做法：类名在已知语言表里才算）。
+结构三（很老的文章）：`<pre class="python" name="code">代码</pre>`，语言在 `pre` 的类名上（3.5 第 5 条：`pre[name=code]` 的类名在已知语言表里才算）。
 
 #### juejin.cn（掘金）
 
@@ -1177,7 +1196,7 @@ class SiteRule:
 | 乱法 | 结构规整（`pre > code`，真换行）；问题是提取器吃空行、一页多个回答时代码和回答对不上位置 |
 
 - 服务器返回：`<pre class="lang-py s-code-block"><code>…</code></pre>`（着色是浏览器里做的）。渲染后：`<pre class="lang-py s-code-block"><code class="hljs language-python">…</code></pre>`。
-- 语言：`code` 上的 `language-x`，没有再看 `pre` 上的 `lang-x`（`lang-py` → `python`，`lang-js` → `javascript`，`lang-none`、`default` → 空）。
+- 语言：`pre` 上的 `lang-x`（`lang-py` → `python`，`lang-js` → `javascript`，`lang-none`、`default` → 空）。渲染后 `code` 上的 `language-x` 排在 `hljs` 后面，是 highlight.js 自己猜的，不采用（3.5 第 2 条）。
 - 可运行片段（Stack Snippets）：`div.snippet > div.snippet-code > pre.snippet-code-js.lang-js` 等，一个片段里有 HTML、CSS、JS 各一个 `pre`，各自成为一个代码块。【不确定：需用真实样本确认】
 
 #### 通用规则里的两个编辑器（没有固定域名）
@@ -1208,10 +1227,15 @@ blocks = split_blocks(body)
 suspicious = [i for i in suspicious if not is_fence(blocks[i])]        # 代码块不标可疑（见下）
 clean_body = "\n\n".join(…)               # 删段、加可疑标记之后
 if codeblocks.hashes(clean_body) != base: # 个数、顺序、每一个的哈希都要相同
-    clean_body = body                     # 放弃这次清洗：一段不删，可疑标记也不加
-    drop, suspicious = [], []
     notes.append("代码块校验未通过，已退回未清洗版本")
-… 采纳 code_ranges（3.10）…
+    drop = []                             # 放弃这次清洗：一段不删
+    suspicious = 规则查出的可疑段          # sensitive.injection_hits，不含代码块
+    clean_body = 只给这些段加标记(body) if suspicious else body
+    if codeblocks.hashes(clean_body) != base:   # 第二次还不过：连标记也不加
+        clean_body, suspicious = body, []
+        reasons.append("代码块校验两次未通过，请人工检查")   # 这一条拦：进待确认
+else:
+    … 采纳 code_ranges（3.10）…
 meta["code_blocks"], meta["code_sha256"] = …   # 按最终的 clean_body 算
 ```
 
@@ -1223,7 +1247,7 @@ meta["code_blocks"], meta["code_sha256"] = …   # 按最终的 clean_body 算
 - 校验没过只记这条说明，不往 `flags` 里加任何标记。
 - 模型返回的 `suspicious_blocks` 里是代码块的编号一律忽略（T0 已实现，和 `drop_blocks`、`sensitive.injection_hits` 的做法一致）；T3 另记一条说明“模型把第 n 个代码块标为可疑，代码块不做处理”。
 - `manage.approve_item` 确认入库后（去掉可疑段可能改变正文）重新计算 `code_blocks`、`code_sha256` 并写回 frontmatter：已实现，`pipeline.refresh_code_meta`。T3 顺手修【现有问题 4】：确认时只从 `flags` 里去掉 `injection_suspect`，不删整行。
-- 改正文（T6：`manage.edit_item` 带 `new_body`）后同样调用 `refresh_code_meta`（人工修改是允许的，不受冻结约束）。现在的 `manage.edit_item` 改正文时还没有重算，T6 补上。
+- 改正文（`manage.edit_item` 带 `body`）后同样调用 `refresh_code_meta`（人工修改是允许的，不受冻结约束）。这一步 T5 就做了，见 4.5。
 - `kb doctor` 的核对见 4.5。
 
 ### 3.9 split_blocks 和围栏解析的统一规则
@@ -1341,8 +1365,9 @@ SYM = set("{}[]()<>;=|&$#@`*+/\\_^~%\"'")       # 不含 , . : - ! ?，它们在
    ```
 
    文本用 `textContent` 赋给里面的 `<code>`（序列化时自动转义）；语言为空时不写 `data-lang`。服务器只看有没有 `data-kb-code` 这个属性，不看它的值，文本取整个 `<pre>` 的文本内容。中间包一层 `<code>` 是因为紧跟 `<pre>` 的换行会被解析器吃掉、有的浏览器序列化时又会补一个，紧跟 `<code>` 的换行两边都不动。
+   GitHub 文件页的整份文件（从 `rawLines` 取的，07 第 11 节）不换掉容器本身，只把容器里面换成这个 `<pre>`（`keep`）：站点规则靠容器的类名 `.react-code-lines` 认正文区域。
 7. 照旧执行 `clean(克隆)`。`clean` 会删 `style` 属性和 `on*` 属性，不影响 `data-kb-code`、`data-lang` 和文本。
-8. 返回值加两项：`codeNormalized`、`codeBlocks: <个数>`。找容器这一步出了异常时不耽误保存：`codeNormalized` 为 `false`，页面原样提交，由服务器自己归一化。
+8. 返回值加三项：`codeNormalized`、`codeBlocks: <个数>`、`codePartial`（GitHub 文件页或 CodeMirror 6 编辑器只取到了画出来的那部分时为真，调用方据此提醒人）。找容器这一步出了异常时不耽误保存：`codeNormalized` 为 `false`，页面原样提交，由服务器自己归一化。
 
 `popup.js` 和 `background.js` 提交时在请求体里带上 `code_normalized: page.codeNormalized === true`。服务器这边接的线：`pipeline.Options` 加字段 `code_normalized: bool = False`；`server.App._base_options` 从请求体读它，排队参数里带上，`_run_add` 原样放进 `Options`；`convert.convert_url(…, normalized=…)` 把它传给 `html_to_markdown(…, normalized=…)`。`_base_options` 只认布尔 `true`，而且请求里要有 `html`。已归一化的块没写语言时，服务器对它跑 `detect_lang`。**只有带了 `code_normalized: true`**，`freeze` 才把 `pre[data-kb-code]` 当作已归一化的代码块直接采用；没带时这个属性不算数，按普通 `pre` 重新归一化。其余容器照常走站点规则和通用规则（扩展漏掉的由服务器再兜一遍）。
 
@@ -1358,6 +1383,7 @@ SYM = set("{}[]()<>;=|&$#@`*+/\\_^~%\"'")       # 不含 , . : - ! ?，它们在
   "sites": [{"hosts": […], "scope": "…", "containers": […], "decorations": […], "lines": […], "lang_ignore": "…", "handler": "…"}],
   "decor": "<DECOR 正则的源码>",
   "decor_tags": ["button", "clipboard-copy", "svg", "textarea"],
+  "decor_attrs": ["aria-live"],
   "line_tags": ["div", "li", "p", "tr"],
   "skip_ancestors": ["aside", "footer", "form", "header", "nav"],
   "skip_names": "<_SKIP_NAMES 正则的源码>",
@@ -1369,7 +1395,7 @@ SYM = set("{}[]()<>;=|&$#@`*+/\\_^~%\"'")       # 不含 , . : - ! ?，它们在
 }
 ```
 
-前五个键是 `docs/00-PLAN.md` 7.1 定的；其余六个是实现时加的，为的是这些常量也只在 `kb/codeblocks.py` 里写一份。两个正则在扩展里都按不区分大小写编译。
+`sites`、`decor`、`line_tags`、`skip_ancestors`、`lang_aliases` 这五个键是 `docs/00-PLAN.md` 7.1 定的；其余七个是实现时加的（`decor_attrs` 是 T38 加的），为的是这些常量也只在 `kb/codeblocks.py` 里写一份。两个正则在扩展里都按不区分大小写编译。
 
 `sites` 按 `SITE_RULES` 的顺序；`fixes`、`sample` 是给人看的，不导出。`lib.js` 的 `capture` 里放一份副本，写成一个 JSON 字面量：
 
@@ -1399,9 +1425,9 @@ tests/samples/code/
 
 - `<编号>.html`：一个样本页。
 - `<编号>.expected.json`：`[{"lang": "...", "code": "..."}]`，按页面里的先后顺序列出**正文区域里的每一个**代码块。`lang` 是归一后的名字，页面没有声明且规则判断不出时是 `""`。`code` 是人工核对过的原文。
-- `index.json`：`{"01": {"url": "https://…", "kind": "raw | rendered", "structure": "这个样本覆盖哪种结构", "origin": "real | handwritten", "saved": "2026-12-06", "extension": true}}`。`url` 用来匹配站点规则；`origin` 说明样本是从真实页面存下来的（`real`）还是照着已知结构手写的（`handwritten`，开发环境访问不了这些站点时只能这样）；`kind` 说明这是服务器直接返回的 HTML（`raw`）还是浏览器渲染后的 DOM 快照（`rendered`）；`extension: false` 的样本不参加扩展端测试（例如需要外部样式表才能判断的）。
+- `index.json`：`{"01": {"url": "https://…", "kind": "raw | rendered", "structure": "这个样本覆盖哪种结构", "origin": "real | handwritten", "saved": "2026-12-06", "extension": true, "text": "原文 | 已换掉（reduce.py）", "raw_unavailable": "原因"}}`。`url` 用来匹配站点规则；`real` 的样本要写 `text`，说明正文文字是原样还是用 `reduce.py` 换过；原始页拿不到（被验证页挡住）时写 `raw_unavailable`；`origin` 说明样本是从真实页面存下来的（`real`）还是照着已知结构手写的（`handwritten`，开发环境访问不了这些站点时只能这样）；`kind` 说明这是服务器直接返回的 HTML（`raw`）还是浏览器渲染后的 DOM 快照（`rendered`）；`extension: false` 的样本不参加扩展端测试（例如需要外部样式表才能判断的）。
 
-**每个站点至少 2 个样本，并覆盖该站点在 3.7 里列出的每种结构。`origin` 是 `real` 的，每种结构的 `raw` 和 `rendered` 各至少一个**（两者的 DOM 常常不一样：行号、复制按钮是脚本后加的）；`handwritten` 的每种结构一份就够，`kind` 填它模仿的那一种。手写样本只能证明“规则对我们以为的结构是对的”，3.7 里【需用真实样本确认】的标注要等有了 `real` 样本才能去掉；发版说明里要写明哪些站点只有手写样本。样本里的代码要包含：空行、行尾有空格的行、制表符缩进或四空格以上的缩进、含三个反引号的行（至少一个站点）、HTML 特殊字符（`< > &`）、中文注释。
+**每个站点至少 2 个样本，并覆盖该站点在 3.7 里列出的每种结构。`origin` 是 `real` 的，每种结构的 `raw` 和 `rendered` 各至少一个**（两者的 DOM 常常不一样：行号、复制按钮是脚本后加的；登记了 `raw_unavailable` 的结构只要 `rendered`）；`handwritten` 的每种结构一份就够，`kind` 填它模仿的那一种。手写样本只能证明“规则对我们以为的结构是对的”，3.7 里【需用真实样本确认】的标注要等有了 `real` 样本才能去掉；发版说明里要写明哪些站点只有手写样本。样本里的代码要包含：空行、行尾有空格的行、制表符缩进或四空格以上的缩进、含三个反引号的行（至少一个站点）、HTML 特殊字符（`< > &`）、中文注释。
 
 **怎么存一个样本**
 
@@ -1512,9 +1538,9 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 | 重新处理覆盖一篇没人改过的文档 | `_process_source` | 不存（上一版的**原件**在 `sources/`，`previous_versions` 记着，能重新生成） |
 | 确认入库、改分类 | `approve_item`、`move_item` | 不存 |
 
-配套的字段：`manage.edit_item` 改正文时在 frontmatter 写 `edited_at: "<YYYY-MM-DD HH:MM:SS>"`（现在只把 `trust` 改成 `own`），把 `revisions`（人改过正文的次数）加一，并调用 `pipeline.refresh_code_meta` 重算 `code_blocks`、`code_sha256`（3.6）。
+配套的字段：`manage.edit_item` 改正文时在 frontmatter 写 `edited_at: "<YYYY-MM-DD HH:MM:SS>"`（同时把 `trust` 改成 `own`），把 `revisions`（人改过正文的次数）加一，并调用 `pipeline.refresh_code_meta` 重算 `code_blocks`、`code_sha256`（3.6）。
 
-重新处理覆盖人改过的文档时，还要修掉【现有问题 6】的后半：新内容来自外部，`trust` 不沿用 `own`（按 2.9 的默认规则重新取），`edited_at` 去掉，并记一条不拦的说明“这篇文档的正文你手动改过；网页内容有更新，已用新内容替换，你改的那一版存在 versions/<id>/<时间>.md”。
+重新处理覆盖人改过的文档时，还要修掉【现有问题 6】的后半：新内容来自外部，`trust` 不沿用 `own`（按 2.9 的默认规则重新取），`edited_at` 去掉，并记一条不拦的说明“这篇文档的正文你手动改过；这次重新处理用新内容替换了它，你改的那一版存在 versions/<id>/<时间>.md”。
 
 **保留策略**：每篇文档留最近 10 版（常量 `KEEP_BODY_VERSIONS = 10`，和 `previous_versions` 用的 `KEEP_VERSIONS = 5` 是两回事，不要合并）。写入新版之后按文件名排序，删掉最旧的。
 
@@ -1522,8 +1548,8 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 
 | 操作 | 对 `versions/<id>/` |
 |---|---|
-| `kb remove <id>` | 整个目录一并删掉（旧版里可能留着用户特意删掉的内容）；原件保留 |
-| `kb remove <id> --purge` | 同上，另外连原件一起删；T5 起连这些原件的抽取文件（`sources/<sha16>.extract.md`，包括 `previous_versions` 里旧原件的）一起删 |
+| `kb remove <id>` | 整个目录随文档移进回收站 `.kb/trash/<id>/versions/`（10.7），放回时一起回来；回收站关着时一并删掉（旧版里可能留着用户特意删掉的内容）。原件保留 |
+| `kb remove <id> --purge` | 不进回收站，整个目录直接删掉；另外连原件一起删；T5 起连这些原件的抽取文件（`sources/<sha16>.extract.md`，包括 `previous_versions` 里旧原件的）一起删 |
 | `kb move`、`kb approve` | 不动（按 ID 存，和分类无关） |
 | `kb backup` | 打进备份（`backup._members` 加上 `versions`） |
 | Git 镜像、QMD 索引 | 不包含 |
@@ -1570,10 +1596,13 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 
 ```
 四层核对
-  ✓ 抽查 50 篇：原件、抽取、清洁正文一致
-  ! 12 篇是旧版本入库的，没有抽取层
-  ✗ dev/xxx-259b28.md：代码块与入库时不一致（记录 3 个，现在 2 个）
+  [失败] raw_mds/dev/xxx-259b28.md：代码块与入库时不一致（记录 3 个，现在 2 个，或内容变了）
+         处理：正文里的代码被程序以外的途径改过；确认没问题的话在网页里保存一次正文，会重新记
+  [说明] 查了最近更新的 50 篇（共 320 篇；kb doctor --layers 全查），1 处对不上
+  [说明] 12 篇是旧版本入库的，没有抽取层；重新处理（kb add --force 或 kb refresh）后会补上
 ```
+
+都对得上时是一行 `[通过] 查了最近更新的 50 篇（…）：原件、抽取、清洁正文一致`。
 
 ---
 ## 5. 提示词
@@ -1755,7 +1784,8 @@ Kubernetes、Docker、Nginx、反向代理、…
 
 1. summary：一句话说明这个网页是什么、有什么用（不超过 40 字）。信息不够判断时返回空字符串。
 2. tags：3 到 6 个标签。
-   - 先看【已有标签】。里面有意思相同或足够贴切的，必须照抄它的写法，不要另造同义的新写法。
+   - 先看【已有标签】。说的就是这个网页的，照抄它的写法，不要另造同义的新写法。
+     大小写不同可能是不同的词（ReAct 和 React）：不是同一个东西就不要照抄。
    - 确实没有合适的才新建：写具体的技术名词、产品名或主题词，不要写“网站”“收藏”“链接”这类泛词。
    - 信息不够判断时返回空数组。
 
@@ -1768,18 +1798,19 @@ Kubernetes、Docker、Nginx、反向代理、…
 用户消息：
 
 ````text
-【已有标签】（后面的数字是用过几次）
-…
+【已有标签】
+Python、uv、…
 
 【网址】https://example.com/path
 【标题】…
 【描述】…
 【用户说明】…
+【用户给的标签】…
 【正文开头】
 …（最多 1500 字）
 ````
 
-没有的项整行不出现。`temperature 0.1`，`max_tokens 300`。
+【已有标签】由 `tags.candidates()` 给出，一行，用顿号分隔，不带次数（同 5.2）。【用户给的标签】是这一行下面已有的“标签：”续行里的标签（7.3），让模型不要重复。没有的项整行不出现。`temperature 0.1`，`max_tokens 300`。
 
 第一句里的“给网址写简介”是测试替身认这条提示词用的：`tests/support.py` 的假模型先看系统提示词里有没有“给网址写简介”，有就按网址简介回答；没有再看“入库编辑”（那是 `ANALYZE_SYSTEM`）。顺序不能反，因为这条提示词里也有“入库编辑”。
 
@@ -1804,19 +1835,20 @@ AI 打标签最常见的失败是标签膨胀：同一个概念出现 `k8s`、`K
 ### 6.2 新模块 `kb/tags.py`
 
 ```python
-def norm_key(tag: str) -> str            # 比较用的键（6.4）
-def load_index(cfg, store=None) -> TagIndex   # 标签索引（6.3），带缓存；同时把别名表和“不是重复”的对子读进来（见下）
+def norm_key(tag: str, exact=EXACT) -> str   # 比较用的键（6.4）；exact 是区分大小写的写法
+def load_index(cfg, store=None, fresh=False) -> TagIndex   # 标签索引（6.3），带缓存；同时把别名表和“不是重复”的对子读进来（见下）
 # TagIndex.public() -> TagIndex：去掉 privacy == "local" 的文档后重新统计的副本；
 #   GET /v1/tags 和体检接口对没有私密权限的令牌用它
 def candidates(cfg, index, text, title, *, category=None, external: bool, limit=40) -> list[tuple[str, int]]
 def examples(cfg, index, *, external: bool, limit=5) -> list[tuple[str, list[str]]]
 def normalize(cfg, index, raw: list, *, from_model: bool) -> list[str]           # 6.4
-def check(cfg, index) -> dict            # 体检：{"duplicates": [...], "singletons": [...]}（6.7）
+def check(cfg, index, *, suggest: bool = True) -> dict   # 体检：{"duplicates": [...], "singletons": [...]}（6.7）；suggest=False 不算建议（T52）
 def merge(cfg, store, sources: list[str], target: str, *, alias: bool = True, dry_run: bool = False) -> dict   # 6.5
-def alias(cfg, store, alias: str, target: str) -> None                            # 只记别名，不改文档（6.5）
+def remove(cfg, store, names: list[str], *, dry_run: bool = False) -> dict      # 从所有文档上去掉这些标签（6.5，T42）
+def alias(cfg, store, alias: str, target: str) -> dict                            # 只记别名，不改文档（6.5）；返回 {alias, tag, message}
 def unalias(cfg, store, alias: str) -> bool                                       # 删一条合并时记下的别名（6.5）
-def not_dup(cfg, store, a: str, b: str) -> None                                   # 记“这两个不是重复”（6.7）
-def suggest_category(cfg, store, doc_id, name, description) -> None               # 6.8
+def not_dup(cfg, store, a: str, b: str) -> dict                                   # 记“这两个不是重复”（6.7）；返回 {message}
+def suggest_category(cfg, store, doc_id, name, description="") -> None            # 6.8
 ```
 
 `normalize`、`candidates`、`check` 不直接碰状态库，它们要的别名表和“不是重复”的对子由 `load_index` 一次读好，挂在索引上：
@@ -1825,7 +1857,7 @@ def suggest_category(cfg, store, doc_id, name, description) -> None             
 - `index.not_dup`：`meta.tags_not_dup` 里的对子，存成 `frozenset({key_a, key_b})` 的集合。
 - `store=None` 时只用配置和内置表，`not_dup` 为空（镜像客户端、单元测试）。
 
-任务分工：T7 做 `norm_key`、`load_index`、`candidates`、`examples`、`normalize` 和入库时的接入；T8 做 `check`、`merge`、`alias`、`unalias`、`not_dup`、命令和接口；T9 做 `suggest_category`。
+任务分工：T7 做 `norm_key`、`load_index`、`candidates`、`examples`、`normalize` 和入库时的接入；T8 做 `check`、`merge`、`alias`、`unalias`、`not_dup`、命令和接口；T9 做 `suggest_category`；T42 加了 `remove`。
 
 命令行（`kb/__main__.py`；改库的 `merge`、`alias`、`remove` 要拿写入锁，按子命令判断，见 `docs/05-API.md` 5.1）：
 
@@ -1868,11 +1900,11 @@ kb tags remove <标签> [<标签>…] [--dry-run]
 
 **缓存策略**
 
-- 文件：`.kb/tags.json`，`{"version": 1, "files": {"<相对路径>": {"mtime_ns": …, "size": …, "id": …, "title": …, "category": …, "privacy": …, "tags": […], "tags_by": …, "tags_at": …}}}`。
+- 文件：`.kb/tags.json`，`{"version": 2, "files": {"<相对路径>": {"mtime_ns": …, "size": …, "id": …, "title": …, "category": …, "privacy": …, "tags": […], "tags_by": …, "tags_at": …, "tagged": …, …}}}`。第 2 版（10.4）每项多记了 `tagged` 和一批头部字段（`tags.HEAD_TEXT`，以及 `stars`、`archived`、`stale`）；镜像客户端的项另有 `ov`（`mirror.json` 里那份头部的指纹）。
 - `load_index` 每次调用都遍历 `raw_mds/**/*.md` 做 `stat`（几千篇是毫秒级）：`(mtime_ns, size)` 和缓存相同的直接用缓存；不同的或新出现的重新读 frontmatter；缓存里有而磁盘上没有的删掉。有变化时原子写回。
-- 缓存文件读不了、版本不对：当作空，全量重建。它是纯派生数据，删掉无害；不进备份。
+- 缓存文件读不了、版本不对：当作空，全量重建；项里没有 `tagged` 的（0.6 之前写的）重读那个文件。它是纯派生数据，删掉无害；不进备份。
 - 缓存里存的是各文件的头部字段，不存键：键（`norm_key`）每次加载时现算。所以改键的算法（T34 的区分大小写的表）不用换缓存版本。
-- `kb serve` 进程里再加一层内存缓存，5 秒内重复调用不重新 `stat`。
+- 没有内存缓存：每次调用都 `stat` 一遍（模块里留着开关 `tags.MEMORY_TTL`，值是 0，见 6.4 末尾 T7 的细节）。
 - 不加锁：入库在写入锁里调用它；其他读者拿到稍旧的数据无害。
 
 **候选打分**（`candidates`）
@@ -1932,12 +1964,12 @@ score = 3·hit + 1.5·title_hit + 2·gram + 1·use + 0.5·cat
 和用户标签的合并（`pipeline._process_source`，替换 2.6 里“标签”那一行）：
 
 ```python
-user = normalize(cfg, index, [*opts.topics, *opts.tags], from_model=False)
+user = normalize(cfg, index, [*topic_tags(opts.topics), *opts.tags], from_model=False)   # 随手起的清单名不算（2.11）
 model = normalize(cfg, index, a.get("tags") or [], from_model=True)
 tags = 按 norm_key 去重([*user, *model])[:10]
 ```
 
-`manage.edit_item`、`quick.save_memo` 收到的用户标签也过 `normalize(from_model=False)`：做清理、别名、对齐，不做停用词和个数限制。
+`manage.edit_item`、`quick.save_memo` 收到的用户标签也过 `normalize(from_model=False)`：做清理、别名、对齐，不做停用词；之后截到 10 个。
 
 **`[tags]` 配置**（`config.DEFAULTS` 加一节）：
 
@@ -2076,8 +2108,8 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 | R1 写法不同 | `norm_key` 相同（只差大小写、空格、标点） | 确定 |
 | R2 别名 | 一个的 `alias_key` 在别名表里指向另一个；或两个指向同一个规范写法 | 确定 |
 | R3 单复数 | 两个 `key` 都是纯 ASCII，其中一个等于另一个加 `s` 或 `es`，较短的不少于 3 个字符 | 疑似 |
-| R4 编辑距离 | 两个 `key` 的 Damerau-Levenshtein 距离：较短的长度 5–8 时 ≤ 1，长度 ≥ 9 时 ≤ 2；含中文的要求长度 ≥ 3 且距离 ≤ 1。**不同之处涉及数字的不算**（`python2`/`python3`、`http2`/`http3`、`gpt4`/`gpt5` 是不同的东西） | 疑似 |
-| R5 首字母缩写 | 一个是 2–6 个 ASCII 字母，另一个由多个词组成（按空格、`-`、`_`、驼峰拆），前者等于后者各词首字母连起来（忽略大小写）：`CI` 和 `Continuous Integration` | 疑似 |
+| R4 字面很接近 | 两个 `key` 的 Damerau-Levenshtein 距离：较短的长度 5–8 时 ≤ 1，长度 ≥ 9 时 ≤ 2；含中文的要求长度 ≥ 3 且距离 ≤ 1。**不同之处涉及数字的不算**（`python2`/`python3`、`http2`/`http3`、`gpt4`/`gpt5` 是不同的东西） | 疑似 |
+| R5 首字母缩写 | 一个是 2–6 个 ASCII 字母，另一个由多个词组成（按空格、`-`、`_`、`/`、驼峰拆），前者等于后者各词首字母连起来（忽略大小写）：`CI` 和 `Continuous Integration` | 疑似 |
 | R6 数字缩略 | 一个形如“首字母 + 数字 + 尾字母”，数字等于另一个的长度减 2，首尾字母相同：`k8s` 和 `kubernetes`、`i18n` 和 `internationalization` | 疑似 |
 
 降级：两个标签在同一篇文档上同时出现过 2 次以上，说明有人有意区分它们，把握降为“可能不是重复”，排在最后。
@@ -2087,11 +2119,11 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 **结果的形状**（`tags.check` 的返回值，`--json` 和接口原样给出）：
 
 ```python
-{"duplicates": [{"tags": [{"name": "k8s", "count": 2, "user": 0}, {"name": "Kubernetes", "count": 12, "user": 3}],
+{"duplicates": [{"tags": [{"name": "Kubernetes", "count": 12, "user": 3}, {"name": "k8s", "count": 2, "user": 0}],
                  "suggest": "Kubernetes",          # 建议保留谁
-                 "rule": "R1",                     # R1…R6
+                 "rule": "R2",                     # R1…R6
                  "confidence": "sure",             # sure 确定 / likely 疑似 / unlikely 可能不是重复
-                 "reason": "只差大小写和标点"}],
+                 "reason": "别名表里 k8s 指向 Kubernetes"}],
  "singletons": [{"name": "容器网络", "id": "…", "title": "…", "suggest": "Kubernetes"}]}   # suggest 没有时是 ""
 ```
 
@@ -2105,7 +2137,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 
 ```
 疑似重复（3 组）
-  1. [确定·写法不同] k8s (2) ← Kubernetes (12)          kb tags merge "k8s" --to "Kubernetes"
+  1. [确定·别名] k8s (2) ← Kubernetes (12)              kb tags merge "k8s" --to "Kubernetes"
   2. [疑似·单复数] Postgre (1) ← Postgres (5)            kb tags merge "Postgre" --to "Postgres"
   3. [可能不是重复] Docker (9) / Docker Compose (4)      同时出现在 3 篇文档上
 只用过一次（5 个，入库超过 30 天）
@@ -2197,7 +2229,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 **流程**
 
 1. `quick.save_links` 和现在一样**立刻**把这一行写进去并返回（用户不等模型）。`Link` 数据类加 `description`、`excerpt`、`icon` 三个字段（服务器从顶层的 `page` 填进去）。
-2. `describe` 为真时，新增的链接里 `title`、`description`、`excerpt` 至少有一项非空的，排一个后台任务（队列 `kind = "linkinfo"`，`opts = {"doc": <网址文档 ID>, "url": …, "title": …, "note": …, "description": …, "excerpt": …}`），任务号放在返回的顶层 `job` 里。命令行没有常驻进程：`kb link --describe` 存完后当场同步执行同一个函数；不带 `--describe` 时不生成。在线客户端的 `kb link --describe` 转发时带上 `describe: true`。
+2. `describe` 为真时，新增的链接里 `title`、`description`、`excerpt` 至少有一项非空的，排一个后台任务（队列 `kind = "linkinfo"`，`opts = {"doc": <网址文档 ID>, "url": …, "title": …, "note": …, "description": …, "tags": <用户给的标签>, "excerpt": …}`），任务号放在返回的顶层 `job` 里。命令行没有常驻进程：`kb link --describe` 存完后当场同步执行同一个函数；不带 `--describe` 时不生成。在线客户端的 `kb link --describe` 转发时带上 `describe: true`。
 3. 任务（`quick.enrich_link(cfg, store, opts: dict) -> dict`，在写入锁里；`opts` 就是上面排队时的那个字典）。返回值也是任务的结果：`{"results": [{"id": <网址文档 ID>, "status": "done", "url": …, "summary": …, "tags": […], "reasons": […]}], "total": 1}`；没生成时 `summary` 是空串、`tags` 是空数组，原因写在 `reasons` 里。步骤：
    - 选模型：`pipeline.pick_models(cfg, pre_private=private_by_rule(cfg, url), no_llm=False, category_known=True)`。
    - 把 `title + description + note + excerpt` 过一遍 `sensitive.scan`。
@@ -2229,7 +2261,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 - 第一行的格式不变，所以去重用的正则 `quick._ROW_URL` 和“每行一条”的约定都不受影响。
 - 只有简介或只有标签时只写有的那一行。
 - 图标：`page.icon` 有值时只记在第一行末尾的 HTML 注释里（`<!-- icon: <网址> -->`）；`_ROW_URL` 只匹配行首，不受影响。0.4 不在界面上显示它（内容安全策略不允许加载外站图片，也不打算为此放开）。
-- 定位：在文档正文里找以 `- [` 开头且括号里的网址按 `linklist.source_key` 规范化后等于这条网址的那一行；它下面已经有 `  简介：` 或 `  标签：` 续行就不再写（任务可能被重复执行）。找不到这一行（用户已经删了）就放弃。
+- 定位：在文档正文里找以 `- [` 开头且括号里的网址按 `linklist.source_key` 规范化后等于这条网址的那一行；它下面已经有 `  简介：` 续行就不再写（任务可能被重复执行）；只有 `  标签：`（存的时候用户给的）时照样生成，模型的标签补在后面（7.3）。找不到这一行（用户已经删了）就放弃。
 - 文档 frontmatter 的 `tags`：保持第一个是主题名；后面跟这篇文档里各链接标签中出现次数最多的 9 个。`updated_at` 更新。
 - 文档 frontmatter 的 `trust`：一篇“网址”文档第一次写进模型生成的简介时，从 `own` 改成 `external`。简介是模型照着外部网页写的，不能当作用户自己的话（`own` 的内容 Agent 会直接采用）；之后不再改回。
 - 写入用 `atomic_write`；写完安排同步。网址文档是 `no_card`，同步时不调用模型。
@@ -2239,7 +2271,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 
 ### 7.3 网址的用户标签和“旁边的字认成标签”【T13，已实现】
 
-浏览器的收藏夹都能打标签，网址也一样：存的时候可以自己给标签，不用等模型。实现在 `kb/quick.py`（`split_tags`、`links_from_text(text, smart=True)`、`save_links`、`enrich_link`），网页里是同一套规则的 JS 版本（`app.js: splitTags / parseLinkLine`）。
+浏览器的收藏夹都能打标签，网址也一样：存的时候可以自己给标签，不用等模型。实现在 `kb/quick.py`（`split_tags`、`links_from_text(text, smart=True)`、`save_links`、`enrich_link`），网页里是同一套规则的 JS 版本（`rules.js: splitTags`、`app.js: parseLinkLine`）。
 
 **从哪里来。** 三个入口都能给标签，合并后去重（按 6.1 的 `norm_key`）：
 
@@ -2249,8 +2281,8 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 
 **“几个词”的判定**（前后两段各自判断）：
 
-- 用空格、逗号、顿号、分号分开后是 1 到 5 个词；
-- 整段没有句子标点（`。！？!?：:；` 和句末的 `.`）；
+- 用空格、逗号、顿号分开后是 1 到 5 个词；
+- 整段没有句子标点和括号引号这类符号（`。！？!?；;：:（）()"“”‘’…~～=/\[]【】<>《》`），也不以 `.` 结尾（T55）；
 - 每个词：中日韩文字 2 到 6 个字，且不含 `的了是很得着吗吧呢啊就都也要会看读用讲写去来这那我你他它` 这些虚词和动词用字；其他文字不超过 20 个字符；不是纯数字。
 
 任何一条不满足，这一段就不是标签。认出来的标签按 `norm_key` 去重（T44 之前只是转小写比）：`React react` 只留 React，`claude-code claude_code` 只留第一个，`React ReAct` 两个都留（ReAct 在区分大小写的表里）。`kb link` 用这个库的表（`tags.case_sensitive(cfg)`），网页用 `/v1/me` 的 `case_sensitive_tags`。例：
@@ -2295,7 +2327,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 
 **实现时定下来的细节（T10，2026-12-07）**
 
-- `quick.save_links` 的返回值多一个内部用的键 `new`（这次新增的链接，`{doc, url, title, note, description, excerpt}`）。调用方必须取走它再把结果交给用户：服务器用它排 `linkinfo` 任务，`kb link --describe` 用它当场调 `enrich_link`，书签导入和网页的 `/网址` 直接丢掉。
+- `quick.save_links` 的返回值多一个内部用的键 `new`（这次新增的链接，`{doc, url, title, note, description, tags, excerpt}`）。调用方必须取走它再把结果交给用户：服务器用它排 `linkinfo` 任务，`kb link --describe` 用它当场调 `enrich_link`，书签导入和网页的 `/网址` 直接丢掉。
 - 一次请求最多为 20 条新链接生成简介（`quick.DESCRIBE_MAX`）。规格没写上限；一次贴进几百个网址又带了 `describe` 时不能排几百个模型任务。
 - `enrich_link` 不抛异常：任何一步失败都返回 `summary` 为空的结果，原因在 `reasons` 里。`linkinfo` 任务不再套一层写入锁（队列线程执行非同步任务时已经拿着锁）。
 - 网址标签的停用词比 6.4 多几个（“网址”“链接”“收藏”“书签”这类），它们对找网址没有帮助。
@@ -2314,9 +2346,9 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 | 1 | `pipeline.split_blocks`；`sensitive.injection_hits` 和 `_process_source` 里用 `^\s*(```\|~~~)` 判断代码块的地方 | 围栏的开合不看字符种类和长度：四个反引号的围栏里出现三个反引号的行会被当成结束，代码块被切碎，碎片可以被删除 | 已修（T1：`codeblocks.iter_fences`） |
 | 2 | `pipeline._process_source` | 模型返回的 `suspicious_blocks` 没有排除代码块（`drop_blocks` 排除了）。代码块会被包上可疑标记，`approve_item` 默认把它删掉，违反“代码块不许删” | 已修（T0） |
 | 3 | `pipeline.block_listing` | 每段至少显示 120 字，列出 220 段时约 2.6 万字，超过 `analyze_chars`（12000）和本地模型的 `max_input_chars`（10000）；本地模型可能因此报“输入占满了上下文” | 0.4 不修 |
-| 4 | `manage.approve_item` | 移除可疑段时用正则删掉整行 `flags:`，`redacted`、`near_duplicate` 也没了；几处正则替换作用在全文上而不是只在 frontmatter 里 | T3 |
-| 5 | `pipeline._hold_sensitive`、`manage.edit_item`、`quick.save_memo`、`quick.save_links`、`__main__.write_collection`；原件的 `src_file.write_bytes` | 不是原子写。原件“存在就不写”，上次写到一半的残缺文件永远不会被修复 | 文档文件的原子写已修（T0）；原件的原子写和截断修复归 T5（4.2） |
-| 6 | `refresh.check_one` | 把旧文档的全部标签当作 `opts.tags` 传回，模型的新标签追加在后，每次更新标签都变多；用户手改过正文的文档被网页新内容覆盖而没有留底，`trust` 却仍是 `own`（排序加权 ×1.1，Agent 会把它当成用户确认过的内容） | 标签越攒越多归 T7（6.6）；改过正文的文档被覆盖归 T6（4.3） |
+| 4 | `manage.approve_item` | 移除可疑段时用正则删掉整行 `flags:`，`redacted`、`near_duplicate` 也没了；几处正则替换作用在全文上而不是只在 frontmatter 里 | 已修（T3：只去掉 `injection_suspect`）。几处替换都只改第一处（`count=1`），也就是头部里那一行 |
+| 5 | `pipeline._hold_sensitive`、`manage.edit_item`、`quick.save_memo`、`quick.save_links`、`__main__.write_collection`；原件的 `src_file.write_bytes` | 不是原子写。原件“存在就不写”，上次写到一半的残缺文件永远不会被修复 | 已修（T0：文档文件的原子写；T5：原件的原子写和截断修复，4.2） |
+| 6 | `refresh.check_one` | 把旧文档的全部标签当作 `opts.tags` 传回，模型的新标签追加在后，每次更新标签都变多；用户手改过正文的文档被网页新内容覆盖而没有留底，`trust` 却仍是 `own`（排序加权 ×1.1，Agent 会把它当成用户确认过的内容） | 已修（T7：标签越攒越多，6.6；T6：改过正文的文档先留旧版，4.3） |
 | 7 | `convert.wechat_to_markdown`、`convert.html_to_markdown` | 提取器弄乱代码（2.3 的表）；后处理对代码有副作用：公众号路径删行尾空白、压空行、换 `\xa0`；通用路径全文把 `\_` 换成 `_` | 已修（T1：提取和后处理只碰得到占位符） |
 | 8 | `convert._SimpleExtractor` | `br` 在 `BLOCK` 里，`pre` 中的 `<br>` 变成空行；`pre` 里的块级标签同样；最后的 `\n{3,}` 压缩会吃掉代码里的连续空行 | 已修（T1：冻结后代码不再经过它） |
 | 9 | `fetch.fetch` | 只有 `FetchBlocked` 才换代理和备用接口。直连超时、连接被重置（被墙的站点最常见的表现）直接失败 | 0.4 不修 |
@@ -2327,7 +2359,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 | 14 | `pyproject.toml` | `lxml` 没有声明（公众号路径和 WP1 都需要，现在靠 `trafilatura` 间接带入）；`all` 里没有 `pynacl` | 已修（T1 加了 `lxml`；审核时把 `pynacl` 加进了 `all`） |
 | 15 | `quick._ROW_URL`、`quick.save_links` | 网址里有 `)` 时，Markdown 链接和去重用的正则都在第一个 `)` 处截断：链接是坏的，同一个网址会重复添加 | 0.4 不修 |
 | 16 | `enrich_md_for_rag.passthrough_fields` | 去掉两端引号但不做 JSON 反转义：备注、来源里的 `"` 和 `\` 在流程卡和索引元数据里变成 `\"`、`\\` | 0.4 不修 |
-| 17 | `enrich_md_for_rag.process_one_file` | 缓存键是整个源文件的哈希。只改 frontmatter（合并标签、更新星标数、标记链接失效、改备注）也会重新调用模型生成流程卡 | T5（6.5 的流程卡缓存） |
+| 17 | `enrich_md_for_rag.process_one_file` | 缓存键是整个源文件的哈希。只改 frontmatter（合并标签、更新星标数、标记链接失效、改备注）也会重新调用模型生成流程卡 | 已修（T5：6.5 的流程卡缓存） |
 
 **和 `docs/00-PLAN.md` 对不上的地方**
 
@@ -2338,7 +2370,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 | C | WP2：人工改正文留最近 10 版 | 代码里已有一个 `KEEP_VERSIONS = 5`，管的是另一件事（重新抓取时记上一版**原件**的位置）。两者并存，名字容易混，本文 4.3 另起 `KEEP_BODY_VERSIONS` |
 | D | WP4：标签每条 3 到 6 个 | 0.3.0 的提示词是 2 到 5 个，入库后总数上限是 10（含用户标签和清单主题），`server._base_options` 的上限是 12。总纲第 7 节已定：3 到 6 是对模型的要求，10 是合并后的上限，各入口（含 `_base_options`）统一成 10 |
 | E | 第 4 节的测试数量 | 0.3.0 是 98 项（其中 10 项是 `tests/test_tier3.py` 的 `AdminExtrasTest` 继承 `ServerTest` 后重复执行的）。T0、T1 之后的数字以实际跑出来的为准，见总纲第 7 节 |
-| F | WP3 的标题“浏览器扩展 0.3” | `extension/manifest.json` 的版本现在是 `0.2.0`，0.4 发版时到 `0.3.0`（总纲第 7 节） |
+| F | WP3 的标题“浏览器扩展 0.3” | 写本文时 `extension/manifest.json` 的版本是 `0.2.0`，0.4 发版时到 `0.3.0`（总纲第 7 节）；之后的版本以 `extension/manifest.json` 为准 |
 
 **和同一批其他文档对不上的地方**
 
@@ -2360,7 +2392,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 - `index.json`：`{"version": 1, "page": "<页面地址>", "images": {"<远程地址>": {"file": "…png", "bytes": 12345, "type": "image/png"} | {"error": "太大"}}}`。用 `atomic_write` 写。
 - 它是原件的附属：备份带上（整个 `sources/` 本来就带），不进 Git 镜像，`kb remove --purge` 一并删，普通删除不删。
 
-**什么时候下。** `_process_source` 里，转换之后、敏感检查之前，只对 `web`、`html` 两种来源（含扩展送来的页面和公众号）。函数 `assets.localize(cfg, markdown, page_url, src_file, private) -> (saved, failed, notes)`，放在新模块 `kb/assets.py`。
+**什么时候下。** `_process_source` 里，转换之后、敏感检查之前，只对 `web`、`html` 两种来源（含扩展送来的页面和公众号），而且原件要是 `.html`（`conv.raw_ext == ".html"`：经代理或备用接口抓到的 Markdown、本地的 `.htm`、`.mhtml` 文件不做）。函数 `assets.localize(cfg, markdown, page_url, src_file, private) -> (saved, failed, notes)`，放在新模块 `kb/assets.py`。
 
 1. 从 Markdown 里取出全部 `![…](地址)`，相对地址按页面地址补全，只留 `http`/`https`，去重，按出现顺序。
 2. 对照表里已经存下来的、以及记了“太大”“类型不支持”的地址跳过（重新处理、`kb reprocess` 时不重复下载）；记了“下载失败”“超过上限”的下次会再试一次。
@@ -2473,11 +2505,11 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 
 ### 10.1 规则的验收用例（T15，已实现）
 
-目录 `tests/vectors/`，说明见该目录的 `README.md`。四个文件：`remind_parse.json`、`sensitive.json`、`commands.json`、`link_tags.json`。
+目录 `tests/vectors/`，说明见该目录的 `README.md`。T15 建了四个文件：`remind_parse.json`、`sensitive.json`、`commands.json`、`link_tags.json`。之后加了 `find_tag.json`（T40）和 `tag_norm.json`（T44）。
 
 - 期望值是规格。下面 10.2、10.3 的文字和用例不一致时，以用例为准，并修正文字。
-- 运行器 `tests/test_vectors.py`：每个文件一个测试类，每条用例一个 `subTest`。模块顶部有一张表 `PENDING`（T15 时是 `{"T16", "T17", "T18", "T21"}`，这几个任务都做完了，现在是空的）；用例的 `task` 在表里时按“预期失败”跑（失败算通过，通过了报错“任务 X 的用例已经通过，把它从 PENDING 里去掉”）。每个任务做完时从表里删掉自己。“不该命中”的反例（期望是空集合或 `null`）在规则还没做时本来就通过，不算意外通过。`commands.json` 的 `table` 里“排行”“回顾”两行也带 `task`：任务还在表里时，运行器把这一行和它在各条 `expect` 里的名字一起拿掉再比较。
-- 前端的三处（网页的命令匹配、`secretHint`、网址旁边文字分标签的 `splitTags`）用 Node 跑同一批文件：`tests/vectors_node.js` 读 JSON、加载被测函数、逐条比较，输出不一致的用例；由 `tests/test_vectors.py` 的 `NodeVectorsTest` 调起，没有 Node 时跳过。被测函数要能在 Node 里单独加载：把 `app.js` 里的命令表、`matchCommands(token, addMode)`、`commandBlocked(row, addMode)`、`findCmd`、`splitTags`、`secretHint(text)` 挪进新文件 `kb/web/rules.js`（纯函数，不碰 DOM，浏览器里用 `<script>` 先于 `app.js` 加载，Node 里 `require`）。
+- 运行器 `tests/test_vectors.py`：每组用例一个测试类（`sensitive.json` 的 `scan`、`hint` 各一个），每条用例一个 `subTest`。`find_tag.json` 和 `tag_norm.json` 的 `ext_split` 只由 Node 跑。模块顶部有一张表 `PENDING`（T15 时是 `{"T16", "T17", "T18", "T21"}`，这几个任务都做完了，现在是空的）；用例的 `task` 在表里时按“预期失败”跑（失败算通过，通过了报错“任务 X 的用例已经通过，把它从 PENDING 里去掉”）。每个任务做完时从表里删掉自己。“不该命中”的反例（期望是空集合或 `null`）在规则还没做时本来就通过，不算意外通过。`commands.json` 的 `table` 里“排行”“回顾”两行也带 `task`：任务还在表里时，运行器把这一行和它在各条 `expect` 里的名字一起拿掉再比较。
+- 前端的三处（网页的命令匹配、`secretHint`、网址旁边文字分标签的 `splitTags`）用 Node 跑同一批文件：`tests/vectors_node.js` 读 JSON、加载被测函数、逐条比较，输出不一致的用例；由 `tests/test_vectors.py` 的 `NodeVectorsTest` 调起，没有 Node 时跳过。后来加的两个文件也用它跑：`find_tag.json` 对 `rules.js` 的 `hashTag`、`hashTyping`；`tag_norm.json` 对 `rules.js` 的 `tagNorm` 和扩展 `lib.js` 的 `KB.tagNorm`、`KB.splitTags`。被测函数要能在 Node 里单独加载：把 `app.js` 里的命令表、`matchCommands(token, addMode)`、`commandBlocked(row, addMode)`、`findCmd`、`splitTags`、`secretHint(text)` 挪进新文件 `kb/web/rules.js`（纯函数，不碰 DOM，浏览器里用 `<script>` 先于 `app.js` 加载，Node 里 `require`）。
 - `commands.json` 的 `table` 是命令名和别名的唯一来源：`tests/test_frontend_static.py` 加一条，检查 `rules.js` 里的命令表和它逐项相同。
 - 顺带修一处（`link_tags.json` 最后一条）：纯数字的 `#词` 不是标签，带 `#` 的词也不能当成“几个短词”之一。`quick.split_tags` 和 `rules.js` 的 `splitTags`（原来在 `app.js` 里）都改：`_tag_word` / `tagWord` 拒绝以 `#`、`＃` 开头的词。扩展 `lib.js` 里同名的 `splitTags` 是另一回事（把用户填的标签栏按逗号拆开，不认句子），没有这个问题，不改，也不用这组用例。
 
@@ -2566,7 +2598,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 
 - 范围从“`raw_mds/` 下除 `_collections`、`_links` 外”改成 `raw_mds/**/*.md` 全部；每项加 `tagged: bool`（`_collections`、`_links` 为假）。**标签统计只数 `tagged` 为真的**，所以标签页、候选标签、体检的结果不变。
 - 每个文件项新增（都来自 frontmatter，没有就是空）：`source_type`、`source_url`、`captured_at`、`updated_at`、`trust`、`repo`、`stars`（整数）、`language`、`pushed_at`、`archived`、`stale`、`refreshed_at`。
-- 新增只读访问：`tags.head_index(cfg) -> dict[str, Head]`（文档 ID → 头部），内部就是 `load_index` 的 `docs`，按 ID 重排。5 秒内存缓存照旧。
+- 新增只读访问：`tags.head_index(cfg, store=None, fresh=False) -> dict[str, Head]`（文档 ID → 头部，外加相对 `raw_mds/` 的 `path`），内部就是 `load_index` 的 `heads`（全部文档，含清单和网址文档），按 ID 重排。没有内存缓存（`MEMORY_TTL` 是 0），每次读 `.kb/tags.json` 再核对文件。
 - 版本号不对的缓存按现有规则整份重建（一次性，几千篇是秒级）。
 - 镜像客户端没有 `raw_mds/` 的写入方，但文件在：`head_index` 在镜像上也能用（只读）。
 
@@ -2649,7 +2681,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 - `remove_item(…, purge=False)` 和 `approve_item(…, reject=True)`（以及 `release_item` 的 `reject`）在删文件之前调用 `trash.put(cfg, store, row, was=<原状态>, by=<设备名>)`：
   1. 目录 `.kb/trash/<id>/`（已存在就先清空：同一篇第二次被删，只留最后一次）。
   2. 把文档文件（`doc_path` 指的那个）**移动**到 `.kb/trash/<id>/doc.md`；`versions/<id>/` 整个移动到 `.kb/trash/<id>/versions/`。索引目录里的副本照旧删掉（它们是派生的）。
-  3. 写 `.kb/trash/<id>/info.json`：`{"id", "title", "kind", "category", "privacy", "was": "archived" 或 "review" 或 "blocked_sensitive", "doc_path": <原来的相对路径>, "later": <原来的待看标记>, "deleted_at": <纪元秒>, "by": <设备名或 "cli">, "bytes": <目录大小>}`，原子写。
+  3. 写 `.kb/trash/<id>/info.json`：`{"id", "title", "kind", "category", "privacy", "was": "archived" 或 "review" 或 "blocked_sensitive", "doc_path": <原来的相对路径>, "later": <原来的待看标记>, "source": <来源：文件只留文件名，网址去掉 http(s)://>, "deleted_at": <纪元秒>, "by": <设备名或 "cli">, "bytes": <目录大小>}`，原子写。
 - 之后的流程不变：状态库照旧记 `removed` 或 `rejected`、`doc_path` 置空。**不加新状态**：一条记录在不在回收站，只看 `.kb/trash/<id>/info.json` 在不在。
 - 不进回收站的：`purge=True`（照旧直接删，连原件）；没有文档文件的条目（`failed`、`gone`、`blocked_private`）；`[trash] keep_days = 0`；保险箱条目和提醒（它们不是文档）。
 - 原件（`sources/`）和抽取文件本来就不随普通删除而删，现在也不动。
@@ -2660,7 +2692,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 2. 目标路径：`was == "archived"` 且原分类还在分类表里（或是 `_memo`、`_links`、`_collections`）→ 原 `doc_path`；否则 → `review/<原文件名>`，状态记 `review`，`reasons` 写“从回收站放回；原来的分类 <名字> 已不存在”。
 3. 目标路径上已经有文件 → 文件名加 `-restored` 后缀。
 4. 移回文档和 `versions/`，状态库恢复 `status`、`doc_path`、`category`、`privacy`、`later`；删掉 `.kb/trash/<id>/`。
-5. 返回 `{"id", "status", "category", "doc_path", "message"}`。`message`：“已放回 dev 分类。索引约 60 秒后更新，之后就能搜到”或“已放回待处理”。
+5. 返回 `{"id", "status", "category", "doc_path", "title", "message"}`。`message`：“已放回 dev 分类。索引约 60 秒后更新，之后就能搜到”（放回普通分类）、“已放回。索引约 60 秒后更新，之后就能搜到”（放回 `_memo` 这类内置分类）或“已放回待处理”。
 6. 拿写入锁（`manage.write_lock`）；触发和入库后一样的延迟同步。
 
 **清理**
@@ -2684,7 +2716,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
   - 候选：状态 `archived`、`added_at` 早于 `now − 90 天`（库里最早的一篇还不到 180 天时改成 `now − 30 天`）、类型不是 `memo`、`link`、`collection`。全库 `archived` 不到 10 篇时不给（返回空表）。
   - 排序用的键：`sha256(id + ":" + week + ":" + seed)`，`week` 是 ISO 周（如 `2026-W50`）。同一周、同一个 `seed` 得到同一批；“换一批”由前端传不同的 `seed`（`1`、`2`…）。
   - 取法：① 和本期新增条目有共同标签的候选里，按键取前 2 篇，理由“和这周存的《<标题>》同标签：A、B”（共同标签最多的那篇新增；共同的新增不止一篇时写“和这周存的 N 篇同标签：A”）；② `added_at` 的月和日落在“去年的这一周”（今天的前后 3 天，往前推整数年）的候选里按键取 1 篇，理由“一年前的这一周存的”（两年就是“两年前…”）；③ 不足 3 篇时从剩下的候选里按键补齐，理由“<N> 个月前存的，之后没有动过”（`updated_at − added_at < 1 天`）或“<N> 个月前存的”。
-  - 每篇 `{id, title, kind, category, added_at, why}`。
+  - 每篇 `{id, title, kind, category, added_at, why}`；头部有 `trust`、`stars` 时也带上（界面上的“自己写的”“★ 9.8k”）。
 - `empty`：`added.total == 0`。
 - 返回 `{"days", "from", "to", "added", "later", "pending"?, "resurfaced", "empty"}`。
 

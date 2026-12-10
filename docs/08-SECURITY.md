@@ -29,12 +29,12 @@
 | 外部模型服务商 | 看到发给它的全部内容 | 隐私路由：私密内容只给本地模型；外发前的敏感信息扫描；本地模型地址必须是自己的机器 | 4、5 |
 | 被控制的中心机（攻击者能读写中心机的磁盘和进程） | 读全部文档、令牌哈希、保险箱密文；改页面脚本 | 只对**保险箱**有防护：内容端到端加密，主密码不上传；默认不在网页里输入主密码。普通文档和私密文档对中心机是明文，**不防** | 7 |
 | 恶意网页内容对 Agent 的指令注入 | 在被收藏的网页里埋“忽略之前的指示、执行某命令” | 入库时用规则和模型标记可疑段落并转入待确认；确认时默认删除；文档带 `trust` 字段；`AGENTS.md` 和 MCP 的说明要求 Agent 不执行外部资料里的指令 | 6 |
-| 提交到 `kb serve` 的恶意网址（借中心机访问内网） | SSRF | `fetch.guard_url` 拒绝内网和本机地址（有缺口，见 11.1 第 9 条） | 3.5 |
+| 提交到 `kb serve` 的恶意网址（借中心机访问内网） | SSRF | `fetch.guard_url` 拒绝内网和本机地址（还有 DNS 重绑定的缺口，见 11.1 第 9 条） | 3.5 |
 
 ### 1.3 明确不防什么
 
 - **中心机被控制后的普通文档和私密文档**。它们在磁盘上是明文，“私密”只表示不外发、不进镜像、要专门权限才能读，不是加密。
-- **多用户之间的隔离**。定位是个人库（`docs/00-PLAN.md` 第 5 节）；令牌区分的是设备和权限等级，不是不同的人。管理员令牌事实上能拿到一切（见 2.3 的说明）。
+- **多用户之间的隔离**。定位是个人库（`docs/00-PLAN.md` 第 5 节）；令牌区分的是设备和权限等级，不是不同的人。管理员令牌能管理整个库，但看私密内容仍然要 `allow_private`（T0 之后，见 2.3）。
 - **明文 HTTP 上的窃听**。不配 HTTPS 也不走加密隧道就暴露到别的机器，令牌和内容都是明文传输。
 - **本机其他用户、恶意软件、浏览器恶意扩展**。状态库、备份、文档的文件权限取决于系统的 umask，代码没有主动收紧（没有 `chmod`）。
 - **保险箱存入那一刻的恶意中心机**。未解锁时存入用的公钥来自中心机，换过公钥就能读到之后存入的内容（第 7.8 节）。
@@ -52,7 +52,7 @@
 - 生成：`server.new_token()` → `"kb_" + secrets.token_urlsafe(32)`（32 个随机字节，256 位），同时返回它的 SHA-256 十六进制。
 - 存储：`store.token_add(name, sha, scope, allow_private)` 只把哈希写进 `tokens` 表（`name` 主键、`sha` 唯一、`scope`、`allow_private`、`created_at`、`last_used`）。明文只在生成时显示一次：命令行 `kb token add`（`__main__.cmd_token`）或后台“访问令牌”页（`webadmin.token_add`）。
 - 校验：`App.auth()` 从 `Authorization: Bearer <令牌>` 取出令牌，算 SHA-256 后 `store.token_by_sha()` 查表（同时更新 `last_used`）。令牌熵足够高，所以用无盐的单次 SHA-256 是合适的；查表是数据库的等值查询，不是恒定时间比较，但对手无法利用时间差恢复 256 位随机值的哈希原像。
-- 名字：1–40 个字符，字母、数字、汉字、`.`、`-`、`_`（`webadmin.token_add` 的正则）。同名不能重复添加（网页和命令行都先查重）。
+- 名字：1–40 个字符，字母、数字、汉字、`.`、`-`、`_`（`server.check_token_name` 的正则，命令行和后台共用）。同名不能重复添加（网页和命令行都先查重）。
 - 客户端怎么放：命令行客户端从环境变量读（`[remote] token_env`，默认 `KB_TOKEN`，`client.call`）；扩展存在 `chrome.storage.local`（`extension/lib.js` 的 `KB.config`，明文）；网页不保存令牌，只换成会话 Cookie。
 - 无效的 Bearer 令牌直接 401，**不计入**任何限速（限速在认证成功之后的 `_who()` 里）。令牌有 256 位，在线猜不可行。
 
@@ -78,18 +78,22 @@
 | `GET/POST /share` | 分享菜单的落点：只把 `title`、`text`、`url` 转成查询参数并 303 跳到首页，文件丢弃，不写入任何东西（`Handler._share`）。`web = false` 时不提供 |
 | `GET /v1/health` | `{ok, version}` |
 | `POST /v1/session` | 用令牌换会话；必须带 `X-KB-Request: 1`；受登录限速 |
-| `DELETE /v1/session` | 删除当前 Cookie 对应的会话 |
+| `DELETE /v1/session` | 删除当前 Cookie 对应的会话。不检查 `X-KB-Request`（3.4） |
 
 **`read` 及以上**
 
 | 接口 | 做什么 | 私密 |
 |---|---|---|
-| `GET /v1/me` | 自己的名字、权限、分类表（含“仅本地”分类的名字、说明、篇数）、上传上限 | 无差别 |
+| `GET /v1/me` | 自己的名字、权限、版本、分类表（含“仅本地”分类的名字、说明、篇数）、上传上限、自动同步间隔、回收站保留天数、要区分大小写的标签；`counts`（看得到的已入库篇数、本周新增、待看未读） | 分类表无差别；`counts` 按令牌的私密权限算（`App.my_counts`） |
 | `GET /v1/topics` | 分类表 | 无差别（私密分类的名字和篇数可见） |
 | `POST /v1/find` | 查找 | 请求里 `private: true` 时要求 `allow_private`，否则 403；不带时只查普通集合 |
 | `GET /v1/docs/<引用>` | 读文档 | 私密文档要求令牌有 `allow_private` **并且**请求带 `private=1`，否则 403（`App.read` → `search.read`） |
 | `GET /v1/items/<id>/assets/<文件名>`〔T6a〕 | 取存在本地的一张正文图片 | 私密文档要求令牌有 `allow_private`，否则 403；待确认、被拦下的文档要写权限（`App.asset`） |
 | `GET /v1/recent` | 最近添加的条目（标题、来源、状态） | 私密条目不返回；另外只读令牌只看得到 `archived` 的 |
+| `GET /v1/items/<id>/related`〔T19〕 | 库里和这篇相关的文档 | 目标是私密文档时 403；候选按令牌的私密权限过滤，没有就不含私密文档（`App.related`） |
+| `GET /v1/review`〔T21〕 | 回顾：这段时间存了什么、待看、旧收藏 | 按令牌的私密权限过滤，先过滤再数；“等你处理”的数量只给写权限的令牌（`App.review`） |
+| `GET /v1/repos`、`GET /v1/links`〔T18〕 | 开源项目、网址逐条列出 | 默认不含私密文档；带 `private=1` 时要求 `allow_private`，否则 403 |
+| `GET /v1/tags`〔T8〕 | 标签列表 | 只算出现在非私密文档上的标签 |
 | `POST /mcp` | MCP：`kb_topics`、`kb_find`、`kb_read`、`kb_related` 四个只读工具。必须用 `Authorization` 头，不接受 Cookie | 没有 `allow_private` 时工具定义里没有 `private` 参数，传了也拒绝（`mcp._call`） |
 
 备忘（类型 `memo`）默认不出现在查找结果里，但只读令牌显式指定 `type: "memo"` 或 `category: "_memo"` 就能搜到（`search.find` 的 `HIDDEN_TYPES`）。这是“默认不打扰”，不是权限隔离。
@@ -100,11 +104,13 @@
 |---|---|---|
 | `POST /v1/add` | 提交网址、页面内容、文件、备忘、网址收藏 | 可以带 `private: true` 提交（提交之后自己读不到）。备忘和网址不支持私密 |
 | `POST /v1/import/preview` | 一批网址里有多少已在库里 | 无差别 |
-| `GET /v1/status` | 各状态的数量；待处理条目的标题、原因、错误、来源（最多 50 条） | 按 `App.can_see` 过滤（T0）：没有私密权限的令牌看不到私密条目；被拦下的和私密未处理的只有提交它的令牌和管理令牌看得到（原因里有打了星号的敏感片段） |
+| `GET /v1/status` | 各状态的数量；待处理条目的标题、原因、错误、来源（最多 50 条） | 按 `App.can_see` 过滤（T0）：有私密权限的令牌都看得到；没有的看不到私密条目，例外是自己提交的被拦下（`blocked_sensitive`）和私密未处理（`blocked_private`）条目，管理令牌另外看得到别人的被拦下条目（原因里有打了星号的敏感片段） |
 | `GET /v1/jobs/<任务号>` | 任务进度和结果 | 只有提交这个任务的令牌和管理令牌能看（T0）；别的令牌得到 404 |
 | `GET /v1/items/<id>` | 一篇文档的详情和正文 | 私密文档 403 |
-| `POST /v1/items/<id>[/edit]` | 改标题、备注、标签、正文、分类、待看标记 | 私密文档 403 |
-| `DELETE /v1/items/<id>` | 删除文档（原件保留） | 私密文档 403 |
+| `POST /v1/items/<id>/edit` | 改标题、备注、标签、正文、分类、待看标记 | 私密文档 403 |
+| `DELETE /v1/items/<id>` | 删除文档（进回收站，原件保留） | 私密文档 403 |
+| `POST /v1/items/<id>/restore`〔T20〕 | 把回收站里的一篇放回去 | 私密的 403（`App.restore`） |
+| `GET /v1/items/<id>/versions[/<时间>]` | 人工改正文时留下的旧版：列表，或其中一版 | 私密文档 403（`App.item_versions`） |
 | `POST /v1/items/<id>/release` | 处理被拦下的内容：`local` / `redact` / `allow` / `reject` | 只有提交它的令牌（`items.device`）和管理令牌能处理，其余 403（T0，`App.release`）。没有私密权限的管理令牌也能处理：被拦下的内容还没成为文档，本来就是等人来决定的 |
 | `GET/POST/DELETE /v1/reminders[/…]` | 提醒的全部操作 | 不适用（提醒不分私密） |
 | `GET /v1/vault[?keys=1]` | 保险箱状态；`keys=1` 时带上被包着的密钥 | 不适用 |
@@ -119,16 +125,21 @@
 
 | 接口 | 做什么 | 私密 |
 |---|---|---|
-| `GET overview`、`GET queue`、`GET stats` | 总览、后台任务、查询统计 | 不过滤 |
+| `GET overview`、`GET queue`、`GET stats` | 总览、后台任务、查询统计 | 不过滤（概览里回收站的数量除外） |
 | `GET items`、`GET items/<id>` | 文档列表和详情 | 没有私密权限的令牌：列表里不出现私密文档，详情 403（T0，`webadmin.guard`、`store.items_page(hide_private=)`）。被拦下的和私密未处理的条目例外，能看到标题和原因，但正文预览不给 |
 | `POST items/<id>/approve`、`reject`、`retry`、`release`、`move`、`edit`；`DELETE items/<id>[?purge=1]`；`POST items/bulk` | 处理和管理文档 | 没有私密权限的令牌对私密文档一律 403（T0，`webadmin.guard`），包括 `move` 的 `make_public`。被拦下的和私密未处理的条目例外 |
 | `POST actions/<sync\|refresh\|retry\|doctor\|backup\|publish\|qmd\|remind-test>` | 维护动作 | — |
+| `GET inbox`、`POST inbox` | `inbox/` 里的草稿：列出、入库、删除（T0） | 不适用（草稿还没入库） |
+| `GET trash`；`DELETE trash/<id>`；`DELETE trash`〔T20〕 | 回收站：列出、彻底删除一条、清空（可以只清选中的） | 没有私密权限的令牌：私密条目不列出、不计数，彻底删除一条私密的 403，清空时只清看得到的（`webadmin.trash_route`） |
+| `GET tags/check`〔T8〕 | 标签体检 | 结果不计入私密文档，也不返回私密文档的标题。只有带私密权限的令牌读时，才把这次的数量记进 `meta`（`tags.record_check`） |
+| `POST tags/merge`、`tags/remove`、`tags/alias`、`tags/notdup`；`DELETE tags/alias`〔T8，T42〕 | 合并、去掉标签；记、删别名；记“不是重复” | 不要求私密权限：私密文档一起改，返回里只有篇数（9.3） |
+| `GET categories/suggestions`、`POST categories/suggestions`〔T9〕 | 分类建议队列：列出、忽略、恢复 | 不过滤：例子文档的 ID 和标题照样列出 |
 | `GET tokens`、`POST tokens`、`DELETE tokens/<名字>` | 令牌管理。不能吊销当前登录用的令牌 | 新建带 `allow_private` 的令牌要求当前令牌自己有，否则 403（T0，`webadmin.token_add`） |
-| `GET settings`、`PUT settings` | 读配置摘要；改三个入库阈值和分类表（含“仅本地”开关） | 关掉一个分类的“仅本地”要求当前令牌有 `allow_private`，否则 403（T0，`webadmin.settings_put`） |
+| `GET settings`、`PUT settings` | 读配置摘要；改三个入库阈值、回收站保留天数和分类表（含“仅本地”开关） | 关掉一个分类的“仅本地”要求当前令牌有 `allow_private`，否则 403（T0，`webadmin.settings_put`） |
 
 T0 之后，`admin` 而没有 `allow_private` 的令牌是一道真正的边界：它不能给自己发带私密权限的新令牌，不能看、改、删私密文档或把它改成可外发，不能关掉分类的“仅本地”。它仍然能处理被拦下的内容（放行等于把内容发给外部模型）、改入库阈值、跑维护动作、吊销别的令牌，所以 admin 令牌仍应只发给自己信任的设备。
 
-模型地址、接口密钥、抓取线路、备份位置、隐私规则、推送地址、`web_unlock` 这些**不能**通过任何接口修改，只能改中心机上的 `kb.toml` 并重启（`webadmin.settings_put` 只接受 `THRESHOLDS` 里的三个键和 `categories`）。
+模型地址、接口密钥、抓取线路、备份位置、隐私规则、推送地址、`web_unlock` 这些**不能**通过任何接口修改，只能改中心机上的 `kb.toml` 并重启（`webadmin.settings_put` 只接受 `THRESHOLDS` 里的三个键、`trash.keep_days` 和 `categories`）。
 
 ### 2.4 登录会话
 
@@ -163,8 +174,9 @@ kb_session=<会话号>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<天数×8640
 |---|---|---|
 | 登录失败 | `App.login`，按来源地址（`Handler._ip`），内存里的滑动窗口 | 5 分钟 10 次；每次失败另加 0.4 秒延迟 |
 | 已认证的请求 | `App._who`，按**令牌名**（会话和它的令牌共用一个桶），60 秒滑动窗口 | `[serve] rate_per_minute`，默认 240（`config.DEFAULTS` 和代码里的兜底值一致） |
+| `/share`（不用登录） | `App.share_ok`，按来源地址，60 秒滑动窗口（T0） | 每分钟 20 次，超过 429 |
 
-都是进程内存里的计数，重启清零；`_login_fail` 按地址建的队列不会被回收。来源地址在 `trust_proxy = true` 时取 `X-Forwarded-For` 的**最后一段**，否则取 TCP 对端地址。
+都是进程内存里的计数，重启清零；`_login_fail` 按地址建的队列不会被回收；`/share` 的表超过 5000 个地址时，清掉一分钟内没来过的。来源地址在 `trust_proxy = true` 时取 `X-Forwarded-For` 的**最后一段**，否则取 TCP 对端地址。
 
 ### 2.6 吊销
 
@@ -232,8 +244,9 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
   1. 请求头 `X-KB-Request: 1`。跨域请求要带自定义头就必须先过预检，而服务器不回应预检；
   2. 如果有 `Origin` 头，它的主机部分（`netloc`）必须等于 `Host` 头。
   不满足返回 403“请求来源不被接受”。
-- 用会话的 GET 请求：不做上述检查，靠 `SameSite=Strict`（跨站不带 Cookie）和没有 CORS 头（读不到响应）。因此**GET 接口不能有副作用**——现有的 GET 都是只读的，新增接口要守住这条。
+- 用会话的 GET 请求：不做上述检查，靠 `SameSite=Strict`（跨站不带 Cookie）和没有 CORS 头（读不到响应）。因此**GET 接口不能有副作用**，新增接口要守住这条。现有的 GET 除了写缓存、记令牌的 `last_used`，只有一处会写：带私密权限的令牌读 `GET /v1/admin/tags/check` 时，把这次体检的时间和两类问题的数量记进 `meta`（`tags.record_check`），侧栏、概览和 `kb doctor` 的数字跟着变；不改文档。
 - `POST /v1/session`（登录）：只检查 `X-KB-Request: 1`。
+- `DELETE /v1/session`（退出）：在 `_auth` 之前处理，不检查 `X-KB-Request` 和 `Origin`。它只删掉这次请求带的 Cookie 对应的会话；别的网站发起的请求不带 `SameSite=Strict` 的 Cookie，删不到什么。
 - `POST /mcp`：必须有 `Authorization` 头，不接受 Cookie。
 
 三道防线是叠加的：`SameSite=Strict` + 自定义头 + Origin 比对。
@@ -245,13 +258,13 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 | 所有 JSON 请求体 | `max_upload_mb × 1024 × 1024 × 4/3 + 65536` 字节（Base64 膨胀后的上限），默认约 40 MB；超过 413 | `Handler._body` |
 | `/share` 的 POST | `min(12, max_upload_mb)` MiB，超过 413；另按来源地址限速每分钟 20 次，超过 429（T0） | `Handler._share`、`App.share_ok` |
 | `/mcp` | 1 MB | `Handler._mcp` |
-| 上传的文件 | 后缀必须在 `convert.EXT_KIND` 或 `linklist.LIST_EXT` 里；文件名只留字母数字汉字和 `._-`，取 `Path(...).name`（去掉目录），截到 120 字符；不能为空；`content_b64` 用严格模式解码 | `App._save_upload` |
-| 上传落盘位置 | `.kb/uploads/<令牌名>/`，处理成功后删除，失败和私密未处理的留着供重试，由清理任务按 `keep_uploads_days`（默认 7 天）删 | `_save_upload`、`_drop_upload` |
+| 上传的文件 | 后缀必须在 `convert.EXT_KIND` 或 `linklist.LIST_EXT` 里；文件名取 `Path(...).name`（去掉目录），字母数字汉字、`._-` 和空格以外的字符换成 `_`，连续的空格并成一个，截到 120 字符，主干再截到 100 字符；文件内容不能为空；`content_b64` 用严格模式解码 | `App._save_upload` |
+| 上传落盘位置 | `.kb/uploads/<令牌名>/<内容哈希前 8 位>/<文件名>`（同名不同内容的各存各的），处理成功后删除，失败和私密未处理的留着供重试，由清理任务按 `keep_uploads_days`（默认 7 天）删。异步提交的页面内容先存成 `.kb/uploads/<令牌名>/page-<哈希>.html`，任务跑完就删 | `_save_upload`、`_drop_upload`、`App.add` |
 | 一次提交的网址 | 最多 200 个；网址收藏最多 5000 条；导入预览最多 5000 个 | `App.add`、`_add_direct`、`import_preview` |
 | 标签、备注、主题 | 标签最多 10 个、每个 40 字符；备注 500；主题 60 | `App._base_options` |
 | 保险箱一条密文 | Base64 之后最多 400 000 字符（约 290 KB 明文）；标签 200 字符 | `vault.put`、`vault._label` |
 
-抓取别人提交的网址时（SSRF）：`kb serve` 启动时把 `fetch.GUARD_INTERNAL` 设为真（除非加了 `--allow-internal-fetch`）。`fetch.guard_url()` 解析主机名，任何一个地址是内网、回环、链路本地、保留、组播或未指定地址就拒绝；重定向的每一跳也检查（`_GuardRedirect`）。只接受 http 和 https。命令行直接运行 `kb add` 时不开这个检查（本机用户本来就能访问内网）。局限见 11.1 第 9 条。
+抓取别人提交的网址时（SSRF）：`kb serve` 启动时把 `fetch.GUARD_INTERNAL` 设为真（除非加了 `--allow-internal-fetch`）。`fetch.guard_url()` 解析主机名，任何一个地址是内网、回环、链路本地、保留、组播、未指定地址或 `100.64.0.0/10`（Tailscale 用的网段）就拒绝，IPv4 映射的 IPv6 地址按里面的 IPv4 判断；重定向的每一跳也检查（`_GuardRedirect`）。只接受 http 和 https。命令行直接运行 `kb add` 时不开这个检查（本机用户本来就能访问内网）。局限：先解析检查、再由 `urllib` 重新解析并连接，中间可以被 DNS 重绑定绕过（11.1 第 9 条）。
 
 ### 3.6 反向代理下的注意事项
 
@@ -260,11 +273,11 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 | `[serve] trust_proxy = true` | 让登录限速按 `X-Forwarded-For` 的最后一段计算。不设的话所有人共用代理的地址，一个人猜错 10 次，所有人 5 分钟内都登录不了。**只在前面确实有代理、且 `kb serve` 不能被直接访问时才开**，否则客户端可以伪造这个头绕过登录限速 |
 | `X-Forwarded-For` 取最后一段 | 只适合**一层**代理。多层代理时最后一段是内层代理的地址 |
 | `X-Forwarded-Proto: https` | 决定 Cookie 加不加 `Secure`。代理必须设置它，否则 HTTPS 下的 Cookie 没有 `Secure`。这个头不受 `trust_proxy` 控制，直接访问时客户端自己带上也只会让自己的 Cookie 多一个 `Secure`，没有危害 |
-| `[serve] cookie_secure = true` | 强制加 `Secure`。代码里读了这个键（`Handler._cookie`），但 `config.DEFAULTS` 和 `kb.toml` 模板里都没有列出它，属于未写进文档的选项 |
+| `[serve] cookie_secure = true` | 强制加 `Secure`（`Handler._cookie`）。`config.DEFAULTS` 里默认 `false`，`kb.toml` 模板里有一行注释掉的示例 |
 | `Host` 头 | Origin 检查拿 `Origin` 的主机部分和 `Host` 比。代理必须把原始的 `Host` 传给后端（Nginx 要 `proxy_set_header Host $host;`，Caddy 默认就传），否则所有用会话的写操作都会 403 |
 | `Strict-Transport-Security` | 由代理加 |
 | 请求体上限 | 代理的上限要不小于 3.5 节的值，否则大文件上传在代理那层就被拒 |
-| 到后端的连接复用 | 见 11.1 第 1 条：在那个问题修复之前，建议代理到后端**不要复用连接** |
+| 到后端的连接复用 | 可以复用。请求体没读就回了响应时（认证失败、请求体过大等），响应带 `Connection: close` 并关掉这条连接（`Handler._close_if_unread`），剩下的字节不会被当成下一个请求（11.1 第 1 条，T0 已修） |
 
 ---
 
@@ -274,13 +287,14 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 ### 4.1 一份内容什么时候算私密
 
-入库时（`pipeline._process_source`）先算“预先私密” `pre_private`，三个条件任一成立：
+入库时（`pipeline._process_source`）先算“预先私密” `pre_private`，下面任一条件成立：
 
 1. 提交时带了 `private`（网页的“私密”勾选、`kb add --private`、扩展的私密选项）。
-2. 命中 `[[privacy.rules]]`（`pipeline.private_by_rule`）：
+2. 这一条以前就是私密的（`kept_private`）：已有文档的 `privacy` 是 `local`（被拦下时临时记的不算），或状态库里它停在私密未处理（`blocked_private`）。私密只升不降，不管这次的选项。
+3. 命中 `[[privacy.rules]]`（`pipeline.private_by_rule`）：
    - `glob`：文件来源，用 `fnmatch` 匹配**绝对路径**；
-   - `domain`：网址来源，主机名等于它或是它的子域名。
-3. 用户指定的分类是“仅本地”的（`cfg.local_only(opts.category)`）。
+   - `domain`：网址来源，主机名等于它或是它的子域名。存图片时带的来源页（`origin_url`）命中域名规则也算。
+4. 用户指定的分类是“仅本地”的（`cfg.local_only(opts.category)`）。
 
 处理完之后文档最终的隐私等级：`pre_private` 或**模型分到的分类是“仅本地”** → `privacy: local`，否则 `external`。写进 frontmatter 和状态库的 `privacy` 列。
 
@@ -288,14 +302,16 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 ### 4.2 哪个模型处理哪种内容
 
-入库分析这一步由 `pipeline.pick_models(cfg, pre_private, no_llm, category_known)` 决定：
+入库分析这一步由 `pipeline.pick_models(cfg, pre_private, no_llm, category_known, store)` 决定：
 
 | 情况 | 分析用的模型 | 识图用的模型 |
 |---|---|---|
-| 预先私密，有本地模型 | 本地 | 本地（它配了 `vision_model` 才有，否则没有识图） |
+| 预先私密，有本地模型 | 本地 | 本地（它配了 `vision_model` 才有；没有时，要识图的图片、扫描件停在 `blocked_private`） |
 | 预先私密，**没有本地模型** | 没有。条目状态置为 `blocked_private`，原因写“私密内容，但没有配置本地模型；未向任何接口发送”，**不调用任何模型** | — |
-| 不是预先私密，分类未知，分类表里有“仅本地”分类，且配了本地模型 | **本地**（先在本机分类，免得该进私密分类的内容先被外部模型看到） | 本地有识图就用本地，**否则退到外部**（见 11.1 第 7 条） |
-| 不是预先私密，其余情况（用户指定了可外发的分类；或没有“仅本地”分类；或没配本地模型） | 外部；没配外部就用本地 | 同一个模型有识图就用它，否则外部 |
+| 不是预先私密，分类未知，分类表里有“仅本地”分类，且配了本地模型 | **本地**（先在本机分类，免得该进私密分类的内容先被外部模型看到） | 本地有识图就用本地，否则不识图：要识图的停在 `blocked_private`，**不退到外部**（T0，11.1 第 7 条） |
+| 不是预先私密，其余情况（用户指定了可外发的分类；或没有“仅本地”分类；或没配本地模型） | 外部；没配外部就用本地 | 同一个模型有识图就用它，否则不识图：要识图的记为 `failed`（分析用的是本地模型时停在 `blocked_private`） |
+
+`[privacy] vision = "local"`（T0）：不管分析用哪个模型，图片和扫描件只交给本地的识图模型；本地没有识图模型时停在 `blocked_private`，原因里写明没有发给任何外部接口。不设它时，非私密的图片会在敏感信息检查之前发给外部识图模型（5.5）。
 
 **没有本地模型、但分类表里有“仅本地”分类**时的行为要特别注意：
 - 提交时就标明私密或指定了“仅本地”分类的：停在 `blocked_private`，没有外发。本地模型配好后在后台“重试私密未处理”。
@@ -313,7 +329,7 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 ### 4.3 分类级“仅本地”
 
 `[categories.<名字>] local_only = true`（或后台“分类”页的勾选，存在 `.kb/settings.json`，优先于 `kb.toml`）。效果：
-- 指定这个分类提交的内容是预先私密（4.1 第 3 条）。
+- 指定这个分类提交的内容是预先私密（4.1 第 4 条）。
 - 模型分到这个分类的文档最终是私密。
 - Git 镜像整个跳过这个分类的目录，镜像的分类表里也不出现它（`mirror.publish` 的 `skip_cats`）。
 - 界面上分类名后面标“（仅本地）”。
@@ -336,7 +352,7 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 没有隔离的地方（要知道）：
 - 分类表对所有令牌可见，包括“仅本地”分类的名字、说明、篇数。
-- 被拦下的和私密未处理的条目，标题、来源和原因对提交它的令牌、对所有管理令牌（不论有没有私密权限）可见：`GET /v1/status`、后台“待处理”。已经成为文档的私密条目不在此列（T0 之后按私密权限过滤）。
+- 被拦下的和私密未处理的条目，标题、来源和原因对提交它的令牌可见（`GET /v1/status`）；管理令牌不论有没有私密权限，在后台“待处理”里两种都看得到，在 `GET /v1/status` 里看得到别人的被拦下条目。已经成为文档的私密条目不在此列（T0 之后按私密权限过滤）。
 - 用 ID 读一篇私密文档被拒时的报错是“这是私密文档”，等于确认了它存在。
 - 查询日志 `.kb/queries.jsonl`（`search.log_query`）明文记录每次查找的词，私密查找也记（带 `private: true`），阅读记录里有私密文档的相对路径。这个文件不进备份和镜像，但在中心机上是明文。
 - 私密文档在中心机磁盘上是明文，原件在 `sources/` 里。
@@ -417,13 +433,13 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 ### 5.5 局限
 
-- 只有上面这些格式。护照号、社保号、住址、姓名、非中国大陆的证件、没有关键词引导的密码、不带前缀的密钥、数据库连接串里的密码（值里有 `/` 会被排除）都**扫不到**。
+- 只有上面这些格式。护照号、社保号、住址、姓名、非中国大陆的证件、没有关键词引导的密码、不带前缀的密钥、密码里有 `/` 或 `@` 的连接串都**扫不到**。
 - 密码规则要求值在 8–80 个字符、同时有字母和数字；纯数字、纯字母的密码不命中。
 - 银行卡没有提示词不命中。
-- **图片和扫描件在扫描之前就已经发给识图模型了**：扫描作用于转换后的文字，而转换图片和扫描版 PDF 要先调用识图模型。非私密的身份证照片会原样发给外部识图模型（见 11.1 第 6 条）。
+- **图片和扫描件在扫描之前就已经发给识图模型了**：扫描作用于转换后的文字，而转换图片和扫描版 PDF 要先调用识图模型。非私密的身份证照片会原样发给外部识图模型（见 11.1 第 6 条）；设了 `[privacy] vision = "local"` 时只交给本地识图模型（4.2）。
 - 只扫正文。用户备注会进提示词，但不扫。
 - 备忘不拦，只提醒（4.6）。
-- 摘要里露出的头 4 尾 2 个字符对短密钥是可观的信息量，而且写权限的令牌能通过 `/v1/status` 看到（11.1 第 4 条）。
+- 摘要里露出的头 4 尾 2 个字符对短密钥是可观的信息量，而且提交它的令牌、管理令牌和带私密权限的令牌能通过 `/v1/status` 看到（11.1 第 4 条）。
 - 丢弃和打码都不清除 `sources/` 里的原件；原件会进备份。要彻底删除得在后台删除时勾“同时删除留存的原件”，或手动删。
 - 关掉扫描（`scan = false`）后没有任何替代机制。
 
@@ -454,7 +470,7 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 ### 6.2 确认入库时移除
 
-`manage.approve_item(..., keep_suspicious=False)`：默认用正则把 `KB_SUSPECT_START` 到 `KB_SUSPECT_END` 之间的内容连同标记一起删掉，并去掉 `flags` 行；返回删了几段。
+`manage.approve_item(..., keep_suspicious=False)`：默认用正则把 `KB_SUSPECT_START` 到 `KB_SUSPECT_END` 之间的内容连同标记一起删掉，并从 `flags` 里去掉 `injection_suspect`（别的标记留着，去完是空的就删掉这一行）；返回删了几段。
 后台详情里有“保留疑似注入段落”勾选框（`keep_suspicious: true`）：只去掉标记，保留内容——用于误判（比如一篇讲提示词注入的文章）。命令行 `kb approve` 同理。批量确认入库一律按默认（移除），界面上的确认框写明了这一点。
 
 ### 6.3 `trust` 字段
@@ -760,7 +776,7 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 - 地址必须以 `http://` 或 `https://` 开头。明文 HTTP 的地址不会被拒绝。
 - 0.6.0 起：推送不跟随跳转（3xx 当失败），失败的过 1 分钟、5 分钟再试，共三次；比原定时间晚 10 分钟以上才推出去的，正文前面写“（原定 …）”（`content = "hint"` 时不写）。
 - 推送地址只能在 `kb.toml` 或环境变量里配置，接口改不了；它不经过 `fetch.guard_url` 的内网检查（因为是管理员自己配的）。
-- 推送失败也记为已通知，不重试（避免刷屏）；所以推送不是可靠通道。
+- 推送成功才记为已通知。三次都失败就放弃，也记为已通知，不再推（避免刷屏），界面上没有提示；失败的次数只记在进程内存里，重启后重新数。所以推送不是可靠通道。
 - 后台“系统”页的“发一条测试”（admin）发的是固定文字“这是一条测试推送”。
 - 地址里带密钥时用 `webhook_env`，不要写进 `kb.toml`（`kb.toml` 会进备份）。
 
@@ -771,9 +787,11 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | 在备份里 | 含什么敏感内容 |
 |---|---|
 | 状态库的一致性快照（SQLite 在线备份） | 令牌的哈希、会话的哈希、所有条目的标题和来源、**提醒全文**、任务队列（含提交时的选项）、**保险箱的密文、标签、被包着的密钥和 `auth_hash`** |
-| `.kb/settings.json` | 网页上改的阈值和分类 |
+| `.kb/settings.json` | 网页上改的阈值、回收站保留天数和分类 |
 | `raw_mds/`、`rag_ready_mds/`、`rag_ready_private/` | 全部文档，**包括私密文档**、备忘、网址 |
 | `review/` | 待确认的文档，**包括因敏感信息被拦下、还没处理的原文** |
+| `versions/` | 人工改正文之前的旧版，**包括私密文档的旧版和用户后来删掉的内容**（9.4） |
+| `.kb/trash/` | 回收站：删除了、还能放回去的文档明文和它们的旧版，**包括私密文档**（12.1） |
 | `sources/`（默认包含，可选不含） | 全部原件，**包括被丢弃、被打码内容的未打码原件** |
 | `inbox/`、`eval/`、`tools/`、`.claude/`、`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`.gitignore` | 配置和草稿。`kb.toml` 里只有密钥所在的环境变量名，没有密钥本身——前提是用户确实用了 `*_env` 而不是把密钥、推送地址直接写进去 |
 
@@ -870,7 +888,7 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | 镜像 | `versions/` **不进** Git 镜像（`mirror.publish` 只导出 `rag_ready_mds/`，把 `versions/` 放在它外面即可；写一条测试确认） |
 | 索引 | `versions/` 不进 QMD 索引，Agent 查不到旧版 |
 | 备份 | 进备份（`backup._members` 要加上它）。在 8.2 的表里补一行 |
-| 敏感信息 | 旧版可能含有用户后来删掉的敏感内容——这正是用户编辑的常见原因。所以：留 10 版的上限要真的执行；删除文档时（普通删除就算）一并删除它的版本目录 `versions/<id>/`；原件仍然只有选“同时删除留存的原件”（purge）时才删（`docs/04-PIPELINE.md` 4.3） |
+| 敏感信息 | 旧版可能含有用户后来删掉的敏感内容——这正是用户编辑的常见原因。所以：留 10 版的上限要真的执行；删除文档时版本目录 `versions/<id>/` 跟着文档走：普通删除一起移进回收站〔T20〕，回收站过期、彻底删除、或回收站关着时一并删掉；原件仍然只有选“同时删除留存的原件”（purge）时才删（`docs/04-PIPELINE.md` 4.3） |
 | 被打码的文档 | 打码后的文档被人工编辑时，旧版是打码后的版本，不是原件。不要为了“保真”去存未打码的内容 |
 | `sources/<sha16>.extract.md`（抽取层） | 是转换器的原始输出，**在敏感信息扫描和打码之前**。它和 `sources/` 里的原件同等敏感：不进镜像、不进索引、不通过任何读权限的接口提供。被拦下的内容（`_hold_sensitive`）现在就存了原件，0.4 再存一份抽取结果是同一性质 |
 | frontmatter 的 `code_blocks`、`code_sha256` | 不是秘密，可以进镜像和查找结果。`code_sha256` 是内容的哈希，不要把它当作访问凭据或用于任何信任判断 |
@@ -918,7 +936,6 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 - [ ] `[serve] host` 是 `127.0.0.1`，或者是 Tailscale/WireGuard 的地址，或者前面有 HTTPS 反向代理。没有把明文 HTTP 端口暴露在公网或不可信的局域网上。
 - [ ] 有反向代理时：`trust_proxy = true`；代理把原始 `Host` 传给后端并设置 `X-Forwarded-Proto` 和 `X-Forwarded-For`；后端端口不能绕过代理直接访问；代理加了 `Strict-Transport-Security`；代理的请求体上限不小于上传上限。
 - [ ] 登录后在浏览器里确认 `kb_session` Cookie 带 `Secure`、`HttpOnly`、`SameSite=Strict`。没有 `Secure` 的话检查 `X-Forwarded-Proto`，或设 `[serve] cookie_secure = true`。
-- [ ] 在第 11.1 节第 1 条修复之前：代理到 `kb serve` 的上游连接不复用（Nginx 不配 `keepalive` 上游；Caddy 设 `keepalive off`）。
 - [ ] 不需要网页时 `[serve] web = false`。
 - [ ] 没有加 `--allow-internal-fetch`，除非确实要让中心机抓内网页面。
 
@@ -982,10 +999,11 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 
 写本文时逐行读代码发现的。**只记录，没有改代码，也没有启动服务验证**——标了“需验证”的是从代码推断出来的。严重程度是本文作者的判断。
 
-> **T0 之后（0.4.0）**：11.1 的第 1、2、3、5、6、7、9、10、11（备忘不进镜像）、14、20 条和 11.2 的 F1、F3、F6 已经修掉并有测试（`tests/test_t0.py`）；下表里这些行保留原来的描述，供对照，前面各节的正文已经按修好之后的行为写。
+> **T0 之后（0.4.0）**：11.1 的第 1、2、3、5、6、7、9（a）、10、11（备忘不进镜像）、14、20 条和 11.2 的 F1、F3、F6 已经修掉并有测试（`tests/test_t0.py`）；下表里这些行保留原来的描述，供对照，前面各节的正文已经按修好之后的行为写。
 > 第 1 条实测确认过：修复前，403 之后留在连接上的请求体会被当成下一个请求执行。第 6 条的修法是提供 `[privacy] vision = "local"`；
 > 不设它时，非私密的图片仍然会在敏感信息检查之前发给外部识图模型，这是已知限制。第 16 条：`cookie_secure` 已写进默认配置和模板。
-> 仍然成立、0.4 不修的：第 4、8、12、13、15、17、18、19、21、22 条和 F2、F4、F7；F5 归 T13。
+> 仍然成立、0.4 不修的：第 4、8、9（b）、12、13、15、17、18、19、21、22 条和 F2、F4、F7；F5 归 T13。
+> 之后又修掉的，在行里标了【已修】：第 21 条的重试（T16），F5、F7（T13），F4。第 4 条里 `/v1/status`、`/v1/jobs/<id>` 的可见范围 T0 已经收窄，见该行。
 
 ### 11.1 安全
 
@@ -994,16 +1012,16 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | 1 | 高（需验证；只在前面有复用上游连接的反向代理时成立） | `kb/server.py` `Handler._handle`、`_body`、`_auth` | **提前返回时没有读完请求体，连接又是 keep-alive 的。** `protocol_version = "HTTP/1.1"`，而认证失败（401/403）、请求体过大（413）、路径不存在（404）等分支在读请求体之前就回了响应，既不读掉剩余的字节，也不设 `close_connection`、不发 `Connection: close`。同一条连接上，没读的请求体会被当成下一个请求来解析。直连时只影响发请求的人自己；但在反向代理把多个客户端的请求复用到同一条上游连接时，一个**不需要任何令牌**的请求就能在请求体里夹带第二个请求，使这条连接上的响应错位——别人的响应（查找结果，甚至登录响应里的 `Set-Cookie`）可能被发给攻击者。建议：出错分支一律 `self.close_connection = True`，或先按 `Content-Length` 读掉请求体 |
 | 2 | 中 | `kb/webadmin.py` `token_add`、`route`（`move`、`settings_put`） | `admin` 而没有 `allow_private` 的令牌可以新建带 `allow_private` 的令牌、用 `make_public` 把私密文档改成可外发、关掉分类的“仅本地”。`allow_private` 对 admin 不构成边界。如果这是有意的，应在界面和文档里写明；否则 `token_add` 至少应要求调用者自己有 `allow_private` |
 | 3 | 中 | `kb/server.py` `_handle` 里 `/v1/items/<id>/release` 分支；`kb/manage.py` `release_item` | 只要求写权限，**不检查 `allow_private`**，也不限于提交者本人。被拦下的内容按私密对待（`privacy: local`），但任何写权限的令牌都可以对任何一条选“是误报，原样处理”，使它被发给外部模型并变成普通文档，然后就能读到。相邻的 `App.item` 对私密文档是检查的，这里不一致 |
-| 4 | 中—低 | `kb/sensitive.py` `Finding.masked`、`summarize`；`kb/pipeline.py` `_hold_sensitive`；`kb/server.py` `App.status`、`App.job` | 拦下原因里包含命中片段的头 4 个和尾 2 个字符（不超过 8 个字符的露第 1 个）。这段文字写进状态库和文档头，并通过 `/v1/status`、`/v1/jobs/<id>`（写权限，不要求私密权限）和后台列表返回。对短密钥来说泄露的比例不小；`/v1/status` 还不过滤私密条目的标题 |
+| 4 | 中—低 | `kb/sensitive.py` `Finding.masked`、`summarize`；`kb/pipeline.py` `_hold_sensitive`；`kb/server.py` `App.status`、`App.job` | 拦下原因里包含命中片段的头 4 个和尾 2 个字符（不超过 8 个字符的露第 1 个）。这段文字写进状态库和文档头，并通过 `/v1/status`、`/v1/jobs/<id>`（写权限，不要求私密权限）和后台列表返回。对短密钥来说泄露的比例不小；`/v1/status` 还不过滤私密条目的标题。【T0 已修一部分】`/v1/status` 按 `App.can_see` 过滤，`/v1/jobs/<id>` 只给提交它的令牌和管理令牌；能看到这一条的令牌仍然看得到露出的字符 |
 | 5 | 中—低 | `kb/store.py` `session_token`、`token_revoke`、`token_add` | 会话按**令牌名**关联令牌。吊销只删 `tokens` 的行，`sessions` 的行留着；之后用同一个名字新建令牌，旧会话在过期前（最长 `session_days`，默认 30 天）会重新生效，并获得新令牌的权限。设备丢失后吊销、再给新设备用同一个名字发令牌，丢失设备上的浏览器会话就复活了。建议吊销时删除该名字的全部会话，或让会话关联令牌的哈希 |
 | 6 | 中 | `kb/pipeline.py` `_process_source`（转换在前、`sensitive.scan` 在后） | **图片和扫描件在敏感信息扫描之前就已发给识图模型。** 扫描作用于转换后的文字，而转换图片、扫描版 PDF 要先调用 `vision_llm`。非私密的证件照片、合同扫描件会原样发给外部识图模型；扫描只能挡住之后的分析和流程卡 |
 | 7 | 中 | `kb/pipeline.py` `pick_models`（`vision = first if … else external_llm …`） | 分类未知、有“仅本地”分类、本地模型**没有**配 `vision_model` 时，分析用本地模型，但识图退到了**外部**模型。本意是“先在本机分类，免得该进私密分类的内容被外部看到”，识图这一步违背了它 |
 | 8 | 低—中（有提示的已知行为） | `kb/pipeline.py` `pick_models`、`_process_source` | 有“仅本地”分类但没配本地模型、提交时又没指明分类：内容先发给外部模型分类，分进“仅本地”分类后才标成私密。代码会加一条原因并在启动时警告，但内容已经外发 |
-| 9 | 中—低 | `kb/fetch.py` `guard_url` | SSRF 检查的两个缺口：（a）用的是 `ipaddress` 的 `is_private` 等属性，**不包含 `100.64.0.0/10`**（已在 Python 3.13 上确认 `ip_address('100.100.1.1').is_private` 为 `False`）——而推荐的部署正是 Tailscale，写权限的令牌可以让中心机去抓 tailnet 里其他机器的服务。同一个项目的 `llm.host_is_own` 是专门处理了这个网段的。（b）先解析检查、再由 `urllib` 重新解析并连接，中间可以被 DNS 重绑定绕过。另外走代理和备用抓取接口时（`guard=False`）不再检查，不过那时请求是第三方发的 |
+| 9 | 中—低 | `kb/fetch.py` `guard_url` | SSRF 检查的两个缺口：（a）用的是 `ipaddress` 的 `is_private` 等属性，**不包含 `100.64.0.0/10`**（已在 Python 3.13 上确认 `ip_address('100.100.1.1').is_private` 为 `False`）——而推荐的部署正是 Tailscale，写权限的令牌可以让中心机去抓 tailnet 里其他机器的服务。同一个项目的 `llm.host_is_own` 是专门处理了这个网段的。（b）先解析检查、再由 `urllib` 重新解析并连接，中间可以被 DNS 重绑定绕过。另外走代理和备用抓取接口时（`guard=False`）不再检查，不过那时请求是第三方发的。【（a）T0 已修】`100.64.0.0/10` 也拒绝。现在 IPv4 映射的 IPv6 地址按里面的 IPv4 判断，走代理和备用抓取接口时重定向也检查。（b）仍然成立 |
 | 10 | 低—中 | `kb/__main__.py` `cmd_sync` | 外部模型的接口密钥作为命令行参数（`--api-key <密钥>`）传给子进程，中心机上的其他本地用户在进程列表里能看到。本地模型的配置是特意走环境变量的（注释写了“不出现在进程列表里”），外部的密钥却没有 |
 | 11 | 低—中（设计取舍，文档里没写清） | `kb/quick.py` `save_memo`、`save_links`；`kb/mirror.py` `publish`；`kb/server.py` `_add_direct` | 备忘和网址的 `privacy` 固定是 `external`，会进 Git 镜像；备忘里发现敏感信息时不拦，只提醒。“备忘不外发”的说法（`_add_direct` 的注释）只对模型成立，对镜像不成立。`kb.toml` 模板里 `exclude_categories` 默认是空的 |
 | 12 | 低—中 | `kb/vault.py` `put`、`init`、`status` | 保险箱对写权限令牌的暴露面：可以取走被包着的密钥做离线猜测（`?keys=1`）；可以把任意条目的密文整体替换成自己用公钥造的（封闭盒不认证发送者）；可以删除；保险箱还没建时可以抢先 `init`，让用户之后从网页存入的内容都用攻击者的公钥加密。保密性之外的这些都没有防护（见 7.8） |
-| 13 | 低 | `kb/web/vault.js` `_open`；`kb/web/app.js` `unlockVault`、`doAdd`；`extension/vaultpage.js` | 公钥被换的检查只在解锁时做，而且比对的对象也来自服务器（`?keys=1` 的记录），恶意的中心机可以让它通过。客户端没有本地固定的公钥。扩展的“用恢复码重设”流程不显示 `pubkeyChanged` 警告 |
+| 13 | 低 | `kb/web/vault.js` `_open`；`kb/web/app.js` `unlockVault`、`doAdd`；`extension/vaultpage.js` | 公钥被换的检查只在解锁时做，而且比对的对象也来自服务器（`?keys=1` 的记录），恶意的中心机可以让它通过。客户端没有本地固定的公钥 |
 | 14 | 低 | `kb/server.py` `Handler._share`、`_body` | `/share` 不需要登录，却会把最多约 32 MB 的请求体读进内存并解析 multipart。`Content-Length` 是负数时 `rfile.read(n)` 会一直读到连接关闭（占住一个线程）；不是数字时走到通用的 500。未认证即可触发，属于轻量的拒绝服务 |
 | 15 | 低 | `kb/server.py` `App.login`、`App._who` | 登录失败计数“先检查、后追加”不是一个原子操作，并发时可以略微超过 10 次；`_login_fail` 按地址建的队列永不回收。无效的 Bearer 令牌不计入任何限速（令牌 256 位，不构成实际风险） |
 | 16 | 低 | `kb/server.py` `Handler._cookie`、`config.DEFAULTS` | `cookie_secure` 是代码里读取、但默认配置和模板里都没有的选项。HTTPS 代理如果没设 `X-Forwarded-Proto`，Cookie 就没有 `Secure`，而且没有任何提示 |
@@ -1011,7 +1029,7 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | 18 | 低 | `kb/search.py` `log_query` | 查询日志 `.kb/queries.jsonl` 明文记录所有查询词，包括私密查找的（带 `private: true`）和私密文档的阅读路径。没有轮换以外的保护（清理任务按大小截断）。不进备份和镜像 |
 | 19 | 低 | `kb/store.py`、`kb/backup.py` | 状态库、备份文件、上传的临时文件都按进程的 umask 创建，没有主动设成只有属主可读 |
 | 20 | 低 | `kb/web/app.js` `Result`（“打开来源”按钮） | `href` 直接用结果里的 `source_url`，没有检查协议。这个值来自文档的 frontmatter；手写或经 `inbox/` 进来的文档可以把它写成 `javascript:`。现在被 CSP 的 `script-src 'self'` 挡住（不会执行），但属于只靠一层防护。同文件的 `inline()` 和后台详情里的来源链接是检查了 `http(s)` 的 |
-| 21 | 低 | `kb/remind.py` `push`、`tick` | 推送地址可以是明文 HTTP；GET 方式把提醒全文放在 URL 里；推送失败也标记为已通知，不重试也不在界面上提示 |
+| 21 | 低 | `kb/remind.py` `push`、`tick` | 推送地址可以是明文 HTTP；GET 方式把提醒全文放在 URL 里；推送失败也标记为已通知，不重试也不在界面上提示。【T16 已修重试】失败的过 1 分钟、5 分钟再试，共三次，三次都失败才标为已通知；明文 HTTP、URL 里带全文、界面上不提示仍然成立 |
 | 22 | 提示 | `kb/web/sodium.js`、`extension/sodium.js` | 1.3 MB 的第三方压缩代码，文件头声明“未改动”，但仓库里没有记录它的哈希，也没有脚本去比对上游发布的版本。两份副本当前逐字节相同 |
 
 ### 11.2 与安全无关、顺带发现的前端问题
@@ -1021,10 +1039,10 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | F1 | `kb/web/app.js` `doVault` 里的 `view` | 明文对话框 60 秒自动关闭是直接移除遮罩，没有走 `dialog()` 的 `close()`：那次 `await dialog(...)` 永不返回，`keydown` 监听不移除，后面的 `clearTimeout` 也执行不到 |
 | F2 | `kb/web/app.js` `unlockVault` | 文案是“5 分钟不用自动锁上”，实现是解锁满 5 分钟就锁，中途使用不续期（扩展的 15 分钟是会续期的）；切换路由不上锁 |
 | F3 | `kb/web/app.js` `Items` 里 `h('input', { type: 'checkbox', checked: picked.has(it.id) ? '' : null })` | `h()` 对 `checked` 做 `!!v`，空字符串是假。翻页或重新加载后，已勾选的行显示为未勾选，但 `picked` 集合里还有它们，批量条仍显示“已选 N 篇”。“全选”框同理 |
-| F4 | `kb/web/app.js` `CMDS` 的 `/最近` | 添加模式下菜单里的说明是“看看刚才存的怎么样了”，但选中后只留下一个小块，没有任何效果 |
+| F4 | `kb/web/app.js` `CMDS` 的 `/最近` | 【已修】添加模式下菜单里的说明是“看看刚才存的怎么样了”，但选中后只留下一个小块，没有任何效果。现在添加模式下“最近”置灰，写明“只能在查找时用”，选不了（`rules.js` 的 `FIND_ONLY`） |
 | F5 | `kb/web/app.js` `doAdd`（网址分支） | 【T13 已修】用 `/网址` 存文字里的链接时，标签框是显示的，但请求 `{bookmark, topic, links}` 里不带标签。现在接口接收网址的用户标签（04 的 7.3），标签框里的内容随请求发出 |
 | F6 | `kb/web/app.js` `submit`、筛选条 | 勾“含私密”后查的是私密集合而不是“普通 + 私密”，文案“含私密”有歧义 |
-| F7 | `kb/web/app.js` `Avatar`、`route` | `ADMIN_MIN_WIDTH` 只在渲染时读一次，不监听窗口大小变化 |
+| F7 | `kb/web/app.js` `Avatar`、`route` | 【T13 已修】`ADMIN_MIN_WIDTH` 只在渲染时读一次，不监听窗口大小变化。现在监听 `resize`：宽度跨过这条线并停下 200 毫秒后重画后台 |
 
 ---
 

@@ -345,6 +345,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | | `analyze_chars = 12000`、`max_vision_pages = 20`、`fetch_timeout = 30`、`stale_days = 365` | 模板里没写、只在 `DEFAULTS` 里的键 | 否 |
 | `[refresh]` | `older_than_days = 30`、`limit = 50`、`min_change_chars = 80` | `kb refresh --type web` | 否 |
 | `[backup]` | `dir = ""`（即 `backups/`）、`keep = 7`、`every_days = 0`、`warn_days = 30` | 备份 | 否 |
+| `[trash]` | `keep_days = 30` | 删除的内容在回收站里留几天；0 表示不用回收站，删除就是直接删 | 否 |
 | `[vault]` | `web_unlock = false` | 是否允许在网页里输主密码 | 否 |
 | `[remind]` | `webhook`、`webhook_env`、`content = "full"`、`title = "kb 提醒"` | 提醒推送 | 否 |
 | `[fetch]` | `min_interval = 1.0`、`proxies = []`、`proxy_attempts = 3`、`user_agent = ""`、`[fetch.per_host]`、`[[fetch.fallback]]`（每项可带 `timeout`，默认取抓取超时和 60 秒里大的那个） | 限速、代理、备用抓取接口 | 否 |
@@ -358,7 +359,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[qmd]` | `collection = "tech-kb"`、`private_collection = "private-kb"`、`daemon = true`、`daemon_port = 8182`、`rerank = "auto"`、`rerank_max_seconds = 2.0`、`deep_fallback = true`（关键词没命中时自动改用语义检索）、`deep_timeout = 90`（语义检索的超时秒数） | 索引集合、常驻进程、重排序 | 否 |
 | `[search]` | `rescore = true`、`own = 1.1`、`title = 1.15`、`deprecated = 0.5`、`repo_archived = 0.7`、`stale = 0.9`、`link_dead = 0.9` | 属性微调的系数 | 否 |
 | `[categories.<名称>]` | `description`、`local_only` | 分类表，模型只能从里面选 | **能**：新增分类、改说明和 `local_only`。名字要匹配 `[a-z][a-z0-9_-]{1,30}`。后台不能删分类；`kb.toml` 里写的分类标 `from_file` |
-| `[tags]`、`[tags.aliases]`〔T7〕 | `max_candidates = 40`、`stop = []`；`[tags.aliases]` 是“别名 = 规范写法”，左边不分大小写，右边原样使用 | 交给模型的候选标签个数、追加的停用词、手工维护的别名表。别名成环时启动报错（`docs/04-PIPELINE.md` 6.4） | 否（后台的合并结果记在状态库 `meta.tag_aliases` 里，不写这里） |
+| `[tags]`、`[tags.aliases]`〔T7〕 | `max_candidates = 40`、`stop = []`、〔T34〕`case_sensitive = []`；`[tags.aliases]` 是“别名 = 规范写法”，左边不分大小写，右边原样使用 | 交给模型的候选标签个数、追加的停用词、追加的“大小写不同就是不同的词”（内置 ReAct、LoRA、LoRa、PaLM）、手工维护的别名表。别名成环时启动报错（`docs/04-PIPELINE.md` 6.4） | 否（后台的合并结果记在状态库 `meta.tag_aliases` 里，不写这里） |
 
 `.kb/settings.json` 的形状：`{"pipeline": {"min_quality": 4, …}, "categories": {"<名称>": {"description": "…", "local_only": false}}}`。它优先于 `kb.toml`，会进备份。
 

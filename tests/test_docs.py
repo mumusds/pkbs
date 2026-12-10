@@ -221,6 +221,101 @@ def code_routes():
     return out
 
 
+def config_table():
+    """02 第 5.2 节的表：{段: {键: 值或 None}}。段那一栏空着的行接着上一行的段；`[段.子表]` 算段里的一个键。"""
+    import tomllib
+    text = (DOCS / "02-ARCHITECTURE.md").read_text(encoding="utf-8")
+    start = text.index("\n### 5.2 ")
+    out, secs = {}, []
+    for line in text[start:text.index("\n---", start)].splitlines():
+        if not line.startswith("| ") or line.startswith("| 段"):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:-1]]
+        if cells[0]:
+            secs = []
+            for sec, sub in re.findall(r"`\[(\w+)(?:\.([^\]`]+))?\]`", cells[0]):
+                out.setdefault(sec, {})
+                if sub:
+                    out[sec][sub] = None
+                else:
+                    secs.append(sec)
+        for span in re.findall(r"`([^`]+)`", cells[1]):
+            m = re.fullmatch(r"\[\[?(\w+)\.(\w+)\]\]?", span)
+            if m:
+                out.setdefault(m.group(1), {})[m.group(2)] = None
+                continue
+            left, eq, right = span.partition("=")
+            keys = left.split()
+            if not keys or not all(re.fullmatch(r"\w+", k) for k in keys):
+                continue
+            value = tomllib.loads("v = " + right.strip())["v"] if eq else None
+            for sec in secs:
+                for k in keys:
+                    out[sec][k] = value if eq else out[sec].get(k)
+    return out
+
+
+class Schema(unittest.TestCase):
+    """03 第 5.1 节的建表语句和 store.py 建出来的库一样（T54）。"""
+
+    @staticmethod
+    def shape(db):
+        out = {}
+        for typ, name, tbl in db.execute("SELECT type, name, tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"):
+            if typ == "table":
+                out[name] = [tuple(r)[1:] for r in db.execute(f"PRAGMA table_info({name})")]
+            elif typ == "index":
+                unique = db.execute("SELECT \"unique\" FROM pragma_index_list(?) WHERE name = ?", (tbl, name)).fetchone()[0]
+                out[name] = (tbl, [r[2] for r in db.execute(f"PRAGMA index_info({name})")], unique)
+        return out
+
+    def test_schema_in_03_matches_store(self):
+        import sqlite3
+        import tempfile
+        from kb import store
+        text = (DOCS / "03-DATA-MODEL.md").read_text(encoding="utf-8")
+        sec = text[text.index("\n### 5.1 "):text.index("\n### 5.2 ")]
+        doc = sqlite3.connect(":memory:")
+        doc.executescript(re.search(r"```sql\n(.*?)```", sec, re.S).group(1))
+        with tempfile.TemporaryDirectory() as d:
+            s = store.Store(Path(d) / "state.db")
+            try:
+                code = self.shape(s._db)
+            finally:
+                s._db.close()
+        want = self.shape(doc)
+        self.assertGreater(len(code), 5)
+        for name in sorted(set(code) | set(want)):
+            with self.subTest(name=name):
+                self.assertEqual(want.get(name), code.get(name), f"03 第 5.1 节的 {name} 和代码建出来的不一样")
+
+
+class ConfigTable(unittest.TestCase):
+    """02 第 5.2 节列出 DEFAULTS 的每个键，写了的默认值和代码一样（T54）。"""
+
+    def test_every_key_is_listed_with_its_default(self):
+        from kb import config
+        table = config_table()
+        self.assertIn("categories", table)
+        for sec, keys in config.DEFAULTS.items():
+            if sec == "categories":
+                continue
+            for k, v in keys.items():
+                with self.subTest(key=f"{sec}.{k}"):
+                    self.assertTrue(k in table.get(sec, {}), f"02 第 5.2 节没有 [{sec}] {k}")
+                    if table.get(sec, {}).get(k) is not None:
+                        self.assertEqual(table[sec][k], v, f"02 第 5.2 节 [{sec}] {k} 的默认值和代码不一样")
+        for sec, keys in table.items():
+            for k, v in keys.items():
+                if v is not None:
+                    with self.subTest(key=f"{sec}.{k}"):
+                        self.assertIn(k, config.DEFAULTS.get(sec, {}), f"02 第 5.2 节写了 [{sec}] {k}，代码里没有")
+
+    def test_the_table_parser(self):
+        self.assertTrue(config_table()["fetch"]["per_host"] is None)
+        self.assertEqual(config_table()["trust"].get("pdf"), "external")
+
+
 class ApiRoutes(unittest.TestCase):
     def test_every_route_is_in_05(self):
         api = (DOCS / "05-API.md").read_text(encoding="utf-8")

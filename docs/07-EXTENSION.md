@@ -34,7 +34,7 @@
 |---|---|---|---|
 | 收藏文章 | 点图标后默认；快捷键 `Alt+Shift+K` 打开弹窗 | `POST /v1/add {url, title, html, code_normalized: true, note, category, tags, private, later, async: true}` | 提取正文和代码块，生成标题、摘要、标签 |
 | 收藏为网址 | 弹窗顶部切到“网址”；页面或链接上的右键菜单“只收藏网址” | `POST /v1/add {bookmark: true, topic, links: [{url, title, note}], page: {description, excerpt, icon}, describe: true}` | 只存链接、标题、图标地址；生成简介和标签（默认带 `describe: true`，设置页可关）；不存正文 |
-| 收藏图片 | 在图片上右键“保存图片到知识库” | 先在页面里取图片字节：`POST /v1/add {filename, content_b64, origin_url, origin_title, note, async: true}`；取不到时退回 `POST /v1/add {url: <图片地址>, origin_url, origin_title, async: true}`（两种形式都能带 `origin_*`） | 图片存档并识别文字；记录来源页面 |
+| 收藏图片 | 在图片上右键“保存图片到知识库” | 先在页面里取图片字节：`POST /v1/add {filename, content_b64, origin_url, origin_title, async: true}`；取不到时退回 `POST /v1/add {url: <图片地址>, origin_url, origin_title, async: true}`（两种形式都能带 `origin_*`） | 图片存档并识别文字；记录来源页面 |
 | 收藏选中内容 | 选中文字后右键“保存选中的内容”；快捷键 `Alt+Shift+S` | `POST /v1/add {url, title, html: <节选>, selection: true, code_normalized: true, async: true}` | 存为片段，保留代码格式和来源链接 |
 | 调出输入框 | 快捷键（Chromium 默认 `Ctrl+Shift+9`，全局；Firefox 默认 `Alt+Shift+L`，浏览器在前台时有效）；可在浏览器的快捷键设置里改 | 不发请求：打开一个小窗口加载中心机首页 | 就是网页首页那个输入框：搜索和全部斜杠命令 |
 
@@ -49,7 +49,7 @@
 代码容器怎么找、文本怎么取、语言怎么取、选区怎么处理、克隆和清理的先后顺序，规格只有一份：`docs/04-PIPELINE.md` 3.11（它引用同一篇的 3.3–3.5）。这里不重复，实现时照那一节做。几个容易记错的点：
 
 - 实时页面上的临时属性叫 `data-kb-code-id`，克隆之后立刻删掉（放在 `finally` 里）。
-- 克隆里的容器换成 `<pre data-kb-code="1" data-lang="<语言>">`，文本用 `textContent` 写入；认不出语言时不写 `data-lang`。
+- 克隆里的容器换成 `<pre data-kb-code="1" data-lang="<语言>"><code>文本</code></pre>`，文本用 `textContent` 写进 `<code>`（紧跟 `<pre>` 的换行会被解析器吃掉，紧跟 `<code>` 的不会）；认不出语言时不写 `data-lang`。
 - 扩展只从页面的属性和类名取语言，不按内容猜；取不到留空，服务器再判断。
 - 选区完全落在一个代码容器里：按 04 的遍历取文本并按选区裁剪，作为一个代码块（不用 `selection.toString()`）。选区跨多个元素：完整包含和部分包含的容器都归一化，部分包含的只留选中的部分。
 - 不用 `innerText` 取代码：它受 CSS 影响，不同浏览器结果不一致。
@@ -145,7 +145,7 @@ Chromium 的全局快捷键只允许 `Ctrl+Shift+0` 到 `9`；Firefox 不支持�
 ```
 extension/
   manifest.base.json        公共部分
-  manifest.chromium.json    差异：background.service_worker、commands 里的 global
+  manifest.chromium.json    差异：background.service_worker、open-input 的默认键和 global
   manifest.firefox.json     差异：background.scripts、browser_specific_settings、Firefox 的默认键
   …其余文件两边共用
 dist/
@@ -157,7 +157,7 @@ dist/
 
 `scripts/build_extension.py [--out 目录]`，默认输出到 `dist/`：
 
-- 清单的合并规则：`manifest.base.json` 和浏览器那一份做字典的递归合并；列表和标量用浏览器那份的；浏览器那份里值是 `null` 的键表示从结果里删掉（Firefox 用它去掉 `background.service_worker` 和 `commands.open-input.global`）。
+- 清单的合并规则：`manifest.base.json` 和浏览器那一份做字典的递归合并；列表和标量用浏览器那份的；浏览器那份里值是 `null` 的键表示从结果里删掉（现在两份都没用到：公共部分里没有 `background`，`open-input` 也只有说明，后台脚本、默认键和 `global` 由各浏览器那份加上）。
 - `extension/` 下除了 `manifest.*.json` 和 `README.md` 以外的文件全部复制进两个目录。
 - 压缩包名里的版本取合并后清单的 `version`。
 - 顺手重写 `extension/manifest.json`（见下）。
@@ -207,7 +207,7 @@ dist/
 | E11 | Firefox 包 | `npx web-ext lint` 无错误；在真实 Firefox 里手工走 E1、E2、E4、E6、E8 和保险箱解锁。开发环境里没有 `web-ext` 或没有 Firefox 时：检查跳过，发版说明里写明“web-ext lint 未运行”“Firefox 未实测” |
 | E12 | 保险箱 | 现有流程不受影响（建立、解锁、查看、存入、换主密码、恢复） |
 
-Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e2e/extension.js`、`tests/e2e/ext_code.js`，由 `tests/test_e2e.py` 调起，设 `KB_E2E=1` 才跑，见 `docs/09-TESTING.md` 第 2 节；脚手架 `tests/test_e2e.py`、`tests/e2e/lib.js` 和 `ext_code.js` 由 T4 建，`extension.js` 归 T10。持久化上下文加载 `dist/kb-extension-chromium/`，T12 之前没有构建脚本，直接用 `extension/` 目录的副本，测试用的清单副本里加上 `"host_permissions": ["http://127.0.0.1/*"]`，因为自动化点不了权限弹窗）。
+Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e2e/extension.js`、`tests/e2e/ext_popup.js`、`tests/e2e/ext_code.js`，由 `tests/test_e2e.py` 调起，设 `KB_E2E=1` 才跑，见 `docs/09-TESTING.md` 第 2 节；脚手架 `tests/test_e2e.py`、`tests/e2e/lib.js` 和 `ext_code.js` 由 T4 建，`extension.js` 归 T10。`ext_code.js` 不装扩展，直接把 `KB.capture` 送进页面执行；另外两个用持久化上下文装扩展，装的是 `extension/` 目录复制到临时目录的副本（它的 `manifest.json` 就是 Chromium 版的合并结果），副本的清单里加上 `"host_permissions": ["<all_urls>"]`，因为自动化里没有“用户点了图标”这一下）。
 右键菜单在自动化里点不到：把每个菜单项的处理逻辑写成可以单独调用的函数（`handleMenu(id, info, tab)`，`id` 就是 4.2 表里的编号，存图是 `kb-image`），测试直接调用它。真实的工具栏按钮、右键菜单、权限弹窗只能手工点，列在发版说明的“没验证的”里。
 
 ## 8. 已知限制
@@ -228,7 +228,7 @@ Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e
 |---|---|---|
 | 请求带 `Idempotency-Key` | `lib.js` 发 `POST /v1/add`、`/v1/vault/items` 时带键：弹窗点一次“保存”生成一个，失败后再点沿用；右键菜单和快捷键的每次动作各生成一个。后台脚本里的一次自动重试（网络错误时）用同一个键 | T22 |
 
-`lib.js` 的 `splitTags` 不改：它只把弹窗里用户填的标签栏按逗号、空格拆开，不负责从一句话里认标签；“纯数字的 `#2026` 被当成标签”那个问题出在服务器的 `kb.quick.split_tags` 和网页的 `splitTags`（现在在 `kb/web/rules.js`），T15 已在那两处修。
+`lib.js` 的 `splitTags` 不改：它只把弹窗里用户填的标签栏按逗号、顿号、分号和换行拆开（不按空格），去掉开头的 `#`，每个截到 40 字，去重，最多 10 个（去重〔T44〕起按 `KB.tagNorm`，和服务器同一套规则），不负责从一句话里认标签；“纯数字的 `#2026` 被当成标签”那个问题出在服务器的 `kb.quick.split_tags` 和网页的 `splitTags`（现在在 `kb/web/rules.js`），T15 已在那两处修。
 
 〔T22 实现〕`KB.api(method, path, body, cfg, idem)` 多一个参数；不给时对这两个路径每次请求自己生成一个（保险箱页面就是这样：它的“保存”失败后再点是一个新键，但同一条的 ID 相同，服务器本来就回 409，不会存两条）。弹窗的键在表单任何一项改动或切换“文章 / 网址”时作废。后台脚本的 `addOnce()` 在连不上时等 1.5 秒再发一次。扩展不发 `POST /v1/reminders`。
 

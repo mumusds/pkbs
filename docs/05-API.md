@@ -37,7 +37,7 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 
 - 请求体：JSON 对象，UTF-8。空请求体按 `{}` 处理。不是合法 JSON → 400 `请求体不是合法的 JSON`；是 JSON 但不是对象 → 400 `请求体必须是 JSON 对象`。
 - 服务器不检查 `Content-Type`，但建议写 `application/json`。
-- 只有 `POST`（以及 `/v1/admin/` 下的 `PUT`）会读请求体；`GET`、`DELETE` 的请求体被忽略。
+- 只有 `POST`，以及 `/v1/admin/` 下的 `PUT` 和 `DELETE`（`Content-Length` 不为 0 时）会读请求体；其余的 `GET`、`DELETE` 的请求体被忽略。
 - 响应：JSON，`Content-Type: application/json; charset=utf-8`，带 `Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`。
 - 时间一律是 Unix 时间戳（秒，浮点数），除非字段说明里另写。
 
@@ -65,7 +65,7 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 | 令牌不存在或已吊销 | 401 | `令牌无效或已吊销` |
 | 会话不存在或过期 | 401 | `登录已过期，请重新登录` |
 
-注意：鉴权在路由匹配之前做，所以不带令牌访问一个不存在的路径得到的是 401，不是 404。
+注意：鉴权在路由匹配之前做，所以不带令牌访问一个不存在的路径得到的是 401，不是 404。不带 `Authorization` 的非 GET 请求还要先过 1.5 的来源检查：没带 `X-KB-Request: 1` 时先得到 403，轮不到 401（`/mcp` 例外，见 2.13）。
 
 ### 1.4 权限等级
 
@@ -158,18 +158,18 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 | `/v1/add` 的 `topic` | 60 字符 |
 | 备忘正文 | 20000 字符，超过报 400 |
 | `/v1/admin/items/bulk` 的 `ids` | 前 200 个 |
-| `/v1/find` 的 `n` | 1 到 20 |
-| `/v1/docs` 一次读取 | 2000 行 |
+| `/v1/find` 的 `n` | 1 到 20（只带 `tag` 时 1 到 50） |
+| `/v1/docs` 一次读取 | 2000 行（`all=1` 不截断） |
 
 ### 1.9 异步任务（job）模型
 
 耗时操作不在请求里做完，而是排进状态库里的队列（表 `queue`），立即返回任务号，调用方轮询进度。
 
 - 任务号 `job`：12 位小写十六进制。一个 job 下面有一到多个 task（`/v1/add` 的每个来源一个 task）。
-- 产生 job 的接口：`POST /v1/add`（带 `"async": true`）、`POST /v1/admin/items/<id>/retry`、`POST /v1/admin/actions/{sync,refresh,retry,backup,publish}`。
+- 产生 job 的接口：`POST /v1/add`（带 `"async": true`；存为网址且带 `describe: true` 时也会排一个，返回里有 `job`，见 5.2）、`POST /v1/admin/items/<id>/retry`、`POST /v1/admin/actions/{sync,refresh,retry,backup,publish}`。
 - 查进度：`GET /v1/jobs/<job>`（write 权限）；`GET /v1/admin/queue` 看最近 40 个 task。
 - task 的 `status`：`queued` → `running` → `done` 或 `failed`。
-- task 的 `kind`：`add`、`sync`、`publish`、`refresh`、`backup`。
+- task 的 `kind`：`add`、`linkinfo`（给存好的网址补写简介和标签〔T10〕）、`sync`、`publish`、`refresh`、`backup`。
 - 两个工作线程：`sync` 和 `publish` 一个线程，其余一个线程，互不等待。每个线程内部按排队顺序一次做一个。
 - 队列落盘。服务重启时把上次 `running` 的任务重新排队；完成超过 30 天的记录在启动时清掉。
 - 有文档入库（`archived`）后，服务会在空闲 `[serve] auto_sync_seconds`（默认 60，设 0 关闭）秒后自动同步一次索引。新入库的文档要等这次同步完才搜得到。
@@ -184,7 +184,7 @@ task 的字段（`server.task_view`）：
 | `status` | 字符串 | `queued` / `running` / `done` / `failed` |
 | `device` | 字符串 | 提交它的令牌名 |
 | `created_at` / `finished_at` | 时间戳 / null | |
-| `results` | 数组 | `add` 任务：每个来源的处理结果，字段同 `/v1/add` 同步返回的 `results`。处理过程中会逐条增长 |
+| `results` | 数组 | `add` 任务：每个来源的处理结果，字段同 `/v1/add` 同步返回的 `results`。处理过程中会逐条增长。`linkinfo` 任务：一项 `{id, status, url, summary, tags, reasons}`，是补写的结果（`quick.enrich_link`） |
 | `total` | 整数 / null | `add` 任务：这个 task 展开后一共多少条（清单文件会展开成多条） |
 | `error` | 字符串 / null | 任务本身抛了异常时 |
 | `rc` | 整数 / null | `sync`、`refresh`、`backup`、`publish`：退出码，0 是成功 |
@@ -339,7 +339,8 @@ curl -s -X DELETE $KB/v1/session -H 'Cookie: kb_session=...'
 | `categories` | 数组 | 同 `GET /v1/topics` 的 `topics` |
 | `max_upload_mb` | 整数 | 上传上限 |
 | `auto_sync_seconds` | 整数 | 自动同步的延迟 |
-| `counts` | 对象 | （T13）`{items, later}`：这个令牌看得到的已入库文档数（没有私密权限时不算私密的）、待看里还没读的条数。主页用它决定显示空库引导，以及“待看”入口上的数字 |
+| `counts` | 对象 | （T13）`{items, later, week_added}`：这个令牌看得到的已入库文档数（没有私密权限时不算私密的）、待看里还没读的条数、最近 7 天入库的篇数（`week_added`，T21）。主页用它决定显示空库引导、“待看”入口上的数字和一行回顾 |
+| `trash_days` | 整数 | （T20）回收站保留天数，0 是关闭。删除的确认框据此写“会先放进回收站，保留 N 天” |
 | `case_sensitive_tags` | 字符串数组 | （T44）区分大小写的标签写法：内置的 ReAct、LoRA、LoRa、PaLM，加上 `kb.toml` 的 `[tags] case_sensitive`，排好序。网页和扩展认两个标签是不是同一个时用（规则同 `tags.norm_key`）；没有这一项（旧服务器）时它们用内置的 |
 
 ```bash
@@ -349,7 +350,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 ```json
 {"name": "laptop", "scope": "write", "allow_private": false, "version": "0.4.0",
  "categories": [{"name": "dev", "count": 42, "description": "开发环境与工具", "local_only": false}],
- "max_upload_mb": 30, "auto_sync_seconds": 60, "trash_days": 30,
+ "max_upload_mb": 30, "auto_sync_seconds": 60, "counts": {"items": 42, "later": 3, "week_added": 5}, "trash_days": 30,
  "case_sensitive_tags": ["LoRA", "LoRa", "PaLM", "ReAct"]}
 ```
 
@@ -406,7 +407,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | `unverified_count` | 整数 / null | 流程卡里“未在原文核实”的条数 |
 | `line` | 整数 / null | 命中的行号 |
 | `snippet` | 字符串 | 命中处的一小段 |
-| 可选字段 | | 有值才出现：`source_url`、`repo`、`stars`、`pushed_at`、`archived`、`stale`、`note`、`verified_at`、`applies_to`、`link_dead`、`excerpt`、`captured_at`、`tags`（字符串数组，库里这篇头部现在的标签〔T40〕） |
+| 可选字段 | | 有值才出现：`source_url`、`repo`、`stars`、`pushed_at`、`archived`、`stale`、`note`、`verified_at`、`applies_to`、`link_dead`、`excerpt`、`captured_at`、`origin_url`、`origin_title`（图片的来源页面〔T10〕）、`code_blocks`（代码块个数〔T13〕）、`tags`（字符串数组，库里这篇头部现在的标签〔T40〕） |
 
 错误：400 `查询不能为空`（`query` 和 `tag` 都没有）、`没有分类 '...'`；500 找不到 qmd 命令；502 qmd 失败；504 语义检索超时。
 
@@ -450,6 +451,9 @@ curl -s $KB/v1/find -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: appli
 | `total` | 整数 | 全文行数 |
 | `card_lines` | 整数 | 流程卡结束的行号（文档头部 `raw_start_line`；没有时取 60 和总行数里小的） |
 | `text` | 字符串 | 内容，行之间用 `\n` |
+| `link_dead` | 布尔 | 原链接已失效时才有，值是 `true` |
+| `id`、`assets` | 字符串、对象 | 返回的这段正文里有存在本地的图片时才有：文档 ID，和 `{正文里的图片地址: 文件名}`〔T6a〕 |
+| `note`、`stars`、`pushed_at`、`archived`、`stale` | | 文档头部里有值才有（从头部现取）：用户备注、星标数、最近提交、已归档、久未更新〔T37〕 |
 
 错误：404 `找不到文档 ...`、`... 还没有入库（当前状态：...）`；400 前缀匹配到多篇；403 `这是私密文档。...`。
 
@@ -518,10 +522,13 @@ curl -s $KB/v1/topics -H "Authorization: Bearer $KB_TOKEN"
 | `async` | 布尔 | false | 排队处理，立即返回任务号（形态 4、5、6） |
 | `job` | 字符串 | | 只和 `async` 一起用：12 位小写十六进制。给了就用它当任务号（用来把多次提交归到同一个任务），格式不对则服务器另生成 |
 | `title` | 字符串 | | 只在 `async` + `html` 时用作任务的显示名（截到 120 字符），不影响入库后的标题 |
-
 | `trust` | 字符串 | | `own` 或 `external`，覆盖按来源判断的可信度；其他值 400 `trust 只能是 own 或 external` |
 | `no_llm` | 布尔 | false | 不调用模型（要同时给 `category`） |
 | `dry_run` | 布尔 | false | 只列出将处理的来源，不入库；结果的 `status` 是 `would_process` |
+| `describe` | 布尔 | false | 只和 `bookmark` 一起有意义：让模型给新存的网址补写简介和标签，在后台做，返回里多一个 `job`。只认布尔 `true`。见 5.2〔T10〕 |
+| `page` | 对象 | | 只和 `bookmark` 一起、并且恰好一个网址时有意义：`{description, excerpt, icon}`。见 5.2〔T10〕 |
+| `origin_url` / `origin_title` | 字符串 | | 图片所在的页面和它的标题；`origin_url` 不是 `http(s)` 网址时两个都丢掉。只对图片起作用。见 5.2〔T10〕 |
+| `code_normalized` | 布尔 | false | 只和 `html` 一起有意义：扩展已经把代码块归一化了。只认布尔 `true`。见 5.2〔T4〕 |
 
 `dry_run`、`no_llm` 和 `memo`、`bookmark` 一起用 → 400 `备忘和网址是直接保存的，不支持 dry_run 和 no_llm`。命令行的 `--workers` 没有对应字段。
 
@@ -566,7 +573,7 @@ curl -s $KB/v1/topics -H "Authorization: Bearer $KB_TOKEN"
 - 存进内置分类 `_memo`，类型 `memo`，不清洗、不分类、不写流程卡。
 - ID 是内容 SHA-256 的前 10 位；内容完全相同再存一次返回 `unchanged`。
 - 内容里像是有敏感信息时**不拦**，只在 `reasons` 里提醒。
-- 结果项字段：`id`、`status`（`archived` / `unchanged`）、`title`、`category`、`path`（新建时）、`reasons`（有提醒时）。
+- 结果项字段：`id`、`status`（`archived` / `unchanged`）、`title`、`category`、`path`（新建时）、`reasons`（有提醒时）、`hint`（有提醒时：像哪一类敏感信息，如 `credential`、`api_key`，见 7.7〔T17〕）。
 
 错误：400 `备忘是空的`、`备忘最多 20000 字...`、`备忘和网址不支持“私密”...`。
 
@@ -597,7 +604,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 - 没有标题的链接，服务器会去取网页标题，一次请求最多取 10 个。
 - 用户标签存的时候就写进那一行的“标签：”续行；`describe: true` 时模型的标签补在后面。服务器**不**从 `note` 里猜标签：“旁边的字认成标签”是客户端（网页、`kb link`）在提交前做的，认出来的放进 `tags`。
 
-返回比其他形态多三个顶层字段：
+返回比其他形态多 `added`、`duplicate`、`topics` 三个顶层字段，补写简介时还有 `job`：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -606,6 +613,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 | `added` | 整数 | 一共新增多少条链接 |
 | `duplicate` | 整数 | 多少条已经有了 |
 | `topics` | 整数 | 涉及几个主题 |
+| `job` | 字符串 | 带了 `describe: true` 且确实排了补写任务时才有（见 5.2）〔T10〕 |
 
 错误：400 `没有找到可以保存的网址`、`备忘和网址不支持“私密”...`。
 
@@ -672,7 +680,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `filename` | 字符串 | 否 | 默认 `upload.txt`。只取文件名部分，特殊字符换成 `_`，截到 120 字符。后缀决定怎么处理 |
+| `filename` | 字符串 | 否 | 默认 `upload.txt`。只取文件名部分，特殊字符换成 `_`，截到 120 字符，再把后缀前面的部分截到 100 字符。后缀决定怎么处理 |
 | `content_b64` | 字符串 | 是 | 标准 Base64（严格校验） |
 
 支持的后缀：
@@ -680,7 +688,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 - 文档：`.html .htm .mhtml .pdf .docx .txt .text .md .markdown .png .jpg .jpeg .webp .gif`（`convert.EXT_KIND`）
 - 链接清单：`.txt .text .url .urls .list`（`linklist.LIST_EXT`）。`.url .urls .list` 一律当清单；`.txt .text` 里网址行占一半以上时当清单。清单会展开成多条，每条网址各抓一次正文，并生成一页清单索引（分类 `_collections`）。
 
-处理成功后上传的临时文件会被删掉（原件另存在 `sources/`）；失败或“私密未处理”的留着供重试。
+上传的文件先存到 `.kb/uploads/<令牌名>/<内容哈希前 8 位>/<文件名>`：同名不同内容的两个文件各存各的。处理成功后这个临时文件会被删掉（原件另存在 `sources/`）；失败或“私密未处理”的留着供重试。
 
 错误：400 `不支持的文件类型：...`、`content_b64 不是合法的 Base64`、`文件是空的`。
 
@@ -691,7 +699,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 
 ```json
 {"counts": {"archived": 1}, "results": [
-  {"id": "1e4b7c9d02", "source": "/srv/kb/.kb/uploads/laptop/a.md", "status": "archived", "title": "用 venv 管理环境",
+  {"id": "1e4b7c9d02", "source": "/srv/kb/.kb/uploads/laptop/5d41402a/a.md", "status": "archived", "title": "用 venv 管理环境",
    "path": "raw_mds/dev/yong-venv-1e4b7c.md", "category": "dev", "privacy": "external", "reasons": []}]}
 ```
 
@@ -699,7 +707,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 
 ```json
 {"counts": {"blocked_sensitive": 1}, "results": [
-  {"id": "77a0c3e5b1", "source": "/srv/kb/.kb/uploads/writer/id.md", "status": "blocked_sensitive", "title": "证件信息",
+  {"id": "77a0c3e5b1", "source": "/srv/kb/.kb/uploads/writer/9b2e7c10/id.md", "status": "blocked_sensitive", "title": "证件信息",
    "path": "review/zheng-jian-77a0c3.md", "category": "", "privacy": "local",
    "reasons": ["含敏感信息，已拦下，没有发往任何模型：身份证号 1 处"]}]}
 ```
@@ -729,7 +737,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 `<id>` 在路由里要求是 4 到 10 位小写十六进制。**但 `GET`、`POST .../edit`、`DELETE` 这三个要写完整的 10 位 ID**（内部按完整 ID 查），只有 `release` 接受前缀。见 6.3 第 8 条。
 `/edit` 后缀只有 `POST` 认：`GET /v1/items/<id>/edit`、`DELETE /v1/items/<id>/edit` 是 404。
 
-这组接口面向“提交的人自己”：write 权限即可。私密条目还要 `allow_private`。已删除的条目一律 404 `没有这篇文档`。
+这组接口面向“提交的人自己”：write 权限即可。私密条目还要 `allow_private`。已删除的条目一律 404 `没有这篇文档`；`release` 例外，回 409（状态不是被拦下的）。
 
 #### GET /v1/items/<id> — 查看一条
 
@@ -754,15 +762,18 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 | `later` | 整数 | 0 不在待看队列，1 未读，2 已读 |
 | `preview` | 字符串 | 文档文件的前 30000 字符（含头部元数据）；没有文件时是空串 |
 | `preview_note` | 字符串 | 预览被截断或不显示时的说明 |
+| `assets` | 对象 | 存到本地的正文图片 `{"<正文里的图片地址>": "<文件名>", …}`，只列存下来的；没有（或没有文档文件）时是 `{}`〔T6a〕 |
 | 下面这些只在文档文件存在时出现 | | |
 | `note` | 字符串 | 用户备注 |
 | `tags` | 字符串数组 | |
 | `trust` | 字符串 | `own` / `external` |
 | `body` | 字符串 / null | 正文（不含头部元数据）。超过 400000 字符时是 null，表示太长、不在网页里改 |
-| `versions` | 字符串数组 | 文档头部的 `previous_versions`：重新抓取时留下的旧**原件**记录。不是“正文旧版”。**T6 起这个字段叫 `previous_sources`**，见 5.3 |
+| `previous_sources` | 字符串数组 | 文档头部的 `previous_versions`：重新抓取时留下的旧**原件**记录。不是“正文旧版”（正文旧版见 5.3）〔T6〕 |
 | `captured_at` | 字符串 | 采集日期 |
 | `link_dead` | 布尔 | 原链接是否已失效 |
 | `excerpt` | 布尔 | 是不是网页上选中的一段 |
+| `origin_url` / `origin_title` | 字符串 | 图片所在的页面和它的标题，没有时是空串〔T10〕 |
+| `code_blocks` / `code_sha256` | 整数 / 字符串 | 文档头部的代码块个数和指纹，没有时是 0 和空串〔T3〕 |
 
 ```bash
 curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
@@ -770,16 +781,17 @@ curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 
 ```json
 {"id": "1e4b7c9d02", "status": "archived", "title": "用 venv 管理环境", "category": "dev", "privacy": "external",
- "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/laptop/a.md", "doc_path": "raw_mds/dev/yong-venv-1e4b7c.md",
+ "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/laptop/5d41402a/a.md", "doc_path": "raw_mds/dev/yong-venv-1e4b7c.md",
  "reasons": null, "error": null, "added_at": 1796500000.1, "updated_at": 1796500000.1, "source": "a.md", "later": 0,
- "preview": "---\nid: \"1e4b7c9d02\"\n...", "preview_note": "", "note": "", "tags": ["示例"], "versions": [],
- "captured_at": "2026-12-06", "link_dead": false, "excerpt": false, "body": "# 用 venv 管理环境\n...", "trust": "own"}
+ "preview": "---\nid: \"1e4b7c9d02\"\n...", "preview_note": "", "assets": {}, "note": "", "tags": ["示例"], "previous_sources": [],
+ "captured_at": "2026-12-06", "link_dead": false, "excerpt": false, "origin_url": "", "origin_title": "",
+ "code_blocks": 0, "code_sha256": "", "body": "# 用 venv 管理环境\n...", "trust": "own"}
 ```
 
 #### POST /v1/items/<id>/edit — 编辑一条
 
 实现：`App.item` → `manage.edit_item`、`manage.move_item`。权限：write。
-`POST /v1/items/<id>`（不带 `/edit`）是同一个接口。
+`POST /v1/items/<id>`（不带 `/edit`）是 404。
 
 所有字段都可选，给了哪个改哪个：
 
@@ -790,7 +802,7 @@ curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 | `tags` | 数组或逗号分隔的字符串 | **整体替换**。去重、去空白，最多 10 个 |
 | `body` | 字符串 | 新的正文（不含头部元数据）。不能为空，最长 2000000 字符。和原来一样时不算改动。改了正文的文档 `trust` 变成 `own` |
 | `category` | 字符串 | 换分类。只有已入库的可以换；必须在分类表里。移进“仅本地”分类会变私密；私密的移到普通分类仍然私密（这个接口没有放宽的选项） |
-| `later` | 字符串 | `todo` 放进待看、`done` 标为已读、`none` 移出待看。其他值忽略 |
+| `later` | 字符串 | `todo` 放进待看、`done` 标为已读、`none` 移出待看。空串当没给；其他值 400 |
 
 只有 `archived` 和 `review` 状态的条目可以改标题、备注、标签、正文。
 
@@ -805,7 +817,7 @@ curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 | `title` / `note` / `tags` | | 实际写入的值（只回传这次改了的） |
 | `body_changed` | 布尔 | 这次是否改了正文 |
 
-错误：404 没有这篇文档、文档文件已不存在；403 私密文档；409 状态不允许（`... 的状态是 ...，没有可以修改的文档`、`只有已入库的文档可以改分类`）；400 `正文不能为空...`、`正文太长`、`没有要修改的内容`、`没有分类 '...'`；423 写入锁被占。
+错误：404 没有这篇文档、文档文件已不存在；403 私密文档；409 状态不允许（`... 的状态是 ...，没有可以修改的文档`、`只有已入库的文档可以改分类`）；400 `正文不能为空...`、`正文太长`、`没有要修改的内容`、`没有分类 '...'`、`title 应该是文字`（`note`、`body` 同）、`tags 应该是数组或逗号分隔的文字`、`later 只能是 todo、done 或 none`；423 写入锁被占。
 
 ```bash
 curl -s $KB/v1/items/1e4b7c9d02/edit -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -821,17 +833,17 @@ curl -s $KB/v1/items/1e4b7c9d02/edit -H "Authorization: Bearer $KB_TOKEN" -H 'Co
 
 实现：`App.item` → `manage.remove_item`。权限：write。
 
-删掉文档文件和索引目录里的副本；状态库里留一条 `removed` 记录（这样链接清单再次导入时不会把它抓回来）。
-`sources/` 里的原件保留——要连原件一起删，用管理接口的 `?purge=1`。0.4：普通删除也一并删掉 `versions/<id>/` 里的正文旧版。
+删掉索引目录里的副本；文档文件和它的正文旧版（`versions/<id>/`）移进回收站（`.kb/trash/<id>/`，见 7.4）〔T20〕。回收站关着（`[trash] keep_days = 0`）时这两样直接删掉。状态库里留一条 `removed` 记录（这样链接清单再次导入时不会把它抓回来）。
+`sources/` 里的原件保留——要不进回收站、连原件一起删，用管理接口的 `?purge=1`。
 
-返回：`id`、`status`（固定 `removed`）、`message`。
+返回：`id`、`status`（固定 `removed`）、`message`、`trashed`（进了回收站为真〔T20〕）。进了回收站时 `message` 是 `已删除《标题》，N 天内可以在回收站找回`，否则是 `已删除 标题`（没有标题时用 ID）。
 
 ```bash
 curl -s -X DELETE $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 ```
 
 ```json
-{"id": "1e4b7c9d02", "status": "removed", "message": "已删除 新标题"}
+{"id": "1e4b7c9d02", "status": "removed", "message": "已删除《新标题》，30 天内可以在回收站找回", "trashed": true}
 ```
 
 #### POST /v1/items/<id>/release — 处理被拦下的内容
@@ -843,7 +855,7 @@ curl -s -X DELETE $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 |---|---|---|---|
 | `action` | 字符串 | 是 | `local` 不外发：按私密处理，只交给本地模型；`redact` 打码：把命中的片段换成占位文字后照常处理；`allow` 是误报：原样照常处理；`reject` 丢弃 |
 
-返回（只包含有值的字段）：`id`、`status`、`message`、`category`、`privacy`、`title`、`reasons`（数组）。
+返回（只包含有值的字段）：`id`、`status`、`message`、`category`、`privacy`、`title`、`reasons`（数组）、`trashed`（只在 `reject` 时有：进了回收站为真〔T20〕）。
 `status` 可能是 `archived`、`review`、`blocked_private`（转为私密但没有可用的本地模型）、`rejected`，或重新处理时的其他结果（如 `failed`）。
 
 错误：400 `处理方式只能是 local、redact、allow 或 reject`、ID 前缀匹配到多条；404 ID 不存在、被拦下的文件或留存的原件已不存在；409 `... 的状态是 ...，不是被拦下的文档`。
@@ -1038,7 +1050,7 @@ curl -s $KB/v1/reminders/parse -H "Authorization: Bearer $KB_TOKEN" -H 'Content-
 
 返回：提醒对象 + `"message": "已设好提醒"`。
 
-错误：400 `提醒是空的`、`没有看出时间。...`、`这个时间已经过了（2026-11-23 周一 08:00）。改个时间再存`（0.6.0 起：句子里认出的时间已过；显式传了 `due` 时不检查）、`不认识的重复规则：...`、`时间格式不对`。
+错误：400 `提醒是空的`、`没有看出时间。...`、`这个时间已经过了（2026-11-23 周一 08:00）。改个时间再存`（0.6.0 起：句子里认出的时间已过；显式传了 `due` 时不检查）、`不认识的重复规则：...`、`时间格式不对`、`时间不对`（到期时间不在 2100 年以前）。
 
 ```bash
 curl -s $KB/v1/reminders -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -1093,7 +1105,7 @@ curl -s -X DELETE $KB/v1/reminders/b72f0d15 -H "Authorization: Bearer $KB_TOKEN"
 {"id": "b72f0d15", "deleted": true, "message": "已删除"}
 ```
 
-到期推送：配了 `[remind] webhook`（或 `webhook_env`）时，`kb serve` 每 30 秒检查一次，给刚到期、还没推送过的提醒各推一次；推送失败也算推过，不重试。这不是对外的 HTTP 接口。
+到期推送：配了 `[remind] webhook`（或 `webhook_env`）时，`kb serve` 每 30 秒检查一次，给到期、还没推送成功的提醒各推一次；推送失败的过 1 分钟、5 分钟各再试一次，三次都失败就放弃，不再推〔T16〕（`remind.tick`；失败次数只记在内存里，重启后重新数）。这不是对外的 HTTP 接口。
 
 ### 2.9 保险箱
 
@@ -1221,9 +1233,10 @@ curl -s $KB/v1/vault/items/0f3a9c21d4 -H "Authorization: Bearer $KB_TOKEN" \
 |---|---|---|
 | `counts` | 对象 | 每种状态多少条，如 `{"archived": 120, "review": 3}` |
 | `pending` | 数组 | 待处理的条目，最多 50 条，按更新时间从新到旧。状态是 `review`、`failed`、`blocked_private`、`blocked_sensitive` 四种之一 |
+| `llm` | 对象 | `{limit, today}`：每日外部调用上限和今天的模型调用次数，格式同 `GET /v1/admin/stats` 的 `llm`，没有 `days`。客户端的 `kb status` 用它显示“今天调用模型”那一行〔T6c〕 |
 
 `pending` 每项：`id`、`status`、`title`、`category`、`reasons`（字符串）、`error`、`source_key`。
-私密的待处理条目只给这几种调用者看：有 `allow_private` 的令牌、提交者本人；被拦下的（`blocked_sensitive`）另外给管理令牌看（`App.can_see`）。
+私密的待处理条目只给这几种调用者看：有 `allow_private` 的令牌；提交者本人，但只限被拦下（`blocked_sensitive`）和搁置（`blocked_private`）的；被拦下的另外给管理令牌看（`App.can_see`）。私密的 `review`、`failed` 只有带 `allow_private` 的令牌看得到。
 
 ```bash
 curl -s $KB/v1/status -H "Authorization: Bearer $KB_TOKEN"
@@ -1232,12 +1245,13 @@ curl -s $KB/v1/status -H "Authorization: Bearer $KB_TOKEN"
 ```json
 {"counts": {"archived": 120, "review": 1, "removed": 4},
  "pending": [{"id": "ab12cd34ef", "status": "review", "title": "一篇拿不准的文章", "category": "reading",
-              "reasons": "分类把握只有 0.20", "error": null, "source_key": "https://example.com/x"}]}
+              "reasons": "分类把握只有 0.20", "error": null, "source_key": "https://example.com/x"}],
+ "llm": {"limit": 200, "today": {"external": {"calls": 31, "in": 52000, "out": 9100}, "local": {"calls": 4, "in": 3800, "out": 900}}}}
 ```
 
 ### 2.11 管理接口 /v1/admin/*
 
-实现：`kb/webadmin.py` 的 `route`。全部需要 admin。请求体只在 `POST` / `PUT` 且 `Content-Length` 非零时读取。
+实现：`kb/webadmin.py` 的 `route`。全部需要 admin。请求体只在 `POST` / `PUT` / `DELETE` 且 `Content-Length` 非零时读取。
 
 `<id>` 的写法：`GET items/<id>` 要完整 ID；`approve`、`reject`、`release`、`move`、`edit`、`DELETE` 接受前缀（匹配到多条 → 400，匹配不到 → 404）；`retry` 要完整 ID。
 
@@ -1258,12 +1272,15 @@ curl -s $KB/v1/status -H "Authorization: Bearer $KB_TOKEN"
 | `last_sync` | 对象 / null | `{at, rc}` |
 | `syncing` | 字符串 / null | 同步锁现在被谁占着，如 `kb serve 的自动同步（进程 123）` |
 | `syncing_since` | 时间戳 / null | 本进程从什么时候开始同步 |
-| `last_backup` | 对象 / null | `{at, file, size}` |
+| `last_backup` | 对象 / null | `{at, file, size}`；备份后验证过的再带 `verified`（布尔）和 `problems`（问题条数），用了 `--no-verify` 的那次没有这两个〔T6d〕 |
 | `mirror` | 对象 / null | 配了 Git 镜像时：`{remote（去掉了账号密码）, auto_push, last}` |
 | `qmd` | 对象 | `enabled`、`running`、`port`、`since`、`rerank_setting`、`rerank_on`、`rerank_seconds`、`rerank_max` |
 | `models` | 对象 | `{external, local}`，每个是 null 或 `{model, vision_model, api, host}`（不含密钥） |
 | `remind` | 对象 | `{todo, due, push, hint}` |
 | `vault` | 对象 | `{exists, count, web_unlock, updated_at?}` |
+| `tags_check` | 对象 / null | 最近一次看过整个库的标签体检：`{duplicates, singletons, at}`（两类问题的组数、时间）；没跑过是 null〔T8〕 |
+| `category_suggestions` | 整数 | 没处理（没忽略）的分类建议条数〔T9〕 |
+| `trash` | 对象 | `{count, bytes}`：回收站里的篇数和字节数；没有 `allow_private` 的令牌不算私密的〔T20〕 |
 | `warnings` | 字符串数组 | 配置上的警告 |
 | `auto_sync_seconds` | 整数 | |
 
@@ -1276,7 +1293,8 @@ curl -s $KB/v1/admin/overview -H "Authorization: Bearer $KB_TOKEN"
  "rerank_on": false, "rerank_seconds": null, "rerank_max": 2.0}, "kinds": {"web": 80, "md": 30, "repo": 10}, "later": 2,
  "daily": [{"day": "12-05", "added": 3, "searches": 11}, {"day": "12-06", "added": 1, "searches": 4}],
  "remind": {"todo": 1, "due": 0, "push": false, "hint": false}, "vault": {"exists": false, "count": 0, "web_unlock": false},
- "syncing": null, "syncing_since": null, "last_backup": null, "version": "0.4.0", "uptime": 86400,
+ "tags_check": {"duplicates": 2, "singletons": 14, "at": 1796400000.0}, "trash": {"count": 1, "bytes": 20480},
+ "category_suggestions": 0, "syncing": null, "syncing_since": null, "last_backup": null, "version": "0.4.0", "uptime": 86400,
  "counts": {"archived": 120, "review": 1}, "queue": {}, "topics": [], "last_sync": {"at": 1796499000.0, "rc": 0},
  "models": {"external": {"model": "gpt-x", "vision_model": "", "api": "openai", "host": "api.example.com"}, "local": null},
  "warnings": [], "auto_sync_seconds": 60}
@@ -1291,7 +1309,7 @@ curl -s $KB/v1/admin/overview -H "Authorization: Bearer $KB_TOKEN"
 | 查询参数 | 默认 | 说明 |
 |---|---|---|
 | `status` | | 某一种状态；`pending` 表示 `review`、`failed`、`blocked_private`、`blocked_sensitive` 四种 |
-| `q` | | 标题或来源包含它，或 ID 以它开头 |
+| `q` | | 标题或来源包含它，或 ID 以它开头，或整个等于某个分类名；整个等于某个标签名（按 `norm_key` 认）时，用了这个标签的文档也列出〔T13〕 |
 | `type` | | 类型，映射规则同 `/v1/recent` |
 | `category` | | 分类 |
 | `sort` | `updated` | `updated`、`added`、`title`、`category`、`kind`、`status`；其他值按 `updated` |
@@ -1308,7 +1326,7 @@ curl -s "$KB/v1/admin/items?status=pending&limit=10" -H "Authorization: Bearer $
 
 ```json
 {"total": 1, "items": [{"id": "77a0c3e5b1", "status": "blocked_sensitive", "title": "证件信息", "category": null,
-  "privacy": "local", "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/writer/id.md", "doc_path": "review/zheng-jian-77a0c3.md",
+  "privacy": "local", "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/writer/9b2e7c10/id.md", "doc_path": "review/zheng-jian-77a0c3.md",
   "reasons": "含敏感信息，已拦下，没有发往任何模型：身份证号 1 处", "error": null, "added_at": 1796500000.0, "updated_at": 1796500000.0,
   "source": "id.md", "later": 0}]}
 ```
@@ -1343,8 +1361,8 @@ curl -s $KB/v1/admin/items/ab12cd34ef/approve -H "Authorization: Bearer $KB_TOKE
 
 #### POST /v1/admin/items/<id>/reject — 丢弃待确认的
 
-无参数。对 `review` 和被拦下的 `blocked_sensitive` 有效（后者等同于 `release` + `reject`）。
-返回：`{"id", "status": "rejected", "message": "已丢弃 <id>"}`。错误：409 不在待确认队列。
+无参数。对 `review` 和被拦下的 `blocked_sensitive` 有效（后者等同于 `release` + `reject`）。文档文件进回收站〔T20〕。
+返回：`{"id", "status": "rejected", "trashed", "title", "message"}`。`trashed` 是进没进回收站；`message` 进了时是 `已丢弃《标题》，N 天内可以在回收站找回`，否则是 `已丢弃 标题`（没有标题时用 ID）。错误：409 不在待确认队列。
 
 #### POST /v1/admin/items/<id>/retry — 重新处理
 
@@ -1399,16 +1417,16 @@ curl -s $KB/v1/admin/items/1e4b7c9d02/edit -H "Authorization: Bearer $KB_TOKEN" 
 
 | 查询参数 | 说明 |
 |---|---|
-| `purge=1` | 连 `sources/` 里留存的原件（包括旧版原件）一起删 |
+| `purge=1` | 不进回收站，立刻删掉，连 `sources/` 里留存的原件（包括旧版原件）一起删 |
 
-返回：`id`、`status`（`removed`）、`message`。
+返回：`id`、`status`（`removed`）、`message`、`trashed`。不带 `purge` 时同 `DELETE /v1/items/<id>`：进回收站，`trashed: true`〔T20〕。
 
 ```bash
 curl -s -X DELETE "$KB/v1/admin/items/1e4b7c9d02?purge=1" -H "Authorization: Bearer $KB_TOKEN"
 ```
 
 ```json
-{"id": "1e4b7c9d02", "status": "removed", "message": "已删除 新标题（含原件）"}
+{"id": "1e4b7c9d02", "status": "removed", "message": "已删除 新标题（含原件）", "trashed": false}
 ```
 
 #### POST /v1/admin/items/bulk — 批量
@@ -1422,7 +1440,7 @@ curl -s -X DELETE "$KB/v1/admin/items/1e4b7c9d02?purge=1" -H "Authorization: Bea
 | `category` | 字符串 | `move` 必填 | `approve` 时可选：全部改用这个分类 |
 | `purge` | 布尔 | 否 | `remove` 时连原件一起删 |
 
-和单条接口的区别：批量 `reject` 遇到 `blocked_sensitive` 的条目会自动按 `release` + `reject` 丢弃。
+`reject` 遇到 `blocked_sensitive` 的条目按 `release` + `reject` 丢弃（和单条的 `reject` 一样）。
 
 返回：
 
@@ -1430,7 +1448,8 @@ curl -s -X DELETE "$KB/v1/admin/items/1e4b7c9d02?purge=1" -H "Authorization: Bea
 |---|---|---|
 | `done` | 字符串数组 | 成功的 ID（原样回传请求里的写法） |
 | `failed` | 数组 | 每项 `{id, error}` |
-| `message` | 字符串 | 如 `已入库 3 篇，1 篇没有成功：<第一条的原因>` |
+| `trashed` | 字符串数组 | 进了回收站的 ID（`remove`、`reject`），界面的“撤销”逐条放回〔T20〕 |
+| `message` | 字符串 | 如 `已入库 3 篇，1 篇没有成功：<第一条的原因>`。有进了回收站的时，篇数后面加 `，N 天内可以在回收站找回` |
 
 错误：400 `没有选中文档`、`没有这个操作`、`改分类需要选一个分类`。
 
@@ -1440,7 +1459,7 @@ curl -s $KB/v1/admin/items/bulk -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 ```
 
 ```json
-{"done": ["1e4b7c9d02"], "failed": [{"id": "ab12cd34ef", "error": "ab12cd34ef 的状态是 review；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}],
+{"done": ["1e4b7c9d02"], "failed": [{"id": "ab12cd34ef", "error": "ab12cd34ef 的状态是 review；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}], "trashed": [],
  "message": "已改分类 1 篇，1 篇没有成功：ab12cd34ef 的状态是 review；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}
 ```
 
@@ -1470,6 +1489,7 @@ curl -s $KB/v1/admin/items/bulk -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 | `cold_count` / `docs` | 整数 | 没人碰过的文档数 / 已入库文档总数 |
 | `cold_docs` | 数组 | `{id, title, category, added}`（`added` 是 `YYYY-MM-DD`） |
 | `eval` | 对象 | `{count: 评测集的问题数, last: null 或 {at, count, modes: {<方式>: {top1, top3, found, mrr, seconds}}}}` |
+| `llm` | 对象 | 模型调用次数和 token 数：`{limit, today, days}`，格式见 5.5 的 T6c 那一行。`days` 按请求的 `days` 截取，0 是留着的全部〔T6c〕 |
 
 ```bash
 curl -s "$KB/v1/admin/stats?days=7" -H "Authorization: Bearer $KB_TOKEN"
@@ -1482,7 +1502,9 @@ curl -s "$KB/v1/admin/stats?days=7" -H "Authorization: Bearer $KB_TOKEN"
  "zero_queries": [{"query": "appendonly", "count": 2}], "unread_queries": [], "top_docs": [{"id": "259b28a8a8",
  "title": "CUDA 显存不足的排查", "reads": 5, "hits": 7}], "cold_count": 12, "docs": 120,
  "cold_docs": [{"id": "c0ffee1234", "title": "示例", "category": "reading", "added": "2026-10-01"}],
- "eval": {"count": 0, "last": null}}
+ "eval": {"count": 0, "last": null},
+ "llm": {"limit": 0, "today": {"external": {"calls": 3, "in": 5200, "out": 900}, "local": {"calls": 0, "in": 0, "out": 0}},
+         "days": [{"day": "2026-12-06", "external": {"calls": 3, "in": 5200, "out": 900}, "local": {"calls": 0, "in": 0, "out": 0}}]}}
 ```
 
 #### GET /v1/admin/queue — 最近的后台任务
@@ -1527,6 +1549,7 @@ curl -s $KB/v1/admin/tokens -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Typ
 | `categories` | 数组 | `{name, description, local_only, from_file}`。`from_file` 表示定义在 `kb.toml` 里（否则是网页上加的） |
 | `privacy_rules` | 数组 | `[privacy] rules` 原样 |
 | `scan` | 对象 | 0.6.0 起。`{enabled, rules: [{name, label}], missing: [{name, label}]}`：入库前查哪几类敏感信息；`missing` 是 `kb.toml` 显式写了 `scan_rules` 而没带上的默认规则。只读，改不了 |
+| `trash` | 对象 | `{keep_days}`：回收站保留天数，0 是关闭〔T20〕 |
 | `models` | 对象 | 同 overview |
 | `config_file` / `overlay_file` | 字符串 | `kb.toml` 和网页设置文件（`.kb/settings.json`）在服务器上的路径 |
 
@@ -1538,9 +1561,10 @@ curl -s $KB/v1/admin/tokens -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Typ
 |---|---|---|
 | `pipeline` | 对象 | 只能改上面三个阈值，值要在范围内 |
 | `categories` | 数组 | 每项 `{name, description, local_only?}`：新增或覆盖一个分类。`name` 要匹配 `[a-z][a-z0-9_-]{1,30}`；`description` 必填，截到 300 字符 |
+| `trash` | 对象 | `{keep_days}`：0 到 365 的整数，0 是关闭回收站〔T20〕 |
 
 返回：同 `GET /v1/admin/settings`（改完之后的）。
-错误：400 `不能在网页上修改 <键>`、`<键> 的值不合法`、`<键> 要在 <下限> 到 <上限> 之间`、`分类名 ... 不合法：...`、`分类 ... 需要一句说明...`；403 没有 `allow_private` 的令牌想把“仅本地”的分类改成可外发。
+错误：400 `不能在网页上修改 <键>`、`<键> 的值不合法`、`<键> 要在 <下限> 到 <上限> 之间`、`分类名 ... 不合法：...`、`分类 ... 需要一句说明...`、`categories 的每一项应该是对象`、`回收站保留天数要是整数`、`回收站保留天数要在 0 到 365 之间（0 是关闭回收站）`；403 没有 `allow_private` 的令牌想把“仅本地”的分类改成可外发。
 
 ```bash
 curl -s -X PUT $KB/v1/admin/settings -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -1681,7 +1705,7 @@ curl -s $KB/v1/health
 
 `[serve] web = true`（默认）时，下面这些 GET 路径不鉴权，直接返回 `kb/web/` 里的文件：
 
-`/`、`/app.js`、`/app.css`、`/favicon.svg`、`/sw.js`、`/vault.js`、`/sodium.js`、`/manifest.webmanifest`、`/icon-192.png`、`/icon-512.png`、`/icon-maskable-512.png`、`/apple-touch-icon.png`
+`/`、`/app.js`、`/rules.js`〔T15〕、`/app.css`、`/favicon.svg`、`/sw.js`、`/vault.js`、`/sodium.js`、`/manifest.webmanifest`、`/icon-192.png`、`/icon-512.png`、`/icon-maskable-512.png`、`/apple-touch-icon.png`
 
 响应头：`Cache-Control: no-cache`，以及安全响应头：
 
@@ -1693,21 +1717,21 @@ curl -s $KB/v1/health
 | `X-Frame-Options` | `DENY` |
 
 这些安全响应头只加在静态文件上；JSON 响应只有 `nosniff` 和 `no-store`。
-`web = false` 时这些路径和 `/share` 都不存在（落到鉴权，返回 401 或 404）。
+`web = false` 时这些路径和 `/share` 都不存在（落到鉴权，返回 401 或 404；不带 `Authorization` 的 `POST /share` 没带 `X-KB-Request: 1` 时是 403，见 1.3）。
 
 ---
 
 ## 3. 命令行（现有）
 
-入口：`kb <命令>` 或 `python3 -m kb <命令>`（`kb/__main__.py`）。共 32 个子命令。
+入口：`kb <命令>` 或 `python3 -m kb <命令>`（`kb/__main__.py`）。全部子命令见 3.9 的表（`kb --help` 也会列出）。
 
 ### 3.1 通用
 
 | 项 | 说明 |
 |---|---|
 | `--config <路径>` | `kb.toml` 的位置。不写时读环境变量 `KB_CONFIG`，再不然从当前目录向上找 |
-| `--version` | 打印 `kb 0.4.0` |
-| 退出码 | 0 成功；1 出错（错误以 `[错误] ...` 打到标准错误）；2 `kb find` 没有结果；130 被 Ctrl+C 打断 |
+| `--version` | 打印 `kb <版本号>`（`kb/__init__.py` 的 `__version__`） |
+| 退出码 | 0 成功；1 出错（错误以 `[错误] ...` 打到标准错误）；2 `kb find` 没有结果，或参数写错（argparse 报的错）；130 被 Ctrl+C 打断 |
 
 环境变量：
 
@@ -1732,31 +1756,31 @@ curl -s $KB/v1/health
 
 `main()` 里的分发规则（按顺序）：
 
-1. `init`、`restore`：不读配置，哪里都能跑。
+1. `init`、`restore` 和 `backup --verify`：不读配置，哪里都能跑。
 2. 是客户端（有 `remote` 或 `mirror`）时：
-   - `find`、`read`、`topics`、`doctor`、`mcp`：可用。其中 `find`、`read`、`topics` 和 `mcp` 的工具按 `via_hub` 决定查哪里：
+   - `find`、`read`、`topics`、`doctor`、`mcp`、`repos`、`links`、`related`、`tags list`：可用。其中 `find`、`read`、`topics` 和 `mcp` 的工具按 `via_hub` 决定查哪里：
      - 没有镜像 → 转发给中心机；
      - 有镜像 → 查本机镜像；加了 `--hub` 或 `--private` 才转发给中心机（这时必须同时配了 `[remote]`，否则报错）。
    - `pull`、`daemon`：只在镜像客户端上可用。
-   - `memo`、`link`、`recent`、`remind`、`vault`：配了 `[remote]` 时转发给中心机。
+   - `memo`、`link`、`recent`、`review`、`remind`、`vault`：配了 `[remote]` 时转发给中心机。
    - `add`、`status`：配了 `[remote]` 时转发（`remote_add`、`remote_status`）；只有镜像时报错“只有只读的镜像”。
    - 其余全部：`[错误] 这台机器是客户端；kb <命令> 要在中心机上运行。`
-3. 是中心机时：直接执行。属于 `WRITE_CMDS` 或 `SYNC_CMDS` 的先拿锁。
+3. 是中心机时：直接执行。属于 `WRITE_CMDS` 或 `SYNC_CMDS` 的先拿锁；`kb tags merge`、`alias`、`remove` 也拿写入锁（列出和体检不拿）。
 
 ### 3.3 锁
 
 ```python
-WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link"}
+WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess", "trash"}
 SYNC_CMDS  = {"sync", "publish"}
 ```
 
 | 锁 | 命令 | 最多等 | 文件 |
 |---|---|---|---|
-| 写入锁 | `WRITE_CMDS` 里的 10 个 | 300 秒 | `.kb/write.lock` |
+| 写入锁 | `WRITE_CMDS` 里的 12 个，加上 `kb tags merge / alias / remove` | 300 秒 | `.kb/write.lock` |
 | 同步锁 | `sync`、`publish` | 1800 秒 | `.kb/sync.lock` |
 
 - 锁只在中心机上拿；客户端转发时不拿（由中心机的 `kb serve` 拿）。
-- 等超过 2 秒会提示“正在等 … 做完”；等不到报错 `<占用者> 正在写入知识库，请稍后再试`。
+- 等超过 2 秒会提示“正在等 … 做完”；等不到报错 `<占用者> 正在写入知识库，请稍后再试`（同步锁是“正在同步索引”；接口里是 423）。
 - `kb watch` 不在这两个集合里，但它处理每个文件时自己拿写入锁（等 600 秒），同步时拿同步锁（等 1800 秒）。
 - `kb remove`、`kb move` 做完后会短暂拿一下同步锁去更新索引（等 20 秒，拿不到就跳过并提示）。
 - Windows 上没有 `fcntl`，不加锁。
@@ -1783,7 +1807,7 @@ SYNC_CMDS  = {"sync", "publish"}
 kb add https://example.com/post ./notes/ --tags 工具 --category dev
 ```
 
-- 中心机：本地执行，写入锁。有文档入库后提示运行 `kb sync`。有失败的退出码 1。
+- 中心机：本地执行，写入锁。有文档入库后提示运行 `kb sync`。有失败的退出码 1；一个可处理的来源都没有时打印 `没有可处理的来源。`，退出码也是 1。
 - 在线客户端：转发。网址一次 `POST /v1/add {urls}`；每个文件各一次 `POST /v1/add {filename, content_b64}`（同步，不用 `async`）。传 `--category`、`--tags`、`--private`、`--force`、`--trust`、`--no-llm`、`--dry-run`；只有 `--workers` 不转发（并发由中心机决定）。
 - 只有镜像：不可用。
 
@@ -1832,9 +1856,10 @@ echo "多行内容" | kb memo -
 
 | 参数 | 说明 |
 |---|---|
-| `sources...` | 网址、每行一个网址的文本文件，或浏览器导出的书签文件 |
+| `sources...` | 网址、每行一个网址的文本文件、浏览器导出的书签文件，或一段带网址的文字（如 `"rag 评测 https://…"`：网址前后的短词认成标签，规则见 04 的 7.3）〔T13〕 |
 | `--topic <名>` | 归到哪个主题（默认“未分组”；书签文件按文件夹分） |
 | `--note <说明>` | 只对直接写的网址有效 |
+| `--tags <a,b>` | 给这些网址都加上的标签，逗号分隔（全角逗号也行）〔T13〕 |
 | `--describe` | 【T10，已实现】为新存的网址生成一句简介和标签（见 5.2）。默认不生成。在线客户端转发时把 `describe: true` 一并带给中心机 |
 
 ```bash
@@ -1886,7 +1911,7 @@ kb refresh --type web --limit 20
 | `--category <名>` | | 只在这个分类里找 |
 | `--type <类型>` | | 只找这种来源：`repo`、`web`、`pdf`、`link`、`memo` … |
 | `--trust own\|external` | | |
-| `-n <N>` | 5 | 返回条数（上限 20） |
+| `-n <N>` | 5 | 返回条数（上限 20；只带 `--tag`、不给查询词时上限 50〔T40〕） |
 | `--deep` | | 用语义检索 |
 | `--private` | | 查私密文档集合 |
 | `--json` | | 输出 JSON（结构同 `POST /v1/find` 的返回） |
@@ -1911,7 +1936,7 @@ kb find --tag RAG --tag 评测             # 同时带这两个标签的；也�
 |---|---|
 | `ref` | `引用[:起始行[:行数]]`。引用是文档 ID（或前缀）或路径 |
 | `--raw` | 从原文开头读（跳过流程卡） |
-| `--all` | 读全文（最多 2000 行） |
+| `--all` | 读全文（不截断） |
 | `--private` | 允许读私密文档 |
 | `--json` | 输出 JSON（结构同 `GET /v1/docs` 的返回） |
 | `--hub` | 镜像模式下改问中心机 |
@@ -1963,7 +1988,7 @@ kb recent --done 1e4b7c9d02
 |---|---|---|
 | `--days <天数>` | 30 | 0 表示日志里的全部 |
 | `--top <N>` | 10 | 每个榜单列多少条 |
-| `--json` | | 结构同 `GET /v1/admin/stats`（不含 `eval`） |
+| `--json` | | 结构同 `GET /v1/admin/stats`（不含 `eval` 和 `llm`） |
 
 只在中心机可用。不加锁。
 
@@ -2022,7 +2047,9 @@ kb release 77a0c3e5b1 --redact
 | 参数 | 说明 |
 |---|---|
 | `ids...` | 文档 ID 或前缀，可以写多个 |
-| `--purge` | 连 `sources/` 里留存的原件一起删 |
+| `--purge` | 不进回收站，立刻删掉，连 `sources/` 里留存的原件一起删 |
+
+默认进回收站〔T20〕：每篇输出一行 `已删除《标题》，N 天内可以在回收站找回（kb trash restore <ID>）`；回收站关着或用了 `--purge` 时是 `已删除 标题`（`--purge` 再加“（含原件）”）。有删不掉的退出码 1。
 
 只在中心机可用。写入锁。
 
@@ -2073,7 +2100,7 @@ kb release 77a0c3e5b1 --redact
 
 #### kb cleanup — 清理临时文件
 
-无参数。清理上传的临时文件、转换临时目录、过大的日志（`kb sync` 和 `kb serve` 会自动做）。只在中心机可用。不加锁。
+无参数。清理上传的临时文件、转换临时目录、过大的日志、写到一半留下的 `*.tmp`，以及回收站里过了保留天数的〔T20〕（`kb sync` 和 `kb serve` 会自动做）。只在中心机可用。不加锁。
 
 #### kb backup — 备份
 
@@ -2084,8 +2111,9 @@ kb release 77a0c3e5b1 --redact
 | `--no-sources` | | 不含 `sources/` 里的原件 |
 | `--no-verify` | | 〔T6d〕写完后不验证。默认会验证 |
 | `--verify <文件>` | | 〔T6d〕不做备份，只验证一个已有的包 |
+| `--vault` | | 〔T23〕只能和 `--verify` 一起用：在终端里问保险箱的主密码，把包里每一条在内存里解开一遍（不显示内容），见 7.8 |
 
-只在中心机可用。不加锁（服务运行中也可以做）。〔T6d〕验证没过时逐条列出问题并以非零状态退出，压缩包留着不删；细节见 5.5。
+只在中心机可用；`--verify` 不读配置，哪台机器都能跑（换了机器、库坏了时也能查）。不加锁（服务运行中也可以做）。〔T6d〕验证没过时逐条列出问题并以非零状态退出，压缩包留着不删；细节见 5.5。
 
 #### kb restore — 恢复
 
@@ -2242,7 +2270,7 @@ kb vault show 0f3a9c21d4
 | `publish` | 发布镜像 | 本地 | × | × | 同步 |
 | `pull` | 拉取镜像 | ×（报错） | × | 本地 | 无 |
 | `cleanup` | 清理临时文件 | 本地 | × | × | 无 |
-| `backup` | 备份；`--verify <文件>` 验证一个备份包，再加 `--vault` 用主密码试解保险箱（7.8） | 本地 | × | × | 无 |
+| `backup` | 备份；`--verify <文件>` 验证一个备份包，再加 `--vault` 用主密码试解保险箱（7.8） | 本地 | `--verify` 本地；其余 × | `--verify` 本地；其余 × | 无 |
 | `restore` | 恢复 | 本地 | 本地 | 本地 | 无 |
 | `token` | 管理令牌 | 本地 | × | × | 无 |
 | `doctor` | 自检 | 本地 | 本地 | 本地 | 无 |
@@ -2262,7 +2290,7 @@ kb vault show 0f3a9c21d4
 
 ## 4. MCP
 
-实现：`kb/mcp.py`。让支持 MCP 的 Agent 把知识库当成三个**只读**工具用。入库和管理不走 MCP；提醒、保险箱、统计都不在 MCP 里。
+实现：`kb/mcp.py`。让支持 MCP 的 Agent 把知识库当成四个**只读**工具用。入库和管理不走 MCP；提醒、保险箱、统计都不在 MCP 里。
 
 ### 4.1 两种接法
 
@@ -2292,7 +2320,7 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 
 | 方法 | 返回 |
 |---|---|
-| `initialize` | `protocolVersion`、`capabilities: {"tools": {"listChanged": false}}`、`serverInfo: {"name": "kb", "title": "个人知识库", "version": "0.4.0"}`、`instructions`（一段检索规范，内容和 `AGENTS.md` 一致的精简版） |
+| `initialize` | `protocolVersion`、`capabilities: {"tools": {"listChanged": false}}`、`serverInfo: {"name": "kb", "title": "个人知识库", "version": <版本号>}`（版本号是 `kb/__init__.py` 的 `__version__`）、`instructions`（一段检索规范，内容和 `AGENTS.md` 一致的精简版） |
 | `ping` | `{}` |
 | `tools/list` | `{"tools": [...]}` |
 | `tools/call` | `{"content": [{"type": "text", "text": "..."}], "isError": 布尔}` |
@@ -2310,7 +2338,7 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 四个工具（第四个 `kb_related` 是 T19 加的，定义见 7.9）都带 `annotations: {"readOnlyHint": true, "openWorldHint": false}`，`inputSchema` 都是 `additionalProperties: false`。
 返回都是**一段文本**（不是结构化 JSON），格式和命令行输出相同。
 
-只有允许访问私密文档时（stdio 加了 `--allow-private`，或 HTTP 的令牌有 `allow_private`），`kb_find` 和 `kb_read` 的参数表里才会出现 `private`。不允许时传 `private: true` 会得到 `失败：这个入口不允许访问私密文档`。
+只有允许访问私密文档时（stdio 加了 `--allow-private`，或 HTTP 的令牌有 `allow_private`），`kb_find`、`kb_read`、`kb_related` 的参数表里才会出现 `private`。不允许时传 `private: true` 会得到 `失败：这个入口不允许访问私密文档`。
 
 #### kb_topics — 知识库有哪些分类
 
@@ -2993,7 +3021,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 |---|---|---|
 | `unchanged` | 未变化 | 同一来源、内容没变 |
 | `duplicate` | 重复 | 内容和另一篇相同，`of` 是那一篇的 ID |
-| `would_process` | 将处理 | 只在命令行 `--dry-run` 时 |
+| `would_process` | 将处理 | 只在试运行时：命令行 `--dry-run`，或 `/v1/add` 带 `dry_run: true` |
 
 “待处理”（`pending`）指 `review`、`failed`、`blocked_private`、`blocked_sensitive` 四种。
 
@@ -3162,7 +3190,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 
 #### 对现有删除接口的影响
 
-`DELETE /v1/items/<id>`、`DELETE /v1/admin/items/<id>`、`POST /v1/admin/items/bulk {action: "remove"}`、`POST /v1/admin/items/<id>/reject`、`POST /v1/items/<id>/release {action: "reject"}`：行为不变，返回里多一个 `trashed: true/false`（进了回收站为真）。`message` 在进了回收站时改成“已删除《标题》，30 天内可以在回收站找回”（天数取配置）。`?purge=1`（仅 admin 的两个删除接口）照旧直接删，`trashed: false`。
+`DELETE /v1/items/<id>`、`DELETE /v1/admin/items/<id>`、`POST /v1/admin/items/bulk {action: "remove"}`、`POST /v1/admin/items/<id>/reject`、`POST /v1/items/<id>/release {action: "reject"}`：行为不变，返回里多一个 `trashed: true/false`（进了回收站为真）。`message` 在进了回收站时改成“已删除《标题》，30 天内可以在回收站找回”（天数取配置；两个 `reject` 是“已丢弃《标题》，…”）。`?purge=1`（仅 admin 的两个删除接口）照旧直接删，`trashed: false`。
 
 #### POST /v1/items/&lt;id&gt;/restore — 放回去
 
@@ -3255,7 +3283,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | `GET /v1/admin/settings`、`PUT` | 返回加只读的 `scan`（见 4 章的设置接口；规则清单仍然只能在 `kb.toml` 里改，T17 已实现）；新段 `trash: {keep_days}` 可读可改（0–365） | T17、T20 |
 | `GET /v1/admin/overview` | 加 `trash: {count, bytes}` | T20 |
 | `GET /v1/me` | `counts.week_added` | T21 |
-| `POST /v1/admin/actions/backup` | 结果里的验证摘要加 `checked` | T23 |
+| `POST /v1/admin/actions/backup` | 没有改动：任务结果仍只有 `rc` 和 `message`（末尾是验证摘要）。`checked` 只加在 `backup.verify` 的返回里，命令行用（见 7.8） | T23 |
 
 ### 7.8 命令行
 
@@ -3268,7 +3296,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | `kb review [--days N] [--json] [--private]` | 回顾，文本版：三行数字、待看、三篇旧收藏和各自的理由 | 本地 | 转发 | × | 无 | T21 已实现 |
 | `kb backup --verify <文件> --vault` | 验证时用主密码试解保险箱（04 的 10.10）。成功多一行“保险箱：N 条都能用这个主密码解开。”；主密码不对或有解不开的条目时列出问题、退出码 1。`backup.verify` 的返回（也在 `kb backup` 的结果 `check` 里）多了 `checked: {docs, vault_items, vault_opened}` | 本地 | × | × | 无 | T23 已实现 |
 
-现有命令的变化：`kb remove <id>` 默认进回收站，输出里说明“30 天内可用 kb trash restore <id> 找回”；`kb remove --purge` 不变。`kb approve --reject`、`kb release --reject` 同样进回收站。`kb remind "<句子>"` 时间已过时报错退出（状态码 1），`--at` 不受影响。`kb cleanup` 顺带清到期的回收站。`kb doctor` 多报一行回收站。`kb status` 多一行“回收站 N 篇”（有才显示）。
+现有命令的变化：`kb remove <id>` 默认进回收站，输出 `已删除《标题》，30 天内可以在回收站找回（kb trash restore <id>）`（天数取配置）；`kb remove --purge` 不变。`kb approve --reject`、`kb release --reject` 同样进回收站，输出的写法一样（“已丢弃”）。`kb remind "<句子>"` 时间已过时报错退出（状态码 1）。`kb cleanup` 顺带清到期的回收站。`kb doctor` 多报一行回收站。`kb status` 多一行“回收站 N 篇”（有才显示）。
 
 ### 7.9 MCP
 
@@ -3277,8 +3305,10 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 ```json
 {"name": "kb_related", "title": "库里和这篇相关的文档",
  "description": "给出一篇文档的 ID（kb_find 结果里的“引用”），返回库里和它相关的几篇，每篇带原因（同标签、内容相近、这篇里提到了它、同站）。读完一篇想知道用户还存过什么相关的东西时用。",
- "inputSchema": {"type": "object", "properties": {"ref": {"type": "string", "description": "文档 ID 的前 4–10 位"},
-                 "n": {"type": "integer", "description": "最多几篇，默认 5"}}, "required": ["ref"]}}
+ "inputSchema": {"type": "object", "required": ["ref"], "additionalProperties": false, "properties": {
+                 "ref": {"type": "string", "description": "文档 ID 的前 4–10 位"},
+                 "n": {"type": "integer", "minimum": 1, "maximum": 10, "description": "最多几篇，默认 5"}}},
+ "annotations": {"readOnlyHint": true, "openWorldHint": false}}
 ```
 
 返回文本，每篇两行：`标题（分类 · 类型）` 和 `引用 <ID> · 原因：…`；没有时返回“库里没有和这篇相关的文档”。权限和私密规则同 `kb_read`。`kb/mcp.py` 开头的说明文字里“只提供三个只读工具”改成四个。回顾、排行、回收站不进 MCP。

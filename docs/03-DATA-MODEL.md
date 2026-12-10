@@ -22,7 +22,7 @@
 | `.claude/skills/kb-contribute/` | 让 Agent 往 `inbox/` 写草稿的技能 | `kb init` 复制 | Agent | 是（符号链接会被跳过） | 否 |
 | `.gitignore` | `.kb/`、`.qmd/`、`backups/`、`__pycache__/` | `kb init` | Git | 是 | 否 |
 | `inbox/` | Agent 写的知识草稿，等人审核。不会自动入库：后台“待处理”页顶部列出这里的 `.md` 文件，可以查看、入库、删除（`webadmin.inbox_list, inbox_act`，`GET/POST /v1/admin/inbox`）；也可以人工 `kb add` | Agent（按技能） | 人；`webadmin.inbox_*` | 是 | 否 |
-| `sources/` | 第 1 层原件：`<内容 sha256 前 16 位><扩展名>`。同名文件已存在时不重写 | `pipeline._process_source`、`_hold_sensitive` | `manage.release_item`（重新处理）、`refresh.check_one`（比较新旧）、`manage.remove_item --purge`（删） | 是（`--no-sources` 时不含） | 否 |
+| `sources/` | 第 1 层原件：`<内容 sha256 前 16 位><扩展名>`。同名文件已存在、且大小相同时不重写（大小不同当作上次写到一半，重写） | `pipeline.save_layers`（`_process_source` 和 `manage.reprocess_one` 调用） | `manage.release_item`（重新处理）、`refresh.check_one`（比较新旧）、`manage.remove_item --purge`（删） | 是（`--no-sources` 时不含） | 否 |
 | `raw_mds/<分类>/` | 第 3 层清洁正文：`<slug>-<id6>.md`，带 frontmatter | `pipeline._process_source`、`manage.approve_item / move_item / edit_item`、`pipeline.update_frontmatter`（`cmd_refresh`、`refresh.check_one`、`merge_into_doc`） | enrich 脚本、`search.topics`（数篇数）、后台详情页 | 是 | 否（镜像导出的是 `rag_ready_mds/`） |
 | `raw_mds/_memo/` | 备忘：`<YYYYMMDD>-<slug 前 30 字>-<id6>.md` | `quick.save_memo` | 同上 | 是 | 否 |
 | `raw_mds/_links/` | 网址：每个主题一篇 `<slug>-<id6>.md`，每行一条链接 | `quick.save_links` | 同上；`quick.known_urls` | 是 | 否 |
@@ -46,17 +46,17 @@
 |---|---|---|---|
 | `state.db`（及 `-wal`、`-shm`） | SQLite 状态库，见第 5 节 | `kb/store.py` | 是（用 SQLite 在线备份取快照，不直接拷文件） |
 | `state.db.bak-v<旧版本号>` | 升级表结构前另存的旧库 | `Store._migrate` | 否 |
-| `settings.json` | 网页后台改的设置（`pipeline` 阈值和 `categories`），优先于 `kb.toml` | `Config.save_overlay` | 是 |
+| `settings.json` | 网页后台改的设置（`pipeline` 阈值、`categories` 和回收站的 `trash.keep_days`），优先于 `kb.toml` | `Config.save_overlay` | 是 |
 | `queries.jsonl` | 查询日志，每次查找和阅读各一行 | `search.log_query` | 否 |
 | `write.lock`、`sync.lock` | 两把跨进程锁，内容是“谁占着” | `manage.write_lock` | 否 |
-| `uploads/<令牌名>/` | 上传的文件（`<内容哈希前 8 位>/<原文件名>`，T41）和扩展送来的页面（`page-<sha16>.html`）；处理成功即删（空了的哈希子目录一起删），失败的留 `keep_uploads_days` 天 | `server.App._save_upload, add` | 否 |
-| `tmp-<条目 ID>/`、`tmp-refresh-<条目 ID>a\|b/` | 转换时的临时目录，超过 1 小时被清理 | `convert.convert_url` | 否 |
+| `uploads/<令牌名>/` | 上传的文件（`<内容哈希前 8 位>/<原文件名>`，T41）和扩展送来的页面（`page-<sha16>.html`）；处理完即删（空了的哈希子目录一起删）。结果是 `failed` 或 `blocked_private` 的上传文件留着等重试，条目还是这两种状态就一直不清；其余残留的超过 `keep_uploads_days` 天由 `manage.cleanup` 删 | `server.App._save_upload, add` | 否 |
+| `tmp-<条目 ID>/`、`tmp-refresh-<条目 ID>a\|b/`、`tmp-reprocess-<条目 ID>/` | 转换时的临时目录，超过 1 小时被清理 | `convert.convert_url`（目录由 `pipeline._process_source`、`refresh`、`manage._reconvert` 给） | 否 |
 | `qmd-daemon.json`、`qmd-daemon.log` | 常驻 QMD 的 `{port, pid, started}` 和日志 | `kb/qmdd.py` | 否 |
 | `rerank.json` | 重排序实测 `{seconds, at, hits, docs}` | `qmdd.measure_rerank` | 否 |
 | `eval-last.json` | 上一次评测的结果 | `kb/evalset.py` | 否 |
 | `mirror/` | 中心机上镜像仓库的工作副本（`[git] dir`） | `mirror.publish` | 否 |
 | `mirror-state.json` | 镜像客户端：`{pulled_at, tried_at, commit, indexed, embedded}` | `mirror.pull` | — |
-| `tags.json`〔T7〕 | 标签索引的缓存：`{"version": 2, "files": {"<相对路径>": {mtime_ns, size, id, title, category, privacy, tags, tags_by, tags_at, captured}}}`。事实来源是各文档头部，这个文件删了会重建 | `kb/tags.py` | 否 |
+| `tags.json`〔T7〕 | 标签索引（头部索引）的缓存：`{"version": 2, "files": {"<相对路径>": {mtime_ns, size, tagged, id, title, category, privacy, tags, tags_by, tags_at, captured_at, …}}}`，完整形状见 8.3。事实来源是各文档头部，这个文件删了会重建 | `tags.load_index` | 否 |
 
 日志超过 `[serve] keep_logs_mb` 时只留后一半（`manage.cleanup`）。
 
@@ -71,9 +71,9 @@
 
 | 路径 | 是什么 | 谁写 | 备份 | 镜像 | 说明 |
 |---|---|---|---|---|---|
-| `sources/<sha16>.extract.md`〔T5〕 | 第 2 层抽取：转换器的原始输出，写一次不再改（转换之后的步骤都不改它；重新转换可以整份替换） | `pipeline._process_source`（转换之后、敏感检查和清洗之前） | 随 `sources/` | 否 | `<sha16>` 与同一原件的文件名相同。`remove_item(purge=True)` 连它和旧原件的抽取文件一起删；`kb cleanup` 不碰 `sources/` |
+| `sources/<sha16>.extract.md`〔T5〕 | 第 2 层抽取：转换器的原始输出，写一次不再改（转换之后的步骤都不改它；重新转换可以整份替换） | `pipeline._process_source`（转换之后、敏感检查和清洗之前） | 随 `sources/` | 否 | `<sha16>` 与同一原件的文件名相同。`remove_item(purge=True)` 连它和旧原件的抽取文件一起删；`kb cleanup` 在 `sources/` 里只删写到一半留下、超过 1 小时的 `*.tmp`（`manage.stale_tmp`），不删原件和抽取文件 |
 | `rag_ready_mds/.cards/`、`rag_ready_private/.cards/`〔T5〕 | 流程卡的 JSON 缓存：`<body_sha256 前 32 位>.json`，内容 `{"enrich_version", "card", "unverified"}`。以 `.` 开头，不会被扫描和索引 | enrich 脚本 | 随所在目录 | 否 | 只改头部不改正文时用它重新渲染，不调用模型（`docs/04-PIPELINE.md` 6.5） |
-| `versions/<条目 ID>/<时间>.md`〔T6 已做〕 | 人工改正文时的旧版，留最近 10 版；重新抓取覆盖一篇人改过的文档时也存一版 | `manage.edit_item`、`pipeline._process_source` | **要加进** `backup._members` | 否 | 文件名是 UTC 时间 `YYYYMMDD-HHMMSS`；在 `[paths]` 里加 `versions = "versions"`，并加进 `initkb.DIRS`、`AGENTS.md` 的“不要修改”列表、`manage.remove_item` 的清理范围（普通删除就一并删掉 `versions/<id>/`；原件仍然只有 `--purge` 才删） |
+| `versions/<条目 ID>/<时间>.md`〔T6 已做〕 | 正文被替换前的整篇旧版（头部 + 正文），留最近 10 版：人工改正文时存；重新抓取覆盖一篇人改过的文档时、`kb reprocess` 换了代码块时也存一版 | `pipeline.save_version`（`manage.edit_item`、`pipeline._process_source`、`manage.reprocess_one` 调用） | 是（`backup._members`） | 否 | 文件名是 UTC 时间 `YYYYMMDD-HHMMSS`，同一秒再存时加 `-2`、`-3`。目录是 `[paths] versions`（默认 `versions`），在 `initkb.DIRS` 和 `AGENTS.md` 的“不要修改”列表里。删除时（`manage.remove_item`）整个 `versions/<id>/` 随文档进回收站（`trash.put`）；`--purge` 或回收站关着时直接删。原件仍然只有 `--purge` 才删 |
 | `sources/<sha16>.assets/`〔T6a〕 | 网页正文里的图片的本地副本。图片文件名是 `<图片内容 sha256 前 12 位>.<png\|jpg\|gif\|webp>`，内容相同只存一份；`index.json` 是远程地址到文件的对照表（形状见下） | `assets.localize`（`pipeline._process_source` 在转换之后调用，只对 `web`、`html` 来源） | **进**（整个 `sources/` 本来就带） | 不进 | 原件的附属：`kb remove --purge` 一并删，普通删除不删。正文里的图片地址不改（04 的 9.1） |
 
 `sources/<sha16>.assets/index.json`〔T6a〕，用 `atomic_write` 写：
@@ -86,7 +86,7 @@
  }}
 ```
 
-键是补全后的远程地址（和正文里写的可能差一个相对路径的补全）。存下来的有 `file`、`bytes`、`type`；没存下来的只有 `error`（`太大`、`类型不支持`、`超过上限`、`下载失败`）。重新处理和 `kb reprocess` 时，表里已经有的地址不再下载。
+键是补全后的远程地址（和正文里写的可能差一个相对路径的补全）。存下来的有 `file`、`bytes`、`type`；没存下来的只有 `error`（`太大`、`类型不支持`、`超过上限`、`下载失败`）。重新处理和 `kb reprocess` 时，表里已经存下来（文件还在）的地址不再下载，`太大`、`类型不支持` 的也不再试；`超过上限`、`下载失败` 的再试一次（`assets.FINAL`）。
 
 ---
 
@@ -131,7 +131,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | 哈希在哪一步算 | 打码之后、删段之前（打码可能改到代码块里的密钥；以打码后的为准，否则永远对不上） |
 | `code_sha256` 怎么算 | 每个代码块的**文本**（不含围栏行和语言标注）各取 `sha256` 十六进制（`codeblocks.hashes`）；把这些哈希按出现顺序、每个后面加一个 `\n` 拼成一个串，再取 `sha256`（`codeblocks.combined_sha`）。和 `docs/04-PIPELINE.md` 3.6 是同一个定义 |
 | 可疑段标记 | 围栏代码块不进可疑段：模型报的、规则命中的都不标（T0 已实现，`pipeline._process_source`、`sensitive.injection_hits`） |
-| 对不上时〔T3〕 | 正文用未清洗的版本；入库说明（`items.reasons`）记一条“代码块校验未通过，已退回未清洗版本”；不因此进待确认；不加 `flags` |
+| 对不上时〔T3〕 | 正文用未清洗的版本：一段不删，只把规则查出的可疑段仍然标上（有的话照常加 `injection_suspect`、进待确认）；入库说明（`items.reasons`）记一条“代码块校验未通过，已退回未清洗版本”，这条说明本身不让它进待确认、不加 `flags`。标上可疑段之后再核对一次，还对不上就连标记也不加、原文入库，并记“代码块校验两次未通过，请人工检查”：这一条会进待确认（`pipeline._process_source`） |
 | 之后谁会改代码块 | `manage.approve_item` 移除可疑段后重算（已实现）；`manage.edit_item` 改正文后也调用（T5 已做）`refresh_code_meta` |
 | `kb doctor` 抽查〔T5〕 | 五条（细则见 `docs/04-PIPELINE.md` 4.5）：原件哈希等于 `content_sha256`；抽取文件存在；清洁正文的代码块哈希等于 `code_sha256`；检索版的原文部分等于清洁正文；抽取层的代码块集合 ⊇ 清洁正文的代码块集合（人改过正文、打过码、有 `code_promoted` 的文档跳过最后一条）。默认查最近更新的 50 篇，`kb doctor --layers` 全查 |
 
@@ -147,8 +147,8 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 - 值为空串、`None`、空列表的字段**不写**。
 - 读回用 `json.loads` 逐行解析，解析不了的当普通字符串。
 - 正文不以一级标题开头时，`render_doc` 自动补一行 `# <title>`。
-- `manage.approve_item` 用正则逐行改 `status` `category` `privacy`，删 `review_reasons` `flags` 行——所以字段必须各占一行。
-- enrich 脚本用正则读这些字段（`passthrough_fields`：只认单行标量；`passthrough_tags`：只认单行 JSON 数组）。
+- `manage.approve_item` 用正则逐行改 `status` `category` `privacy`，删 `review_reasons` 行；移除了可疑段时从 `flags` 行里去掉 `injection_suspect`，去完空了才删整行——所以字段必须各占一行。
+- enrich 脚本用正则读这些字段（`passthrough_fields`：只认单行标量），也按行去掉常变字段（`drop_volatile`，3.3）。
 
 ### 3.2 `raw_mds/`（和 `review/`）的字段
 
@@ -162,8 +162,8 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `title` | 字符串，最多 80 字 | P H M L C；`manage.edit_item` | 标题。优先级：重抓时沿用的旧标题 → 模型 → 转换器 → 正文第一个一级标题 → 网址或文件名。节选会加“（节选）” | `"Redis 开启 AOF 后重启变慢的处理"` |
 | `status` | `active` \| `draft` \| `deprecated` | P H M L C；`manage.approve_item`（改成 `active`）；`cmd_refresh`（仓库不存在时改成 `deprecated`） | 文档自身的状态。`draft` = 在 `review/` 里。注意它和 `items.status` 不是一回事 | `"active"` |
 | `category` | 字符串 | P H M L C；`approve_item`、`move_item` | 分类名；`_unsorted`（未定）、`_memo`、`_links`、`_collections` 是内置值 | `"deploy"` |
-| `tags` | 字符串列表，最多 10 个，每个最长 40 个字符 | P M L C；`edit_item`；`merge_into_doc` | 标签。P 的顺序：清单主题、用户给的、模型给的；重新处理时再并上旧的 `collections`（并完仍然截到 10 个） | `["redis", "aof"]` |
-| `trust` | `own` \| `external` | P M L C；`edit_item`（改了正文就是 `own`） | 可信度。P 的规则：用户指定 → 有来源网址就是 `external` → 按 `[trust]` 表里的类型默认值 | `"external"` |
+| `tags` | 字符串列表，最多 10 个，每个最长 40 个字符 | P M L C；`edit_item`；`merge_into_doc`；`tags.merge`、`tags.remove`（T42）；`quick.enrich_link` | 标签。P 的顺序：清单主题、用户给的、模型给的；重新处理时再并上旧的 `collections`（并完仍然截到 10 个） | `["redis", "aof"]` |
+| `trust` | `own` \| `external` | P M L C；`edit_item`（改了正文就是 `own`）；`quick.enrich_link`（给网址文档写了简介就改成 `external`） | 可信度。P 的规则：用户指定 → 有来源网址就是 `external` → 按 `[trust]` 表里的类型默认值 | `"external"` |
 | `privacy` | `external` \| `local` | P H M L C；`approve_item`、`move_item` | `local` = 私密，只进 `rag_ready_private/`、只给本地模型 | `"external"` |
 | `source_type` | `web` `html` `pdf` `docx` `txt` `md` `image` `repo` `memo` `link` `collection` | P H M L C | 来源类型，等于 `items.kind`。`web` 是抓来的网址，`html` 是本地 HTML 文件 | `"web"` |
 | `captured_at` | 日期 `YYYY-MM-DD` | P H M L C | 入库（或最近一次重新处理）的日期。L 保留第一次的值 | `"2026-12-06"` |
@@ -177,7 +177,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `source_file` | 字符串，相对路径 | 原件位置 | `"sources/3fa9c1d2e4b5a697.html"` |
 | `content_sha256` | 64 位十六进制 | 原件内容的哈希 | |
 | `summary` | 字符串 | 模型写的一句话摘要 | |
-| `flags` | 字符串列表 | `redacted`（打过码）、`injection_suspect`（有可疑段）、`near_duplicate`（和已有文档近似）。确认入库且移除了可疑段时整行删掉 | `["redacted"]` |
+| `flags` | 字符串列表 | `redacted`（打过码）、`injection_suspect`（有可疑段）、`near_duplicate`（和已有文档近似）。确认入库且移除了可疑段时只去掉 `injection_suspect`，别的留着；去完空了整行删掉 | `["redacted"]` |
 | `review_reasons` | 字符串列表 | 进待确认的原因；只在 `review/` 里有，确认入库时删掉 | `["质量评分低（2）"]` |
 | `collections` | 字符串列表 | 所属链接清单的主题；重新处理和再次出现在别的清单里时合并；`kb tags remove` 去掉同名的标签时一起去掉（T42） | `["ai编程"]` |
 | `note` | 字符串，最多 500 字 | 用户备注；多次来源的用 `；` 合并（`merge_note`）。`edit_item` 可改可清空 | `"部署时参考过"` |
@@ -191,7 +191,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | `link_dead` | `true` | 原链接已失效。`refresh.check_one` 写；链接恢复时去掉 | `true` |
 | `link_checked` | 日期 | 发现失效的日期，和 `link_dead` 同写同删 | `"2026-12-06"` |
 
-**GitHub 项目（`source_type: repo`）额外的**（`github.repo_facts` 的字段名原样写入；`cmd_refresh` 会更新带 * 的）
+**GitHub 项目（`source_type: repo`）额外的**（取自 `github.repo_facts`，字段名原样写入，只有 `topics` 写成 `repo_topics`，`default_branch` 不写；`cmd_refresh` 会更新带 * 的）
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
@@ -222,7 +222,7 @@ PLAN 的完成标准写“任意一篇入库文档都能找到原件、抽取、
 | 字段 | 类型 | 谁写入 | 含义 |
 |---|---|---|---|
 | `no_card` | `true` | M L C | enrich 脚本不生成流程卡、不调模型，只补元数据后原样输出 |
-| `updated_at` | 日期 | L | 这篇“网址”文档最近一次新增链接的日期 |
+| `updated_at` | 日期 | L；`quick.enrich_link` | 这篇“网址”文档最近一次新增链接、或补写简介和标签的日期 |
 
 **治理字段**（enrich 脚本透传给流程卡）
 
@@ -270,6 +270,7 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 status: "active"
 category: "deploy"
 tags: ["运维笔记", "redis", "aof", "持久化"]
+user_tags: ["运维笔记"]
 trust: "external"
 privacy: "external"
 source_type: "web"
@@ -280,9 +281,12 @@ published: "2026-03-14"
 captured_at: "2026-12-06"
 source_file: "sources/3fa9c1d2e4b5a697.html"
 content_sha256: "3fa9c1d2e4b5a69708c1b2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d"
+extract_file: "sources/3fa9c1d2e4b5a697.extract.md"
 summary: "AOF 文件长期不重写导致重启回放慢，给出重写和混合持久化的配置办法"
 collections: ["运维笔记"]
 note: "线上遇到过一次"
+code_blocks: 1
+code_sha256: "80b8513b9ac5a03649cc3ef9632a17a9417ca5a2b768ef3a0644b0eb81dae444"
 previous_versions: ["2026-10-01 sources/a81c0f5577e2d914.html"]
 ---
 
@@ -319,8 +323,10 @@ qmd:
     source_url: "https://example.com/blog/redis-aof-restart"
     captured_at: "2026-12-06"
     source_type: "web"
+    code_blocks: 1
 source_file: "deploy/redis-开启-aof-后重启变慢的处理-259b28.md"
 source_sha256: 7d1e…（64 位）
+body_sha256: 0c4f…（64 位）
 enrich_version: 2.1-9c0f3a7b21
 topic: "Redis AOF 过大导致重启慢"
 keywords: ["appendonly", "BGREWRITEAOF", "AOF 重写", "redis 重启慢"]
@@ -373,7 +379,7 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 
 配套改动：
 
-- `origin_url`、`origin_title` 要加进 `tools/enrich_md_for_rag.py: PASSTHROUGH_KEYS` 才能出现在流程卡和索引里（在“来源页面”一行显示）。改了脚本要运行 `scripts/sync_templates.py`。0.4 不提高 `SCRIPT_VERSION`：`enrich_version` 只由脚本版本、模型和提示词决定，加透传字段不会让它变，旧流程卡在文档下次变化时才更新。
+- `origin_url`、`origin_title` 要加进 `tools/enrich_md_for_rag.py: PASSTHROUGH_KEYS` 才能出现在流程卡和索引里（在“来源页面”一行显示）。0.4 不提高 `SCRIPT_VERSION`：`enrich_version` 只由脚本版本、模型和提示词决定，加透传字段不会让它变，旧流程卡在文档下次变化时才更新。
 - 图片的 `source_url`：图片是从网址抓的时已经有；扩展“存图片”发 `{url: <图片地址>, origin_url, origin_title}`，这样 `source_url` 是图片地址、`origin_url` 是所在页面。
 - 存图失败（没有视觉模型、被拦下）时没有文档可写，来源页面先记在 `meta.pending_origin` 里（7.1），重试时取回。
 - 标签归一化后的结果直接写进 `tags`，不另设字段。
@@ -442,12 +448,12 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 |---|---|---|---|
 | 无 / 任何 | `archived` | 流水线处理完且没有阻塞原因 | `pipeline._process_source` |
 | 无 | `archived` | 备忘、网址直存 | `quick.save_memo`、`quick.save_links` |
-| 无 / 任何 | `review` | 有阻塞原因：分类不在表里、分类把握 < `min_confidence`、质量 < `min_quality`、正文 < `min_chars`（仓库除外）、有疑似注入的段落、与已有文档近似重复、模型建议删除的比例超过 `max_drop_ratio` | `pipeline._process_source`（`blocking`） |
+| 无 / 任何 | `review` | 有阻塞原因：分类不在表里、分类把握 < `min_confidence`、质量 < `min_quality`、正文 < `min_chars`（仓库除外）、有疑似注入的段落、与已有文档近似重复、模型建议删除的比例超过 `max_drop_ratio`、代码块校验两次未通过（2.2） | `pipeline._process_source`（`blocking`） |
 | 无 / 任何 | `blocked_sensitive` | `[privacy] scan` 开着、内容不是私密、`sensitive.scan` 命中、且没有带 `redact` / `allow` 指示 | `pipeline._hold_sensitive` |
-| 无 / 任何 | `blocked_private` | 私密内容但没有本地模型；私密的图片或扫描件但本地没有视觉模型；私密内容处理中途异常（如本地模型没开） | `_process_source`、`process_source` 的异常分支 |
-| 无 / 非已入库 | `failed` | 抓取被限制（`FetchBlocked`）；非私密内容需要视觉模型但没有；其他异常 | 同上 |
+| 无 / 任何 | `blocked_private` | 私密内容但没有本地模型；图片或扫描件只许交给本地模型（私密内容、`[privacy] vision = "local"`、或这次分析走的是本地模型），而本地没有视觉模型；私密内容处理中途异常（如本地模型没开） | `_process_source`、`_process_guarded` 的异常分支 |
+| 无 / 非已入库 | `failed` | 抓取被限制（`FetchBlocked`）；需要视觉模型、可以外发，但没有可用的视觉模型；其他异常 | 同上 |
 | 无 / 非已入库 | `gone` | 抓取时原文已不存在（`FetchGone`） | `_process_source` |
-| `archived` | `gone` | `kb refresh`（仓库）发现仓库已不存在：文档保留，头部写 `status: deprecated`、`gone: true` | `__main__.cmd_refresh` |
+| `archived`、`review` | `gone` | `kb refresh`（仓库）发现仓库已不存在：文档保留，头部写 `status: deprecated`、`gone: true` | `__main__.cmd_refresh` |
 | `review` | `archived` | `kb approve <id>` / 后台“确认入库”：文件从 `review/` 移到 `raw_mds/<分类>/`，默认移除可疑段 | `manage.approve_item` |
 | `review` | `rejected` | `kb approve --reject` / 后台“丢弃” | `manage.approve_item` |
 | `blocked_sensitive` | 重新处理的结果 | `kb release <id> --local \| --redact \| --allow`：从 `sources/` 里的原件重新走流水线（`force`），结果可能是 `archived` `review` `blocked_private` | `manage.release_item` |
@@ -479,7 +485,7 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 |---|---|
 | `server.App._run_add` | 提交时带 `later: true`，且结果是 `archived` `review` `unchanged`，且原来没有标记 → `1` |
 | `quick.save_memo(later=True)` | → `1`（已有标记的不动） |
-| `server.App.item`（`POST /v1/items/<id>` 的 `later` 字段） | `todo` → `1`，`done` → `2`，`none` → `NULL` |
+| `server.App.item`（`POST /v1/items/<id>/edit` 的 `later` 字段） | `todo` → `1`，`done` → `2`，`none` → `NULL` |
 | `kb recent --done <id>` | → `2` |
 | `store.upsert` | 重新处理时保留原值（`simhash`、`checked_at`、`added_at`、`device` 同样保留） |
 
@@ -491,7 +497,7 @@ title: "Redis 开启 AOF 后重启变慢的处理"
 |---|---|---|
 | `queue` | `status` | `queued` → `running`（`queue_next`）→ `done` / `failed`（`queue_update`）。服务启动时 `running` → `queued`（`queue_reset`） |
 | `reminders` | `status` | `todo` ⇄ `done`（`remind.act` 的 `done` / `undo`；`snooze` 也会改回 `todo`）。重复的提醒点“完成”不变状态，只把 `due_at` 排到下一次并清掉 `notified_at` |
-| 文档头部 | `status` | `draft`（在 `review/`）→ `active`（`approve_item`）；`active` → `deprecated`（`cmd_refresh`） |
+| 文档头部 | `status` | `draft`（在 `review/`）→ `active`（`approve_item`）；`active` 或 `draft` → `deprecated`（`cmd_refresh`，待确认的仓库也会查） |
 
 ---
 
@@ -607,7 +613,7 @@ CREATE TABLE vault_items (
 | `title` | 标题 |
 | `doc_path` | 文档文件相对知识库目录的路径（`raw_mds/…` 或 `review/…`）；没有文档时 `NULL` |
 | `reasons` | 待确认的原因和转换器的备注，用 `；` 连接 |
-| `error` | 失败原因，最多 300 字。〔T6c〕没有单独的“失败种类”列，也不为此改表：因为当天外部模型调用次数用完而失败的，`error` 以 `quota: ` 开头，中心机靠这个前缀在日期变了之后把它们重新排队；界面显示时去掉前缀 |
+| `error` | 失败原因。处理中途抛异常的记 `<异常类名>: <信息>`，截到 300 字（`pipeline._process_guarded`）；抓取被限制、原文已不存在、需要视觉模型这些原样记。〔T6c〕没有单独的“失败种类”列，也不为此改表：因为当天外部模型调用次数用完而失败的，`error` 以 `quota: ` 开头，中心机靠这个前缀在日期变了之后把它们重新排队；界面显示时去掉前缀 |
 | `added_at` | 第一次出现的时间；`upsert` 时保留 |
 | `updated_at` | 最近一次 `upsert` 的时间。`set_fields` 不动它 |
 | `simhash` | 清洁正文的相似度指纹，16 位十六进制；正文不到 400 字时是 `""`；`NULL` 表示还没算（老数据，或 `edit_item` 改过正文后清掉），`pipeline.near_duplicate` 用到时补算 |
@@ -627,9 +633,9 @@ CREATE TABLE vault_items (
 | `last_web_refresh` | 时间戳的字符串 | `refresh.run` |
 | `list:<清单文件的绝对路径>` | 该文件上次处理时的修改时间 | `__main__._watch_one`（`kb watch` 判断清单有没有改动） |
 
-0.4 后面的任务还要加几个键（`tag_aliases`、`category_suggestions`、`tags_not_dup`、`tags_checked_at`、`tags_check`、`pending_origin`），见 7.1。
+0.4、0.5 的任务加的键（`tag_aliases`、`category_suggestions`、`tags_not_dup`、`tags_checked_at`、`tags_check`、`pending_origin`、`llm_usage`、`quota_retry_day`）见 7.1；0.6 加的 `idem` 见 8.4。
 
-**`tokens`**：`name` 设备名（主键）；`sha` 令牌明文的 `sha256`；`scope` 是 `read` / `write` / `admin`；`allow_private` 0 / 1；`last_used` 每次认证更新。
+**`tokens`**：`name` 设备名（主键）；`sha` 令牌明文的 `sha256`；`scope` 是 `read` / `write` / `admin`；`allow_private` 0 / 1；`last_used` 每次凭令牌认证时更新（`Authorization: Bearer` 的请求和网页登录，`store.token_by_sha`）；凭登录会话的请求不更新它。
 
 **`sessions`**：`sha` 会话 ID 的 `sha256`；`token_name` 对应的令牌名（查询时 JOIN `tokens`，令牌被吊销则会话失效）；`expires_at` = 创建时间 + `[serve] session_days`。每次新建会话时顺手删过期的。
 
@@ -639,13 +645,13 @@ CREATE TABLE vault_items (
 |---|---|
 | `id` | 自增，任务按它的顺序做 |
 | `job` | 任务号，12 位十六进制；一次提交的多个来源共用一个 |
-| `kind` | `add` `sync` `publish` `refresh` `backup` |
-| `source` | `add`：网址或上传文件的路径；其余等于 `kind` |
+| `kind` | `add` `linkinfo` `sync` `publish` `refresh` `backup`。`linkinfo` 是给一条刚存的网址补写简介和标签（`quick.enrich_link`） |
+| `source` | `add`：网址或上传文件的路径；`linkinfo`：那条网址；其余等于 `kind` |
 | `label` | 给人看的名字 |
-| `opts` | JSON：`add` 是 `_base_options` 的结果（`category tags private trust no_llm dry_run force note excerpt later bookmark topic`）加 `device`（提交的令牌名）和可选的 `prefetched_file`；`refresh` 是 `{type, full, older_than, limit}` |
+| `opts` | JSON：`add` 是 `_base_options` 的结果（`category tags private trust no_llm dry_run force note excerpt code_normalized later bookmark describe origin_url origin_title topic`）加 `device`（提交的令牌名）和可选的 `prefetched_file`；后台“重试”排的 `add` 只有 `{private, force}`（`webadmin.retry_item`）。`linkinfo` 是 `quick.save_links` 返回的那条新链接（`doc url title note description tags excerpt`）。`refresh` 是 `{}`（GitHub 项目）或 `{"type": "web"}`；执行时还认 `full older_than limit`。其余是 `{}` |
 | `device` | 提交的令牌名 |
 | `status` | `queued` `running` `done` `failed` |
-| `result` | JSON：`add` 是 `{"results": [...], "total": n}`，处理过程中不断更新；其余是 `{"rc": …, "message": …}`；失败是 `{"error": …}` |
+| `result` | JSON：`add`、`linkinfo` 是 `{"results": [...], "total": n}`，`add` 处理过程中不断更新；`sync`、`refresh` 是 `{"rc": …}`；`publish`、`backup` 是 `{"rc": …, "message": …}`；抛异常的是 `{"error": …}` |
 | `finished_at` | 完成时间；完成超过 30 天的行在服务启动时删掉 |
 
 **`reminders`**：`text` 去掉时间词之后的内容（最多 500 字）；`due_at` 到期时间；`recur` 是 `""` `daily` `weekdays` `weekly` `monthly:<几号>` `yearly`；`status` 是 `todo` / `done`；`done_at` 完成时间；`notified_at` 推送成功的时间（0.6.0 起：失败的过 1 分钟、5 分钟再试，三次都失败才记下并放弃；改期或推迟时清空）。
@@ -739,10 +745,10 @@ CREATE TABLE vault_items (
 |---|---|---|---|---|
 | `tag_aliases` | `{"<alias_key(别名)>": "<规范写法>", …}`，如 `{"k8s": "Kubernetes", "js": "JavaScript"}`。键是 NFKC + 小写 + 空白压成一个；值保留大小写 | `kb tags merge`（`alias=True` 时）、`kb tags alias`、后台“标签”页；`DELETE /v1/admin/tags/alias` 删其中一项 | `tags.load_index(cfg, store)` 归一化时查三张表，优先级：`kb.toml` 的 `[tags.aliases]` > 这个键 > 内置表（`docs/04-PIPELINE.md` 6.4） | T7、T8 |
 | `tags_not_dup` | 用户点过“不是重复”的标签对：`[["<key a>", "<key b>"], …]`，每对按字典序排好 | `tags.not_dup(cfg, store, a, b)`（`POST /v1/admin/tags/notdup`） | `tags.check`：这些对不再报为重复 | T8 |
-| `tags_checked_at` | 上次自动体检的时间戳（字符串） | `App._housekeeping`（每月一次） | 同上，判断要不要再跑 | T8 |
+| `tags_checked_at` | 上次体检的时间戳（字符串） | `tags.record_check`：`App._housekeeping` 的每月体检（`tags.monthly_check`）、`kb tags check`、能看私密文档的令牌在后台读体检（`GET /v1/admin/tags/check`，T47）。只记看过整个库的体检 | `tags.monthly_check`：满 30 天才再跑 | T8 |
 | `tags_check` | 上次体检的摘要 `{"duplicates": n, "singletons": n, "at": 时间戳}` | 同上 | 后台概览（`overview.tags_check`）、`kb doctor` 的提示 | T8 |
 | `category_suggestions` | `[{"name": "<分类名，符合 [a-z][a-z0-9_-]{1,30}>", "description": "<模型给的一句说明>", "count": 3, "ignored_count": 0, "first_at": 时间戳, "last_at": 时间戳, "examples": ["<条目 ID>", …最多 5 个], "status": "open" 或 "ignored"}]`，最多留 50 项。时间是纪元秒 | `pipeline._process_source`：文档落进 `_unsorted` 进待确认、且模型给了一个合规则的新分类名时记一次（名字先转小写，不合规则的忽略） | 后台“分类”页。采纳走现有的 `PUT /v1/admin/settings` 新增分类，服务器把同名建议去掉；忽略把 `status` 改成 `ignored` 并记 `ignored_count = count`；之后要 `count - ignored_count >= 5` 才再出现；`restore` 把状态改回 `open`（`docs/04-PIPELINE.md` 6.8） | T9 |
-| `pending_origin` | `{"<条目 ID>": ["<来源页面网址>", "<来源页面标题>"], …}`，最多 200 条，满了去掉最早的 | `pipeline._process_source`：图片条目失败或被拦下、而请求里带了 `origin_url` 时 | 重试时参数里没有来源页面就从这里取；入库成功或条目删除后清掉 | T10 |
+| `pending_origin` | `{"<条目 ID>": ["<来源页面网址>", "<来源页面标题>"], …}`，最多 200 条，满了去掉最早的 | `pipeline.process_source`（包在 `_process_source` 外面的那一层）：请求里带了 `origin_url`、而这次结果不是 `archived` `review` `unchanged` `duplicate`（失败、被拦下、私密未处理等）时 | 重试时参数里没有来源页面就从这里取；结果是上面那四种之一、或条目删除（`manage.remove_item`）后清掉 | T10 |
 | `llm_usage` | `{"2026-12-07": {"external": {"calls": 31, "in": 120345, "out": 8231}, "local": {"calls": 4, "in": 9000, "out": 700}}, …}`。按中心机本地日期，只留最近 90 天；`in`、`out` 是接口返回的输入、输出 token 数，接口没给就只加 `calls`。不记内容，不记是哪篇文档 | `usage.record`（每次模型调用结束；`cmd_sync` 把流程卡工具报告里的 `llm` 记到当天） | `usage.today / days / over_limit`、`GET /v1/admin/stats`、`kb status` | T6c |
 | `quota_retry_day` | 日期字符串，如 `"2026-12-08"`：这一天已经把因上限失败的条目重新排过队了（一天只做一次） | `App._housekeeping` | 同左 | T6c |
 
@@ -755,7 +761,7 @@ CREATE TABLE vault_items (
 3. **已有先例**。`last_sync`、`last_publish`、`last_backup` 都是这样存的；`Store.meta_get / meta_set` 现成可用，`meta` 表随状态库进备份。
 4. **并发够用**。“读 → 改 → 写回”不是原子的，但这些键的写入方都在写锁里（`manage.write_lock`：入库、`kb edit`；`kb tags merge`、`kb tags alias`、“不是重复”也要拿写入锁），同一时间只有一个写者。实现时必须保证这一点。
 
-标签的使用次数**不落库**：事实来源是各文档头部的 `tags`。`kb/tags.py` 扫 `raw_mds/**/*.md` 的头部来统计（只读每个文件开头的几 KB），结果缓存在 `.kb/tags.json`（1.2），按文件的修改时间和大小判断要不要重读；入库、编辑、合并后相应的项自然失效。
+标签的使用次数**不落库**：事实来源是各文档头部的 `tags`。`kb/tags.py` 扫 `raw_mds/**/*.md` 的头部来统计（`read_frontmatter` 读整个文件，只解析头部），结果缓存在 `.kb/tags.json`（1.2），按文件的修改时间和大小判断要不要重读；入库、编辑、合并后相应的项自然失效。
 
 ### 7.2 `kb.toml` 新增的段〔T7〕
 
@@ -765,13 +771,14 @@ CREATE TABLE vault_items (
 [tags]
 max_candidates = 40          # 交给模型的已有标签最多多少个
 stop = []                    # 追加的停用词：模型给出这些词时丢弃
+case_sensitive = []          # 追加区分大小写的写法（T34）
 
 [tags.aliases]               # 别名 = 规范写法。左边不分大小写；右边原样使用，大小写以这里写的为准
 "k8s" = "Kubernetes"
 "pg" = "PostgreSQL"
 ```
 
-`config.DEFAULTS` 加 `"tags": {"max_candidates": 40, "stop": [], "aliases": {}}`。别名成环时 `Config` 初始化报 `KBError` 并点出是哪几个键。后台不提供改 `[tags.aliases]` 的界面，`tags` 也不纳入 `.kb/settings.json` 的覆盖范围：后台的合并结果进 `meta.tag_aliases`，手工维护的写 `kb.toml`，各管各的。
+`config.DEFAULTS` 加 `"tags": {"max_candidates": 40, "stop": [], "aliases": {}, "case_sensitive": []}`（`case_sensitive` 是 T34 加的：追加区分大小写的写法，见 `docs/04-PIPELINE.md` 6.4；不是一组字符串时 `Config` 初始化就报错）。别名成环时 `Config` 初始化报 `KBError` 并点出是哪几个键。后台不提供改 `[tags.aliases]` 的界面，`tags` 也不纳入 `.kb/settings.json` 的覆盖范围：后台的合并结果进 `meta.tag_aliases`，手工维护的写 `kb.toml`，各管各的。
 
 `[paths]` 加 `versions = "versions"`〔T6〕。
 
@@ -842,7 +849,7 @@ CREATE TABLE IF NOT EXISTS category_suggestions (
 
 **T20 已实现。** 一条记录在不在回收站，只看这个文件在不在。状态库里它仍然是 `removed` 或 `rejected`（4.1 的含义不变），所以现有的全部逻辑——清单再次导入时跳过、列表里不出现、检索不到——不用改。
 
-4.2 的流转图加一条边：`removed` / `rejected` ── `restore`（回收站里有）──► `archived` 或 `review`。
+4.2 的流转图加一条边：`removed` / `rejected` ── `restore`（回收站里有）──► `archived`、`review` 或 `blocked_sensitive`（按 `was`；原来已入库而分类没了的回到 `review`）。
 
 ### 8.3 `.kb/tags.json` 第 2 版（头部索引）〔T18〕
 
@@ -858,7 +865,7 @@ CREATE TABLE IF NOT EXISTS category_suggestions (
 
 和第 1 版的差别：范围扩大到 `raw_mds/` 下全部文档（`_links`、`_collections` 的 `tagged` 为假，不计入标签统计）；多了 `tagged` 和从 `source_type` 起的那些字段。
 
-**T18 已实现，和上面不同的一点**：文件里的 `version` 没有变，仍然是 2——0.5 的标签缓存已经是 2 了（`tests/test_tags.py` 里有断言，按约定不改）。判断“旧缓存”靠的是文件项里有没有 `tagged` 这个键：没有就重读那一个文件，所以 0.5 的缓存第一次用时会全部重读一遍，效果和“整份重建”一样。`site`、`author` 是实现时多记的（T19 的“同一来源”要用）。
+**T18 已实现，和上面不同的一点**：文件里的 `version` 没有变，仍然是 2——0.5 的标签缓存已经是 2 了（`tests/test_tags.py` 里有断言，按约定不改）。判断“旧缓存”靠的是文件项里有没有 `tagged` 这个键：没有就重读那一个文件，所以 0.5 的缓存第一次用时会全部重读一遍，效果和“整份重建”一样。`site`、`author` 是实现时多记的（T19 的“同一来源”要用）。镜像客户端上每项还多一个 `ov`：这篇在 `mirror.json` 的 `heads` 里那一份的摘要（T37），它变了就重读这一篇。
 
 ### 8.4 `meta` 新增的键
 
@@ -875,9 +882,9 @@ CREATE TABLE IF NOT EXISTS category_suggestions (
 keep_days = 30        # 删除的内容在回收站里留几天；0 = 不用回收站，删除就是直接删
 ```
 
-`[privacy] scan_rules` 的可选值加 `conn_string`、`credential`；不写 `scan_rules` 时用新的默认集合（04 的 10.3）。已经显式写了 `scan_rules` 的旧配置不会自动得到这两条——`kb doctor` 提示一行“scan_rules 里没有 conn_string、credential（0.6 新增）”。
+`[privacy] scan_rules` 的可选值加 `conn_string`、`credential`；不写 `scan_rules` 时用新的默认集合（04 的 10.3）。已经显式写了 `scan_rules` 的旧配置不会自动得到这两条——`kb doctor` 提示一行“敏感信息检查：kb.toml 的 scan_rules 里没有 conn_string（连接串）、credential（账号密码），这两类是 0.6 新增的……”（只列缺的；`[privacy] scan` 关着时不提示）。
 
-模板 `kb/templates/kb.toml` 加 `[trash]` 段和注释；改完运行 `python3 scripts/sync_templates.py`。
+模板 `kb/templates/kb.toml` 加 `[trash]` 段和注释。
 
 ### 8.6 备份清单
 
