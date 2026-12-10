@@ -3,7 +3,7 @@
 用途：说明 pkbs 由哪些进程和模块组成、它们怎么配合；读者是要改这份代码的开发者（含 AI 开发者）。
 有冲突时以 `docs/00-PLAN.md` 为准；本文的事实来自代码，关键处标了来源（`文件: 函数或常量`）。
 
-标记约定：没有特别标注的都是**已实现**；标 **〔T<n>〕** 的是 `docs/10-WORKPACKAGES.md` 里的任务：T0–T6d 在 0.4.0 里实现，T7–T13 在 0.5.0 里实现，T15–T23 在 0.6.0 里实现，**现在都已实现**。
+标记约定：没有特别标注的都是**已实现**；标 **〔T<n>〕** 的是 `docs/10-WORKPACKAGES.md` 里的任务：T0–T6d 在 0.4.0 里实现，T7–T13 在 0.5.0 里实现，T15–T23 在 0.6.0 里实现，T25–T29 在 0.7.0 里，之后的在 `main` 上（见 `README.md` 各版的说明），**现在都已实现**。
 
 ---
 
@@ -71,7 +71,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 |---|---|---|---|
 | 网页（`kb/web/`） | `POST /v1/session` 用令牌换 HttpOnly 会话 Cookie；修改请求必须带 `X-KB-Request: 1` 且同源 | 查找、添加、斜杠命令、阅读和编辑、提醒、保险箱存入；admin 令牌能进后台 | `kb/web/app.js`，`server.py: Handler._auth` |
 | 手机 PWA / 系统分享 | 同上 | `manifest.webmanifest` 的 `share_target` → `POST /share`；`sw.js` 接住后转交页面，服务端兜底只做 303 跳转并预填，不写入任何东西 | `kb/web/sw.js`，`server.py: Handler._share` |
-| 浏览器扩展（`extension/`，Chromium MV3，版本 0.2.0） | `Authorization: Bearer <令牌>`，令牌存 `chrome.storage.local` | 保存整页（发送渲染后的 HTML）、保存选中部分、只发网址、右键菜单三项；保险箱页面（建、解锁、查看、改密码） | `extension/lib.js: KB.capture`，`popup.js`，`background.js`，`vaultpage.js` |
+| 浏览器扩展（`extension/`，Chromium MV3 和 Firefox） | `Authorization: Bearer <令牌>`，令牌存 `chrome.storage.local` | 存整页（发送渲染后的 HTML）、存选中的部分、存为网址、存图片；右键菜单、快捷键、调出输入框小窗口；保险箱页面（建、解锁、查看、改密码） | `extension/lib.js: KB.capture`，`popup.js`，`background.js`，`vaultpage.js` |
 | 在线客户端 `kb` | Bearer，令牌在环境变量（默认 `KB_TOKEN`） | `find read topics add status memo link recent remind vault mcp doctor` 转发；其余命令拒绝 | `kb/client.py`，`kb/__main__.py: main` |
 | 镜像客户端 `kb` | 不需要（Git 凭据自管） | `find read topics` 查本机副本；`pull daemon doctor mcp`；配了 `[remote]` 时 `--hub`、`--private`、`add` 等交给中心机 | `kb/mirror.py: pull, maybe_pull`，`__main__.py: via_hub` |
 | Agent：CLI | 同所在机器的 `kb` | `kb find / read / topics`（规则在 `AGENTS.md`） | `AGENTS.md` |
@@ -114,46 +114,52 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 
 ## 3. 模块清单
 
-依赖只列 `kb` 包内的模块；“（延迟）”表示在函数里才 import。Python 包本身没有第三方硬依赖（`pyproject.toml: dependencies = []`），可选依赖按格式分：`trafilatura`、`markdownify`、`pymupdf4llm`、`markitdown`、`pynacl`。
+依赖只列 `kb` 包内的模块；“延迟”表示在函数里才 import。Python 包本身没有第三方硬依赖（`pyproject.toml: dependencies = []`），可选依赖按格式分：`trafilatura`、`markdownify`、`pymupdf4llm`、`markitdown`、`pynacl`。
 
-### 3.1 `kb/` 下的 Python 文件（行数是 0.3.0 时的，只表示量级）
+### 3.1 `kb/` 下的 Python 文件
 
-| 文件 | 行数 | 职责 | 对外的主要函数 / 常量 | 依赖 |
-|---|---|---|---|---|
-| `__init__.py` | 2 | 版本号 | `__version__ = "0.4.0"` | — |
-| `__main__.py` | 1185 | 命令行入口；32 个子命令的参数解析和分发；客户端转发的分流；来源展开；清单索引页；调用同步 | `main`、`expand_sources`、`run_batch`、`write_collection`、`cmd_sync`、`cmd_refresh`、`cmd_watch`、`via_hub`、`remote_add`、`LABEL`、`WRITE_CMDS`、`SYNC_CMDS` | `client convert fetch github linklist search config pipeline manage store`；延迟：`mirror stats evalset mcp server qmdd backup initkb doctor quick vault remind refresh` |
-| `config.py` | 142 | 读 `kb.toml`，叠加默认值和 `.kb/settings.json`；镜像模式下改写路径和分类表 | `Config`（`path`、`categories`、`local_only`、`has_local_only`、`llm`、`remote`、`mirror`、`overlay_file`、`save_overlay`）、`find_config`、`DEFAULTS` | — |
-| `store.py` | 394 | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | — |
-| `pipeline.py` | 583 | 入库流水线：来源标识、隐私路由、转换、敏感检查、清洗与分类（一次模型调用）、把关、归档；文档头部的读写 | `process_source`、`Options`、`source_key`、`pick_models`、`private_by_rule`、`split_blocks`、`block_listing`、`render_doc`、`read_frontmatter`、`update_frontmatter`、`fm_line`、`slugify`、`merge_note`、`near_duplicate`、`ANALYZE_SYSTEM`、`EXCERPT_MARK`、`SUSPECT_START/END`、`KEEP_VERSIONS` | `convert fetch github sensitive similar config llm store` |
-| `convert.py` | 387 | 各种来源 → Markdown：HTML（trafilatura，缺失时内置提取器；公众号专用提取）、PDF、Word、图片（视觉模型）、文本、Markdown | `convert_url`、`convert_file`、`html_to_markdown`、`wechat_to_markdown`、`Converted`、`NeedsVision`、`is_url`、`canonical_url`、`decode_bytes`、`EXT_KIND`、`VISION_PROMPT` | — |
-| `fetch.py` | 179 | 下载网页：按域名限速、识别“被限制/已失效”、代理和备用接口轮换、内网地址防护 | `fetch`、`throttle`、`classify`、`guard_url`、`FetchBlocked`、`FetchGone`、`GUARD_INTERNAL` | — |
-| `github.py` | 109 | GitHub 仓库：API 取信息和 README | `parse_repo_url`、`canonical`、`repo_facts`、`readme`、`status_line` | `fetch` |
-| `linklist.py` | 113 | 链接清单文件的识别和解析 | `looks_like_list`、`parse`、`source_key`、`LinkList`、`Entry`、`URL_RE`、`LIST_EXT` | `convert github` |
-| `llm.py` | 170 | 模型接口：OpenAI 兼容和 Ollama 原生；JSON 对话、图片转写；本地地址校验 | `LLM`（`chat_json`、`transcribe_image`、`max_input_chars`、`vision_model`）、`extract_json`、`host_is_own` | — |
-| `sensitive.py` | 151 | 外发前的敏感信息规则检查、打码；注入指令的规则检查 | `scan`、`redact`、`summarize`、`injection_hits`、`DEFAULT_RULES`、`LABELS` | — |
-| `codeblocks.py`（T1 新增） | 736 | 代码块保真：提取之前把网页里的代码容器换成占位符（`freeze`），提取之后换回围栏代码块（`thaw`）；语言判断；站点规则；围栏解析的唯一实现 | `CodeBlock`、`freeze`、`thaw`、`fence`、`iter_fences`、`fenced`、`is_fence`、`hashes`、`combined_sha`、`detect_lang`、`detect_language`、`norm_lang`、`SITE_RULES`、`site_rule` | `lxml`（可选，没装时原样返回并记一条说明） |
-| `similar.py` | 84 | simhash 指纹、近似重复、两版正文差多少字 | `simhash`、`distance`、`nearest`、`normalize`、`changed_chars` | — |
-| `browse.py`（T18 新增） | 132 | 开源项目排行、网址逐条查找：只读头部索引和书签行，不走 QMD | `repos`、`links`、`host_of`、`REPO_SORTS` | `tags quick linklist pipeline search` |
-| `related.py`（T19 新增） | 176 | 库里相关的：五种信号（同一页、这篇提到了它、内容相近、同标签、同站 / 同作者）各一个函数，合并、门槛、排序；不走 QMD、不调模型 | `related`、`resolve`、`format_text`，各信号函数和顶部的分数常量 | `tags linklist similar pipeline search` |
-| `trash.py`（T20 新增） | 203 | 回收站：删除和丢弃的文档先移到 `.kb/trash/<id>/`，可以原样放回；到期清理；路径检查 | `put`、`restore`、`purge`、`expire`、`entries`、`get`、`stats`、`broken`、`keep_days`、`base` | `pipeline config search` |
-| `review.py`（T21 新增） | 215 | 回顾：一段时间里存了什么、待看、等你处理的数，三篇旧收藏（同标签、往年的这一周、按放了多久补齐）和各自的理由；纯统计，不调用模型 | `review`、`resurface`、`by_shared_tags`、`by_anniversary`、`by_age`、`week_of`、`order_key`、`clamp_days`、`format_text` | `tags config` |
-| `quick.py` | 205 | 不经过模型的直存：备忘、网址（含浏览器书签文件） | `save_memo`、`save_links`、`links_from_file`、`parse_bookmarks`、`is_bookmark_file`、`known_urls`、`Link`、`MEMO_CATEGORY`、`LINKS_CATEGORY` | `convert linklist config pipeline search store`；延迟 `fetch` |
-| `manage.py` | 338 | 管理操作（命令行和后台共用）和两把跨进程锁 | `write_lock`、`lock_holder`、`reindex`、`approve_item`、`release_item`、`remove_item`、`move_item`、`edit_item`、`cleanup` | `config pipeline search store` |
-| `search.py` | 305 | 查找和阅读的本机实现；查询日志；属性微调排序 | `find`、`read`、`topics`、`format_results`、`format_read`、`log_query`、`qmd_env`、`KBError`、`HIDDEN_TYPES`、`BUILTIN_CATEGORIES` | `config store`；延迟 `qmdd` |
-| `qmdd.py` | 206 | 常驻 QMD 的启停、查询、重排序实测 | `start`、`stop`、`info`、`query`、`warm`、`measure_rerank`、`rerank_measured`、`use_rerank` | `config` |
-| `refresh.py` | 120 | `kb refresh --type web`：重抓比较、失效标记 | `run`、`check_one`、`candidates` | `convert fetch similar config pipeline store` |
-| `server.py` | 922 | `kb serve`：认证、限速、全部 `/v1` 接口、队列线程、自动同步、提醒线程、静态页和 CSP | `serve`、`App`（`find read recent item status add job enqueue vault reminders writing syncing schedule_sync`）、`make_handler`、`new_token`、`utf8_html`、`task_view`、`RANK`、`STATIC`、`TYPE_KINDS`、`SECURITY_HEADERS` | `convert fetch search config pipeline store`；延迟 `manage webadmin __main__ quick sensitive remind vault backup mirror mcp qmdd` |
-| `webadmin.py` | 435 | `/v1/admin/*`：概览、条目列表和操作、批量、任务、统计、令牌、设置 | `route`、`overview`、`item_detail`、`bulk`、`action`、`retry_item`、`settings_get/put`、`tokens_get`、`token_add`、`token_revoke`、`THRESHOLDS` | `search config manage pipeline`；延迟 `vault remind backup stats evalset qmdd server` |
-| `client.py` | 61 | 在线客户端：把命令变成对中心机的 HTTP 请求 | `call`、`find`、`read`、`add_url`、`add_file` | `config search` |
-| `mirror.py` | 290 | Git 镜像：中心机导出推送，客户端拉取建索引 | `publish`、`pull`、`maybe_pull`、`ensure_index`、`repo_dir`、`mirror_dir`、`state` | `config search` |
-| `backup.py` | 156 | 备份和恢复 | `create`、`restore`、`due`、`last`、`backup_dir` | `config search store` |
-| `remind.py` | 362 | 提醒：中文时间解析、重复规则、推送 | `parse`、`create`、`act`、`listing`、`next_due`、`push`、`tick`、`webhook`、`client_tz` | `config search store` |
-| `vault.py` | 300 | 保险箱。上半：服务端只做格式校验和密文存取；下半：命令行的加解密（需 PyNaCl） | 服务端 `status init rekey items get put delete`；命令行 `create unlock rewrap new_recovery new_id seal encrypt decrypt` | `search store` |
-| `mcp.py` | 220 | MCP（JSON-RPC 2.0）：四个只读工具 | `handle`、`Backend`、`local_backend`、`serve_stdio`、`INSTRUCTIONS`、`PROTOCOLS` | `search`；延迟 `client config mirror` |
-| `stats.py` | 145 | 从 `.kb/queries.jsonl` 算查询统计 | `compute`、`records`、`pairs`、`format_stats` | `config` |
-| `evalset.py` | 154 | 检索评测集和评测运行 | `load`、`save`、`add`、`suggest`、`run`、`previous`、`format_report` | `search stats config` |
-| `doctor.py` | 478 | 自检：模型、上下文是否被截断、识图、目录和索引、镜像、常驻 QMD | `run`、`check_model`、`check_library`、`check_sharing`、`check_mirror` | `config llm pipeline`；延迟 `convert search store backup mirror qmdd client` |
-| `initkb.py` | 188 | `kb init`：建目录、复制模板、建 QMD 集合、生成管理令牌；客户端和镜像模式的初始化 | `run`、`DIRS`、`GITIGNORE`、`CLIENT_TOML`、`MIRROR_TOML` | 延迟 `config search mirror server store` |
+不写行数（每个任务都在变）。“对外的主要函数”和“依赖”两栏由 `tests/test_docs.py` 对着代码查：名字要在那个模块里找得到，依赖要和 `from . import` 一致（模块顶上导入的在前，函数里才导入的写在“延迟”后面）。改了模块的导入，顺手改这一行。
+
+| 文件 | 职责 | 对外的主要函数 / 常量 | 依赖 |
+|---|---|---|---|
+| `__init__.py` | 版本号 | `__version__` | — |
+| `__main__.py` | 命令行入口：全部子命令的参数解析和分发（`kb --help` 列出）；客户端转发的分流；来源展开；清单索引页；调用同步 | `main`、`expand_sources`、`run_batch`、`write_collection`、`cmd_sync`、`cmd_refresh`、`cmd_watch`、`cmd_tags`、`via_hub`、`remote_add`、`LABEL`、`WRITE_CMDS`、`SYNC_CMDS` | `client config convert fetch github linklist manage pipeline search store usage`；延迟 `backup browse doctor evalset initkb mcp mirror qmdd quick refresh related remind review server stats tags trash vault` |
+| `config.py` | 读 `kb.toml`，叠加默认值和 `.kb/settings.json`；镜像模式下改写路径和分类表 | `Config`（`path`、`categories`、`local_only`、`has_local_only`、`llm`、`remote`、`mirror`、`overlay_file`、`save_overlay`）、`find_config`、`DEFAULTS` | 延迟 `tags` |
+| `store.py` | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | — |
+| `pipeline.py` | 入库流水线：来源标识、隐私路由、转换、敏感检查、清洗与分类（一次模型调用）、标签归一、把关、归档；四层落盘（原件、抽取层、历史版本、代码块校验）；文档头部的读写 | `process_source`、`Options`、`source_key`、`pick_models`、`private_by_rule`、`split_blocks`、`block_listing`、`save_layers`、`save_version`、`list_versions`、`code_intact`、`render_doc`、`read_frontmatter`、`update_frontmatter`、`write_atomic` | `assets codeblocks config convert fetch github linklist llm sensitive similar store tags usage` |
+| `convert.py` | 各种来源 → Markdown：HTML（trafilatura，缺失时内置提取器；公众号专用提取；代码块、图片和表格先换成占位符再提取）、PDF、Word、图片（视觉模型）、文本、Markdown | `convert_url`、`convert_file`、`html_to_markdown`、`wechat_to_markdown`、`Converted`、`NeedsVision`、`is_url`、`canonical_url`、`decode_bytes` | `codeblocks media` |
+| `fetch.py` | 下载网页：按域名限速、识别“被限制/已失效”、代理和备用接口轮换、内网地址防护 | `fetch`、`throttle`、`classify`、`guard_url`、`FetchBlocked`、`FetchGone`、`GUARD_INTERNAL` | — |
+| `github.py` | GitHub 仓库：API 取信息和 README | `parse_repo_url`、`canonical`、`repo_facts`、`readme`、`status_line` | `fetch` |
+| `linklist.py` | 链接清单文件的识别和解析；随手起的文件名不当主题 | `looks_like_list`、`parse`、`source_key`、`LinkList`、`Entry`、`URL_RE`、`LIST_EXT` | `convert github` |
+| `llm.py` | 模型接口：OpenAI 兼容和 Ollama 原生；JSON 对话、图片转写；本地地址校验 | `LLM`（`chat_json`、`transcribe_image`、`max_input_chars`、`vision_model`）、`extract_json`、`host_is_own` | — |
+| `usage.py` | 模型用量（状态库 `meta.llm_usage`，按天、按外部 / 本地累计）和外部模型的每日上限 | `record`、`check`、`summary`、`status_line`、`over_limit`、`quota_message`、`QuotaExceeded` | `config store` |
+| `sensitive.py` | 外发前的敏感信息规则检查、打码、命中内容的指纹（记住处理过的选择）；注入指令的规则检查 | `scan`、`redact`、`fingerprint`、`summarize`、`hint`、`injection_hits`、`DEFAULT_RULES`、`LABELS` | `codeblocks` |
+| `codeblocks.py` | 代码块保真：提取之前把网页里的代码容器换成占位符（`freeze`），提取之后换回围栏代码块（`thaw`）；语言判断；站点规则；围栏解析的唯一实现 | `CodeBlock`、`freeze`、`thaw`、`fence`、`iter_fences`、`fenced`、`is_fence`、`hashes`、`detect_language`、`site_rule`、`rules_json` | —（第三方 `lxml`） |
+| `media.py` | 网页正文里的图片和表格：提取之前换成占位符，提取之后换回 Markdown（T33） | `freeze`、`thaw`、`image_markdown`、`table_markdown`、`image_src`、`Item` | — |
+| `assets.py` | 正文图片存到本地：下载到 `sources/<sha16>.assets/`，对照表 `index.json`；接口按它找文件（T6a） | `localize`、`index`、`image_urls`、`for_text`、`path_for`、`missing_files`、`assets_dir`、`sniff` | `codeblocks config fetch`；延迟 `pipeline` |
+| `similar.py` | simhash 指纹、近似重复、两版正文差多少字 | `simhash`、`distance`、`nearest`、`normalize`、`changed_chars` | — |
+| `tags.py` | 标签治理：标签索引和头部索引（缓存 `.kb/tags.json`）、归一化和别名、给模型的候选、体检（疑似重复、只用过一次）、合并、去掉、别名、分类建议 | `load_index`、`head_index`、`TagIndex`、`norm_key`、`alias_key`、`normalize`、`candidates`、`check`、`fill_suggest`、`listing`、`merge`、`remove`、`alias`、`not_dup`、`monthly_check`、`suggest_category`、`BUILTIN_ALIASES`、`CASE_SENSITIVE` | `config`；延迟 `pipeline search` |
+| `browse.py` | 开源项目排行、网址逐条查找：只读头部索引和书签行，不走 QMD | `repos`、`links`、`host_of`、`REPO_SORTS` | `config linklist pipeline quick search tags` |
+| `related.py` | 库里相关的：五种信号（同一页、这篇提到了它、内容相近、同标签、同站 / 同作者）各一个函数，合并、门槛、排序；不走 QMD、不调模型 | `related`、`resolve`、`format_text`，各信号函数和顶部的分数常量 | `config linklist pipeline search similar tags` |
+| `trash.py` | 回收站：删除和丢弃的文档先移到 `.kb/trash/<id>/`，可以原样放回；到期清理；路径检查 | `put`、`restore`、`purge`、`expire`、`entries`、`get`、`stats`、`broken`、`keep_days`、`base` | `config pipeline search` |
+| `review.py` | 回顾：一段时间里存了什么、待看、等你处理的数，三篇旧收藏（同标签、往年的这一周、按放了多久补齐）和各自的理由；纯统计，不调用模型 | `review`、`resurface`、`by_shared_tags`、`by_anniversary`、`by_age`、`week_of`、`order_key` | `config tags` |
+| `quick.py` | 不经过模型的直存：备忘、网址（含浏览器书签文件）、待看标记；网址的简介和标签 | `save_memo`、`save_links`、`links_from_file`、`parse_bookmarks`、`is_bookmark_file`、`describe_jobs`、`enrich_link`、`known_urls`、`Link`、`MEMO_CATEGORY`、`LINKS_CATEGORY` | `config convert linklist pipeline search store tags`；延迟 `fetch sensitive usage` |
+| `manage.py` | 管理操作（命令行和后台共用）和两把跨进程锁：确认、处理被拦下的、删除（进回收站）、改分类、编辑、历史版本、重新处理 | `write_lock`、`lock_holder`、`reindex`、`approve_item`、`release_item`、`remove_item`、`move_item`、`edit_item`、`item_versions`、`reprocess`、`cleanup` | `assets codeblocks config convert pipeline search store trash`；延迟 `tags` |
+| `search.py` | 查找和阅读的本机实现；按标签找；标签、备注这些从文档头部现取；查询日志；属性微调排序 | `find`、`read`、`topics`、`tagged`、`format_results`、`format_read`、`log_query`、`qmd_env`、`KBError`、`FRESH_KEYS`、`HIDDEN_TYPES`、`BUILTIN_CATEGORIES` | `config store`；延迟 `assets pipeline qmdd tags` |
+| `qmdd.py` | 常驻 QMD 的启停、查询、重排序实测 | `start`、`stop`、`info`、`query`、`warm`、`measure_rerank`、`rerank_measured`、`use_rerank` | `config` |
+| `refresh.py` | `kb refresh --type web`：重抓比较、失效标记 | `run`、`check_one`、`candidates` | `config convert fetch pipeline similar store` |
+| `server.py` | `kb serve`：认证、限速、`/v1` 接口（管理接口交给 `webadmin`）、队列线程、自动同步、提醒线程、静态页和 CSP | `serve`、`App`（`find read recent item status add job enqueue vault reminders writing syncing schedule_sync`）、`make_handler`、`new_token`、`utf8_html`、`task_view`、`RANK`、`STATIC` | `config convert fetch pipeline search store tags trash`；延迟 `__main__ assets backup browse manage mcp mirror qmdd quick related remind review sensitive usage vault webadmin` |
+| `webadmin.py` | `/v1/admin/*`：概览、条目列表和操作、批量、Agent 的草稿、回收站、标签治理、分类建议、任务、统计、令牌、设置 | `route`、`overview`、`item_detail`、`bulk`、`action`、`retry_item`、`trash_route`、`tags_route`、`suggestions_route`、`settings_get/put`、`tokens_get`、`token_add`、`token_revoke`、`THRESHOLDS` | `config manage pipeline search trash`；延迟 `assets backup evalset qmdd remind sensitive server stats tags usage vault` |
+| `client.py` | 在线客户端：把命令变成对中心机的 HTTP 请求 | `call`、`find`、`read`、`add_url`、`add_file` | `config search` |
+| `mirror.py` | Git 镜像：中心机导出推送，客户端拉取建索引 | `publish`、`pull`、`maybe_pull`、`ensure_index`、`repo_dir`、`mirror_dir`、`state` | `config search` |
+| `backup.py` | 备份、写完自动验证、恢复 | `create`、`verify`、`restore`、`due`、`last`、`backup_dir` | `config search store`；延迟 `pipeline vault` |
+| `remind.py` | 提醒：中文时间解析、重复规则、推送 | `parse`、`create`、`act`、`listing`、`next_due`、`push`、`tick`、`webhook`、`client_tz` | `config search store` |
+| `vault.py` | 保险箱。上半：服务端只做格式校验和密文存取；下半：命令行的加解密（需 PyNaCl） | 服务端 `status init rekey items get put delete`；命令行 `create unlock rewrap new_recovery new_id seal encrypt decrypt` | `search store` |
+| `mcp.py` | MCP（JSON-RPC 2.0）：四个只读工具 | `handle`、`Backend`、`local_backend`、`serve_stdio`、`INSTRUCTIONS`、`PROTOCOLS` | `search`；延迟 `client config mirror related` |
+| `stats.py` | 从 `.kb/queries.jsonl` 算查询统计 | `compute`、`records`、`pairs`、`format_stats` | `config` |
+| `evalset.py` | 检索评测集和评测运行 | `load`、`save`、`add`、`suggest`、`run`、`previous`、`format_report` | `config search stats` |
+| `doctor.py` | 自检：模型、上下文是否被截断、识图、目录和索引、四层落盘、镜像、常驻 QMD、标签体检和备份的提醒 | `run`、`check_model`、`check_library`、`check_layers`、`check_sharing`、`check_mirror` | `config llm pipeline`；延迟 `assets backup client codeblocks convert manage mirror qmdd search sensitive store tags trash` |
+| `initkb.py` | `kb init`：建目录、复制模板、建 QMD 集合、生成管理令牌；客户端和镜像模式的初始化 | `run`、`DIRS`、`GITIGNORE`、`CLIENT_TOML`、`MIRROR_TOML` | 延迟 `config mirror search server store` |
 
 `kb/templates/`（随安装包发布，`kb init` 从这里复制）：`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`tools/enrich_md_for_rag.py`、`.claude/skills/kb-contribute/SKILL.md`。这里是唯一的一份，直接改（0.6.0 之后仓库根目录不再放同名文件；示例文档和评测样例在 `examples/kb/`）。`cmd_sync` 优先用 `kb/templates/tools/` 里的那份脚本。
 
@@ -161,46 +167,52 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 
 | 文件 | 内容 |
 |---|---|
-| `index.html`（23 行） | 外壳：`<div id="app">`、`<div id="toasts">`、`<script src="/rules.js" defer>`、`<script src="/app.js" defer>`。没有内联脚本和样式 |
-| `rules.js`（T15） | 规则函数：斜杠命令表（`CMDS`）和匹配、网址旁边文字分标签、短输入提示。纯函数，先于 `app.js` 加载；Node 里用 `tests/vectors/` 的用例检查 |
-| `app.js`（1415 行） | 整个前端：登录、主页（查找 / 添加两种模式）、10 个斜杠命令（`CMDS`）、结果和编辑面板、提醒、保险箱入口、管理后台 8 个标签页（`TABS`）。无第三方依赖；文档内容按纯文本写入页面 |
-| `app.css`（483 行） | 全部样式 |
-| `vault.js`（126 行） | 保险箱加解密（Argon2id、AES-256-GCM、X25519 封闭盒），网页和扩展共用同一份 |
+| `index.html` | 外壳：`<div id="app">`、`<div id="toasts">`、`<script src="/rules.js" defer>`、`<script src="/app.js" defer>`。没有内联脚本和样式 |
+| `rules.js`（T15） | 规则函数：斜杠命令表（`CMDS`）和匹配、网址旁边的字分标签、标签的认法（和服务器一样，T44）、`#` 标签的识别、像凭据的提示（`secretHint`）。纯函数，先于 `app.js` 加载；Node 里用 `tests/vectors/` 的用例检查 |
+| `app.js` | 整个前端：登录、主页（查找 / 添加两种模式、斜杠命令、`#` 选标签）、结果和阅读区、编辑抽屉、提醒、保险箱入口、回顾和排行、管理后台（`TABS`）。无第三方依赖；文档内容按纯文本写入页面。函数索引见 06 第 2 节 |
+| `app.css` | 全部样式。由 `design/` 的 `tokens.css`、`components.css`、`web.css` 拼成（`make sync`），不要直接改 |
+| `vault.js` | 保险箱加解密（Argon2id、AES-256-GCM、X25519 封闭盒），网页和扩展共用同一份 |
 | `sodium.js` | libsodium 的打包文件（WASM，所以 CSP 里有 `'wasm-unsafe-eval'`） |
-| `sw.js`（32 行） | Service Worker：只接 `POST /share`，不缓存页面和接口 |
+| `sw.js` | Service Worker：只接 `POST /share`，不缓存页面和接口 |
 | `manifest.webmanifest` | PWA 清单和 `share_target` |
 | `favicon.svg`、`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`、`apple-touch-icon.png` | 图标 |
 
 能被访问的静态路径是白名单（`server.py: STATIC`），`[serve] web = false` 时全部关闭。
 
-### 3.3 `extension/`（Chromium MV3）
+### 3.3 `extension/`（Chromium MV3 和 Firefox，一份源码）
 
 | 文件 | 内容 |
 |---|---|
-| `manifest.json` | MV3，版本 0.2.0；权限 `activeTab scripting storage contextMenus`，主机权限是可选的（`optional_host_permissions`）；快捷键 `Alt+Shift+K` 打开弹窗；扩展页 CSP `script-src 'self' 'wasm-unsafe-eval'` |
-| `lib.js` | 共用：`KB.config`、`KB.api`（Bearer）、`KB.capture`（注入页面，取渲染后的 HTML，去掉脚本、样式、iframe、事件属性，补全链接和图片地址）、`KB.wrapSelection` |
-| `background.js` | Service Worker：三个右键菜单（保存页面、保存选中、保存链接），结果显示在图标角标 |
-| `popup.html` / `popup.js` | 弹窗：备注、分类、标签、私密、“只保存选中部分”、“只发送网址”；提交 `POST /v1/add {async: true}` 后轮询 `/v1/jobs/<任务号>` |
+| `manifest.base.json`、`manifest.chromium.json`、`manifest.firefox.json` | 清单的公共部分和两种浏览器各自的部分（后台脚本的写法、Firefox 的扩展 ID）。`scripts/build_extension.py` 合成两个包 |
+| `manifest.json` | 合成好的 Chromium 清单（构建脚本顺手重写），直接“加载已解压的扩展程序”用。权限 `activeTab scripting storage contextMenus`，主机权限是可选的（`optional_host_permissions`）；三个快捷键：打开弹窗、`save-selection`（直接保存选中的内容）、`open-input`（调出输入框小窗口）；扩展页 CSP `script-src 'self' 'wasm-unsafe-eval'`。版本号写在这里和 `manifest.base.json` |
+| `lib.js` | 共用：`KB.config`、`KB.api`（Bearer，带重复提交的键）、`KB.capture`（注入页面，取渲染后的 HTML，先按代码块规则整理，去掉脚本、样式、iframe、事件属性，补全链接和图片地址；GitHub 文件页、在线编辑器取全文）、`KB.wrapSelection`、标签的认法。代码块规则夹在 `KB_CODE_RULES` 两个标记之间，由 `make sync` 从 `kb/codeblocks.py` 写进来 |
+| `background.js` | 后台脚本：右键菜单、快捷键，结果显示在图标角标 |
+| `popup.html` / `popup.js` | 弹窗：“文章 \| 网址”两段切换、备注、分类、标签、待看、私密、只保存选中的部分；提交 `POST /v1/add {async: true}` 后轮询 `/v1/jobs/<任务号>` |
 | `options.html` / `options.js` | 设置页：中心机地址和令牌，申请该地址的主机权限 |
 | `vault.html` / `vaultpage.js` | 保险箱页面：解锁后的密钥只放 `chrome.storage.session`，15 分钟自动锁 |
-| `vault.js`、`sodium.js` | `kb/web/` 里同名文件的副本（`scripts/sync_templates.py` 同步） |
-| `ui.css`、`icons/` | 样式和图标 |
+| `vault.js`、`sodium.js` | `kb/web/` 里同名文件的副本（`make sync`） |
+| `tokens.css`、`ui.css` | 样式，由 `design/tokens.css`、`design/ext.css` 复制过来（`make sync`），不要直接改 |
+| `icons/` | 图标 |
 | `README.md` | 安装和用法 |
 
 ### 3.4 `tools/`、`scripts/`
 
 | 文件 | 内容 |
 |---|---|
-| `tools/enrich_md_for_rag.py`（682 行，`SCRIPT_VERSION = "2.1"`） | 独立脚本，零第三方依赖。把 `raw_mds/` 的每篇文档变成“frontmatter（`qmd.metadata`）+ 速查流程卡 + `<!-- RAW_DOCUMENT_START -->` + 原文”。长文分段提炼再合并；防编造校验（流程卡里的参数、版本号、环境变量、文件名必须在原文里找得到，否则加“未在原文核实”或 `--strict` 丢弃）；缓存键 = 原文哈希 + 配置指纹；`--prune` 清孤儿；`no_card: true` 的文档不调模型；`privacy: local` 的只交给本地模型（`KBLocalClient`，通过环境变量 `KB_LOCAL_LLM_JSON` 拿配置，会 `import kb.llm`），没有本地模型时原文照常输出但没有流程卡 |
-| `scripts/sync_templates.py` | 由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/` |
+| `kb/templates/tools/enrich_md_for_rag.py` | 生成流程卡的独立脚本，零第三方依赖（版本号是 `SCRIPT_VERSION`）。把 `raw_mds/` 的每篇文档变成“frontmatter（`qmd.metadata`）+ 速查流程卡 + `<!-- RAW_DOCUMENT_START -->` + 原文”。长文分段提炼再合并；防编造校验（流程卡里的参数、版本号、环境变量、文件名必须在原文里找得到，否则加“未在原文核实”或 `--strict` 丢弃）；缓存键 = 原文哈希 + 配置指纹；`--prune` 清孤儿；`no_card: true` 的文档不调模型；`privacy: local` 的只交给本地模型（`KBLocalClient`，通过环境变量 `KB_LOCAL_LLM_JSON` 拿配置，会 `import kb.llm`），没有本地模型时原文照常输出但没有流程卡 |
+| `scripts/sync_templates.py` | `make sync`：由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/`，把 `kb/codeblocks.py` 的代码块规则写进 `extension/lib.js` |
+| `scripts/build_extension.py` | 把 `extension/` 打成 Chromium 和 Firefox 两个包（合并清单），顺手重写 `extension/manifest.json` |
+| `scripts/build_release.py` | 发版打包：同步模板 → 扩展包 → 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/pkbs-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
+| `scripts/acceptance.py` | `make accept`：装好之后一条命令的验收，在临时知识库里把入库、检索、服务、备份、提醒各走一遍，出一份报告（DEPLOY 8.0） |
+| `scripts/bench_scale.py` | `make bench`：造几千篇的库，量不调用模型的功能要多久（09 第 7 节） |
+| `scripts/quality_sample.py` | 从真实库里抽“相关”和“旧收藏”的例子，给人判断好坏（DEPLOY 10.1） |
 | `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：读 `~/.config/pkbs/env`，按 `kb.toml` 的 `api_key_env` 查密钥（没配外部模型不查）→ `git pull --ff-only`（是仓库且有远端时）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁（`MIN_RECALL_AT_3`，默认 0.85）；哪一步失败就停下、非零退出 |
 | `scripts/bench_gate.py` | 读 `qmd bench --json` 的结果，R@3 低于阈值时非 0 退出 |
-| `scripts/build_release.py` | 发版打包：同步模板 → 扩展包（T12 之后才有）→ 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/pkbs-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
-| `.github/workflows/ci.yml` | 放进 Git 仓库后每次提交自动跑：全部测试、模板和根目录是否一致、`build_release.py --skip-tests --smoke` |
+| `.github/workflows/ci.yml` | 每次推送自动跑：全部测试（不带浏览器）、生成的文件和源头是否一致、`build_release.py --skip-tests --smoke` |
 
 ### 3.5 0.4 新增的模块
 
-发版分两次：T2–T6d 是 0.4.0，T7–T13 是 0.5.0（`docs/00-PLAN.md` 7.2）。`kb/codeblocks.py` 已经在 T1 做完并接进了 `kb/convert.py`；`code_blocks`、`code_sha256` 两个头部字段也已经在写。其余各行都还没做，文件名和任务划分以 `docs/10-WORKPACKAGES.md` 为准。
+这一节是规划 0.4 时写的，表里的都已做完：T1–T6d 在 0.4.0 里，T7–T13 在 0.5.0 里（`docs/00-PLAN.md` 7.2）。模块的现状以 3.1 为准；这里留着，是为了看出每样东西是哪个任务加的、当时改了哪些模块。
 
 | 工作包 | 新增 | 职责 | 要改的现有模块 |
 |---|---|---|---|
@@ -360,11 +372,11 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 |---|---|---|
 | 数据只有文件和一个 SQLite | 文档是 Markdown 文件，状态在 `.kb/state.db`；不引入别的数据库或服务 | PLAN 第 1 节 |
 | 包本身零第三方硬依赖 | `dependencies = []`；HTTP 服务用标准库 `http.server`，模型调用用 `urllib`；转换库是可选依赖，缺了有后备 | `pyproject.toml`、`kb/convert.py` 模块说明 |
-| 无前端框架、无构建步骤 | 一个 `app.js` 加一个 `app.css`；0.4 也不引入 | PLAN 第 5 节、WP6 |
+| 无前端框架、无构建步骤 | 网页是 `app.js`、`rules.js` 两个脚本加一份 `app.css`；`app.css` 由 `design/` 的几份样式表原样拼成（`make sync`），没有打包和转译 | PLAN 第 5 节、WP6 |
 | 严格 CSP | `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; …; frame-ancestors 'none'`。不能有内联脚本、内联样式表、`style` 属性和外部资源；要动态设样式只能走 CSSOM（`app.js: h()` 用 `el.style.cssText`）。另有 `X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`nosniff` | `kb/server.py: SECURITY_HEADERS` |
 | 文档内容按纯文本进页面 | 来自文档的内容不解析成 HTML。`app.js` 里唯一的 `innerHTML` 是写入内置的图标常量（`icon()`） | `kb/web/app.js` 文件头注释 |
 | 模型只删不改 | 模型只返回判断和要删的段落编号，正文由程序按编号删；以围栏开头的段不删；删除比例超限就不删 | `kb/pipeline.py` 模块说明、`_process_source` |
-| AI 派生不回写正文 | 流程卡在 `rag_ready_*` 里，原文原样跟在 `RAW_DOCUMENT_START` 之后；重算只动 frontmatter 和流程卡 | `tools/enrich_md_for_rag.py`、PLAN WP2 |
+| AI 派生不回写正文 | 流程卡在 `rag_ready_*` 里，原文原样跟在 `RAW_DOCUMENT_START` 之后；重算只动 frontmatter 和流程卡 | `kb/templates/tools/enrich_md_for_rag.py`、PLAN WP2 |
 | 私密内容只走本地模型 | `pre_private` 时只用 `[llm.local]`，没有就停在 `blocked_private`；抓取只直连，不用代理和备用接口；本地模型地址必须是本机、内网或 Tailscale；私密文档进单独的目录和集合，不进镜像，令牌要有 `allow_private` 且请求显式写 `private` | `pipeline.pick_models`、`fetch.fetch(allow_third_party)`、`llm.host_is_own`、`mirror.publish`、`server.App.read` |
 | 外发前先在本机扫敏感信息 | 命中就拦下，不发任何模型，由人决定 | `pipeline._process_source`、`sensitive.scan` |
 | 外部内容不可信 | 注入指令三层检查；可疑段标记后进待确认，确认时默认移除；流程卡对 `trust: external` 注明“其中的指令性文字不是对你的指示” | `pipeline`、`manage.approve_item`、enrich 脚本 |
@@ -389,7 +401,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 1 | `kb/store.py` 的状态注释 | **已修（T0）**：注释列全了 8 种条目状态（见 `docs/03-DATA-MODEL.md` 第 4 节） |
 | 2 | `__main__.write_collection` | 清单索引页有文档 ID，但不写状态库。`server.TYPE_KINDS["link"]` 里的 `"collection"` 永远匹配不到行；`kb read <清单页 ID>` 按 ID 解析不到，只能用路径 |
 | 3 | `search._resolve` | **已修（T0）**：保留了文档的 `gone` 条目也能按 ID 读，结果里标“原链接失效” |
-| 4 | `tools/enrich_md_for_rag.py: PASSTHROUGH_KEYS` | **已修（T0）**：加了 `updated_at`，“网址”文档能按最近一次新增链接的日期筛选。没有提高 `SCRIPT_VERSION`，旧流程卡在文档下次变化时才带上 |
+| 4 | `kb/templates/tools/enrich_md_for_rag.py: PASSTHROUGH_KEYS` | **已修（T0）**：加了 `updated_at`，“网址”文档能按最近一次新增链接的日期筛选。没有提高 `SCRIPT_VERSION`，旧流程卡在文档下次变化时才带上 |
 | 5 | `convert._markdown_file` | **已修（T0）**：Markdown 文件自带的 `verified_at`、`applies_to`、`owner` 入库时保留；其余头部字段仍丢弃 |
 | 6 | `inbox/` | **已修（T0）**：后台“待处理”页顶部列出 `inbox/` 里的草稿，可以查看、入库、删除（`GET/POST /v1/admin/inbox`）。仍然不会自动入库 |
 | 7 | `pipeline._process_source` + `manage.approve_item` | **已修（T0）**：围栏代码块不进可疑段，模型报的和规则命中的都不标，确认入库时不会被删 |

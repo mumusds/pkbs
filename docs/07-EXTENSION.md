@@ -1,7 +1,7 @@
 # 浏览器扩展规格
 
 用途：浏览器扩展的完整规格。写的时候是“把 `extension/` 从 0.2.0 改到 0.3.0”的规格，现在都已实现，扩展是 0.3.3；文中的“现状”指 0.2.0 时的样子，“目标”就是现在的样子。读者：扩展开发者和 AI 开发者。
-本文描述的新功能属于 `docs/00-PLAN.md` 的 WP1（扩展端代码归一化）和 WP3。**0.4.0 发版时的状态：T4（第 3 节的代码归一化，请求带 `code_normalized: true`）已经实现，随 0.4.0 发的扩展是 0.2.1；T10（四种动作）、T11（调出输入框、`save-selection` 快捷键）、T12（Chromium 和 Firefox 两个包）在 0.5.0 里实现，随 0.5.0 发的扩展是 0.3.0。本文没有尚未实现的内容。Firefox 的包没有在真实的 Firefox 里试过，`web-ext lint` 也没有运行（开发环境里都没有）。**“现状”一节是已有的。界面样子以 `design/extension.html` 和 `design/SPEC.md` 为准；数据、接口、行为以 `docs/` 为准。
+本文描述的新功能属于 `docs/00-PLAN.md` 的 WP1（扩展端代码归一化）和 WP3。**0.4.0 发版时的状态：T4（第 3 节的代码归一化，请求带 `code_normalized: true`）已经实现，随 0.4.0 发的扩展是 0.2.1；T10（四种动作）、T11（调出输入框、`save-selection` 快捷键）、T12（Chromium 和 Firefox 两个包）在 0.5.0 里实现，随 0.5.0 发的扩展是 0.3.0；之后的改动在第 9–11 节，现在的扩展是 0.3.3。本文没有尚未实现的内容。Firefox 的包没有在真实的 Firefox 里试过；`web-ext lint` 在 T48 跑过，没有错误，两条警告（见 `docs/12-HANDOFF.md` 第 6 节）。**“现状”一节是已有的。界面样子以 `design/extension.html` 和 `design/SPEC.md` 为准；数据、接口、行为以 `docs/` 为准。
 
 任务分工（`docs/10-WORKPACKAGES.md`）：
 

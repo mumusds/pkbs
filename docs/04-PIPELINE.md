@@ -2476,7 +2476,7 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 目录 `tests/vectors/`，说明见该目录的 `README.md`。四个文件：`remind_parse.json`、`sensitive.json`、`commands.json`、`link_tags.json`。
 
 - 期望值是规格。下面 10.2、10.3 的文字和用例不一致时，以用例为准，并修正文字。
-- 运行器 `tests/test_vectors.py`：每个文件一个测试类，每条用例一个 `subTest`。模块顶部有一张表 `PENDING = {"T16", "T17", "T18", "T21"}`；用例的 `task` 在表里时按“预期失败”跑（失败算通过，通过了报错“任务 X 的用例已经通过，把它从 PENDING 里去掉”）。每个任务做完时从表里删掉自己。“不该命中”的反例（期望是空集合或 `null`）在规则还没做时本来就通过，不算意外通过。`commands.json` 的 `table` 里“排行”“回顾”两行也带 `task`：任务还在表里时，运行器把这一行和它在各条 `expect` 里的名字一起拿掉再比较。
+- 运行器 `tests/test_vectors.py`：每个文件一个测试类，每条用例一个 `subTest`。模块顶部有一张表 `PENDING`（T15 时是 `{"T16", "T17", "T18", "T21"}`，这几个任务都做完了，现在是空的）；用例的 `task` 在表里时按“预期失败”跑（失败算通过，通过了报错“任务 X 的用例已经通过，把它从 PENDING 里去掉”）。每个任务做完时从表里删掉自己。“不该命中”的反例（期望是空集合或 `null`）在规则还没做时本来就通过，不算意外通过。`commands.json` 的 `table` 里“排行”“回顾”两行也带 `task`：任务还在表里时，运行器把这一行和它在各条 `expect` 里的名字一起拿掉再比较。
 - 前端的三处（网页的命令匹配、`secretHint`、网址旁边文字分标签的 `splitTags`）用 Node 跑同一批文件：`tests/vectors_node.js` 读 JSON、加载被测函数、逐条比较，输出不一致的用例；由 `tests/test_vectors.py` 的 `NodeVectorsTest` 调起，没有 Node 时跳过。被测函数要能在 Node 里单独加载：把 `app.js` 里的命令表、`matchCommands(token, addMode)`、`commandBlocked(row, addMode)`、`findCmd`、`splitTags`、`secretHint(text)` 挪进新文件 `kb/web/rules.js`（纯函数，不碰 DOM，浏览器里用 `<script>` 先于 `app.js` 加载，Node 里 `require`）。
 - `commands.json` 的 `table` 是命令名和别名的唯一来源：`tests/test_frontend_static.py` 加一条，检查 `rules.js` 里的命令表和它逐项相同。
 - 顺带修一处（`link_tags.json` 最后一条）：纯数字的 `#词` 不是标签，带 `#` 的词也不能当成“几个短词”之一。`quick.split_tags` 和 `rules.js` 的 `splitTags`（原来在 `app.js` 里）都改：`_tag_word` / `tagWord` 拒绝以 `#`、`＃` 开头的词。扩展 `lib.js` 里同名的 `splitTags` 是另一回事（把用户填的标签栏按逗号拆开，不认句子），没有这个问题，不改，也不用这组用例。
