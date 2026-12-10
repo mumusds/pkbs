@@ -168,7 +168,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（938 项，其中 69 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（942 项，其中 69 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -460,6 +460,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 工具行里有“找标签”，在当前这一页里找，换一页时带着。“只用过一次”超过 200 个时，后面的也找得到了。
   - “重新检查”挪到了工具行，看哪一页都点得到。
   - 顺手修了一处：“查询统计”页数字块下面那行小字以前往右缩进了一截。
+- 后台“只用一次”可以翻页了：每页 100 个，下面写着一共多少个、第几页。全选只选这一页；在某一页处理完还停在这一页。
 - 升级：在 `chrome://extensions` 里点一下刷新。
 
 ## 0.7.0 发版说明（2026-12-09）

@@ -312,7 +312,7 @@ const CASES = {
     const n0 = await names();
     out.first = { rows: n0.length, head: n0.slice(0, 2), pager: await pager(), sortOn: await page.getAttribute(`${A} th.sortable.on`, 'data-sort'),
       heads: await page.locator(`${A} thead th`).allTextContents() };
-    out.single = { count: await page.textContent('#tags-single .card-head .count'), cut: await page.textContent('#tags-single [data-cut]'),
+    out.single = { count: await page.textContent('#tags-single .card-head .count'), cut: await page.locator('#tags-single [data-cut]').count(),
       rows: await page.locator('#tags-single tbody tr').count() };
     await shot(page, job, 'admin-tags-big');
     await page.$eval(A, el => el.scrollIntoView({ block: 'start' }));
@@ -391,6 +391,47 @@ const CASES = {
     await drop(last[0]);
     await page.waitForFunction(s => !/上一页/.test(document.querySelector(s + ' .pager').textContent), A);
     out.back = { last, pager: await pager(), rows: (await names()).length };
+    // “只用一次”分页（T51）：每页 100 个；全选只选这一页，翻页清掉；去掉一个停在这一页；最后一页去空了退一页
+    const S = '#tags-single';
+    const sNames = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.map(x => x.dataset.tag));
+    const sPager = () => page.evaluate(s => [...document.querySelector(s + ' .pager').childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), S);
+    const sPage = n => page.waitForFunction(([s, n]) => new RegExp(`(^|\\D)${n} / `).test(document.querySelector(s + ' .pager').textContent), [S, n]);
+    await tagTab(page, 'single');
+    await tagFind(page, 'single', '');
+    let rows = await sNames();
+    out.sp1 = { rows: rows.length, head: rows[0], pager: await sPager() };
+    await page.click(`${S} [data-act=next]`);
+    await sPage(2);
+    rows = await sNames();
+    await page.check(`${S} thead input`);
+    out.sp2 = { rows: rows.length, head: rows[0], picked: await page.textContent(`${S} .bulk b`) };
+    await page.click(`${S} [data-act=next]`);
+    await sPage(3);
+    const g = (await sNames())[0];
+    out.sp3 = { head: g, bulkHidden: await page.evaluate(s => document.querySelector(s + ' .bulk').hidden, S), allBox: await page.isChecked(`${S} thead input`) };
+    const rm = `${S} tr[data-tag="${g}"] [data-act=remove]`;
+    await page.click(rm);
+    await page.waitForFunction(b => /确认去掉/.test(document.querySelector(b).textContent), rm);
+    await page.click(rm);
+    await page.waitForFunction(([s, g]) => !document.querySelector(`${s} tr[data-tag="${g}"]`), [S, g]);
+    out.sp3after = { pager: await sPager(), head: (await sNames())[0] };
+    // 翻到最后一页，全选去掉：这一页空了，退到上一页
+    while (!(await page.isDisabled(`${S} [data-act=next]`))) {
+      const cur = await sPager();
+      await page.click(`${S} [data-act=next]`);
+      await page.waitForFunction(([s, c]) => { const p = document.querySelector(s + ' .pager'); return p && [...p.childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' ') !== c; }, [S, cur]);
+    }
+    out.lastPage = { pager: await sPager(), rows: (await sNames()).length };
+    await page.check(`${S} thead input`);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => /确认去掉/.test(document.querySelector(s + ' [data-act=remove-picked]').textContent), S);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(([s, c]) => { const p = document.querySelector(s + ' .pager'); return p && !p.textContent.includes(c); }, [S, out.lastPage.pager.split(' ')[1]]);
+    await page.waitForFunction(s => document.querySelector(s + ' tbody tr'), S);
+    out.backPage = { pager: await sPager(), head: (await sNames())[0], rows: (await sNames()).length };
+    // 找标签换了词：回到第 1 页
+    await tagFind(page, 'single', 'x0');
+    out.findFirst = await sPager();
     return out;
   },
 

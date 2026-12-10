@@ -1536,7 +1536,7 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["first"]["pager"], "共 1205 个 上一页 1 / 25 下一页")
         self.assertEqual(out["first"]["sortOn"], "count")
         self.assertEqual(out["first"]["heads"], ["标签", "文档数 ↓", "别名", ""])
-        self.assertEqual(out["single"], {"count": "1200", "cut": "先列出前 200 个；后面的用“找标签”找，或处理完点“重新检查”", "rows": 200})
+        self.assertEqual(out["single"], {"count": "1200", "cut": 0, "rows": 100})                 # 分页了（T51），不再“先列出前 200 个”
         self.assertEqual(out["page2"], {"head": singles[45:47], "pager": "共 1205 个 上一页 2 / 25 下一页"})
         self.assertEqual(out["byName"], {"head": ["Kubernetes", "PostgreSQL"], "th": "标签 ↑"})
         self.assertEqual(out["far"], "共 1 个")                                               # 按次数排在第 1205 名
@@ -1555,11 +1555,24 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["aliasMany"], "re、regex、regexp 等 4 个")
         # 在第 2 页去掉一个：还停在第 2 页
         self.assertEqual(out["stay"], {"gone": singles[45], "pager": "共 1204 个 上一页 2 / 25 下一页", "still": False})
-        self.assertNotIn(singles[45], self.tags_of_path(where[singles[45]]))
-        self.assertEqual(len(self.tags_of_path(where[singles[45]])), 19)
         # 第 2 页只有一个，去掉之后退到第 1 页
         self.assertEqual(out["stepFirst"], "共 51 个 上一页 1 / 2 下一页")
         self.assertEqual(out["back"], {"last": [step[-1]], "pager": "共 50 个", "rows": 50})
+        # “只用一次”分页（T51）
+        rem = [n for n in singles if n not in {singles[45], step[-1]}]
+        self.assertEqual(out["sp1"], {"rows": 100, "head": rem[0], "pager": f"共 {len(rem)} 个 上一页 1 / 12 下一页"})
+        self.assertEqual(out["sp2"], {"rows": 100, "head": rem[100], "picked": "已选 100 个"})      # 全选只选这一页
+        self.assertEqual(out["sp3"], {"head": rem[200], "bulkHidden": True, "allBox": False})        # 翻页后选中的清掉
+        self.assertEqual(out["sp3after"], {"pager": f"共 {len(rem) - 1} 个 上一页 3 / 12 下一页", "head": rem[201]})   # 去掉一个，停在这一页
+        rem.remove(rem[200])
+        self.assertEqual(out["lastPage"], {"pager": f"共 {len(rem)} 个 上一页 12 / 12 下一页", "rows": len(rem) - 1100})
+        self.assertEqual(out["backPage"], {"pager": "共 1100 个 上一页 11 / 11 下一页", "head": rem[1000], "rows": 100})   # 最后一页去空了，退一页
+        gone = set(singles) - set(rem[:1100])                                                       # 这一轮里去掉的：全部标签两个、只用一次 1 个 + 最后一页
+        self.assertEqual(len(gone), 2 + 1 + (len(rem) - 1100))
+        for rel in sorted(set(where.values())):                                                      # 每篇只少了去掉的那些，别的没动
+            self.assertEqual(self.tags_of_path(rel), [n for n in where if where[n] == rel and n not in gone], rel)
+        hits = [n for n in rem[:1100] if "x0" in n]
+        self.assertEqual(out["findFirst"], f"共 {len(hits)} 个" + (f" 上一页 1 / {-(-len(hits) // 100)} 下一页" if len(hits) > 100 else ""))
 
     def tags_of_path(self, rel):
         return pipeline.read_frontmatter(self.cfg.path("library") / rel)[0].get("tags") or []

@@ -2289,7 +2289,7 @@ async function Tags(page, param) {
   let checkQ = null, findTimer = 0;
   function sync() {
     const w = find.value.trim();
-    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) load();
+    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) { singleOffset = 0; picked.clear(); load(); }      // 换了词：回到第 1 页
     else if (tab === 'all' && (allQ !== w || allStale)) { if (allQ !== w) allOffset = 0; loadAll(); }
     else if (tab === 'alias') drawAlias();
   }
@@ -2409,13 +2409,16 @@ async function Tags(page, param) {
       h('button', { class: 'btn sm', 'data-act': 'next', disabled: cur >= pages, onclick: () => { allOffset += ALL_PAGE; loadAll(); } }, '下一页')] : []));
   }
   let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
-  let checkSeq = 0, chkLast = null;
+  let checkSeq = 0, chkLast = null, singleOffset = 0;
+  const SINGLE_PAGE = 100;                                  // “只用一次”每页 100 个（T51）：批量处理时一页能多选一些
   async function load(recheck) {
     const seq = ++checkSeq, w = find.value.trim();
     let chk;
-    try { chk = await api('GET', '/v1/admin/tags/check?limit=200' + (w ? '&q=' + encodeURIComponent(w) : '')); }
+    try { chk = await api('GET', `/v1/admin/tags/check?limit=200&singletons_limit=${SINGLE_PAGE}&singletons_offset=${singleOffset}` + (w ? '&q=' + encodeURIComponent(w) : '')); }
     catch (e) { if (seq === checkSeq) { errBox.hidden = false; fill(errBox, banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => load() }, '重试'))); } return; }
     if (seq !== checkSeq) return;             // 打字时先发的晚回来：丢掉
+    const sFound = chk.singletons_found ?? chk.singletons.length;
+    if (sFound && singleOffset >= sFound) { singleOffset = Math.floor((sFound - 1) / SINGLE_PAGE) * SINGLE_PAGE; return load(recheck); }   // 这一页去空了：退到上一页
     checkQ = w; chkLast = chk; errBox.hidden = true; errBox.replaceChildren();
     panels.dupes.dataset.q = panels.single.dataset.q = w;
     const dupes = chk.duplicates.slice().sort((a, b) => (ORDER[a.confidence] || 0) - (ORDER[b.confidence] || 0));
@@ -2518,9 +2521,14 @@ async function Tags(page, param) {
         cut(chk.duplicates.length, dupFound, '组') || h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), mergeAll),
       dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox]
         : w ? empty('search', `没有含“${w}”的疑似重复`, '', null, 'sm') : empty('okc', '没有疑似重复的标签', '', null, 'sm'));
-    fill(panels.single, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), singleFound ? h('span', { class: 'count' }, singleFound) : null, cut(chk.singletons.length, singleFound, '个')),
+    /* 分页（T51）：和全部标签一样“共 N 个 · 上一页 · x / y · 下一页”；多选只管这一页，翻页就清掉 */
+    const sPages = Math.ceil(singleFound / SINGLE_PAGE), sCur = Math.floor(singleOffset / SINGLE_PAGE) + 1;
+    const turn = d => { singleOffset += d * SINGLE_PAGE; picked.clear(); load(); };
+    const singlePager = h('div', { class: 'pager' }, `共 ${singleFound} 个`, ...(sPages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: sCur <= 1, onclick: () => turn(-1) }, '上一页'),
+      `${sCur} / ${sPages}`, h('button', { class: 'btn sm', 'data-act': 'next', disabled: sCur >= sPages, onclick: () => turn(1) }, '下一页')] : []));
+    fill(panels.single, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), singleFound ? h('span', { class: 'count' }, singleFound) : null),
       singles.length ? [bulk, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, allBox), h('th', {}, '标签 · 用在哪篇'), h('th', {}, ''))),
-        h('tbody', {}, singleRows))] : empty(w ? 'search' : '', w ? `没有含“${w}”的只用过一次的标签` : '没有只用过一次的标签', '', null, 'sm'));
+        h('tbody', {}, singleRows)), singlePager] : empty(w ? 'search' : '', w ? `没有含“${w}”的只用过一次的标签` : '没有只用过一次的标签', '', null, 'sm'));
     /* 数字块（全部的个数，不受截断和找标签影响）；点了切到对应的标签页 */
     const nAlias = Object.keys(chk.aliases || {}).length, nMine = (chk.recorded || []).length;
     const avg = chk.docs ? (chk.uses / chk.docs).toFixed(1).replace(/\.0$/, '') : '';

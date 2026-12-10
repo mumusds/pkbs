@@ -2443,6 +2443,8 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 | 查询参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `limit` | 整数 | 50 | 每个榜单最多多少项，夹到 1 到 500 |
+| `singletons_limit` | 整数 | 同 `limit` | 只管 `singletons`：这一页最多多少个，夹到 1 到 500〔T51〕 |
+| `singletons_offset` | 整数 | 0 | 只管 `singletons`：跳过前几个，用来翻页（顺序按名字）〔T51〕。负数当 0，超过 `singletons_found` 返回空列表。疑似重复不翻页，照旧按 `limit` 截 |
 | `q` | 字符串 | | 找标签〔T50〕：疑似重复只列有一个标签含这个词的组，只用过一次的按名字筛；比法和 `GET /v1/tags` 的 `q` 一样（不分大小写，全角半角算一样）。在截断前筛，所以排在 `limit` 后面的也找得到。不影响下面的 `*_total` 和记下的数量 |
 
 返回：
