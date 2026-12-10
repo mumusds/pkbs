@@ -255,7 +255,7 @@ Chromium 的 E1 到 E10、E12 用 Node 的 Playwright 脚本自动化（`tests/e
 
 ---
 
-## 11. 0.7.0 之后的改动（扩展 0.3.3）〔T30、T36、T38〕
+## 11. 0.8.0 的改动（扩展 0.3.3）〔T30、T36、T38〕
 
 GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页面上，整份文件在页面内嵌的 JSON 里（`script[type="application/json"]` 里的 `rawLines`）。`KB.capture` 现在和服务器（`kb/codeblocks.py: _github_blob`）取同一处：
 

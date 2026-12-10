@@ -1,6 +1,6 @@
 # 06 网页前端实现说明
 
-对象：要改 `kb/web/` 的 AI 开发者。本文描述代码现状（到 0.7.0；第 2 节点名的函数都能在 `kb/web/app.js` 或 `kb/web/rules.js` 里按名字搜到，`tests/test_docs.py` 会查）。第 8 节和第 10 节是 0.4–0.6 各版改了什么，都已实现，留着当记录。
+对象：要改 `kb/web/` 的 AI 开发者。本文描述代码现状（到 0.8.0；第 2 节点名的函数都能在 `kb/web/app.js` 或 `kb/web/rules.js` 里按名字搜到，`tests/test_docs.py` 会查）。第 8 节和第 10 节是 0.4–0.6 各版改了什么，都已实现，留着当记录。
 决定以 `docs/00-PLAN.md` 为准；界面规格以 `design/SPEC.md` 和样稿为准（`design/README.md` 是入口和改动清单，`design/tokens.css` 是变量和基础组件，样稿是 `design/home.html`、`design/mobile.html`、`design/admin.html`、`design/extension.html`，总览页 `design/index.html`）。
 
 文件一览（全部由 `kb/server.py` 的 `STATIC` 表按固定路径提供，没有目录遍历，没有其他静态文件）：
