@@ -2587,7 +2587,18 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 改法：`extension/manifest.firefox.json`；Chromium 的包不变。扩展版本仍是 0.3.3（还没发过）。
 - 测试：`tests/test_extension_build.py` 核对 Firefox 清单的 `gecko`；`web-ext lint` 那项（装了 `web-ext` 才跑）多核对：没有 `MISSING_DATA_COLLECTION_PERMISSIONS`，也没有和最低版本有关的警告。
 - 文档：07 第 5 节的表和第 6 节、扩展的 README、DEPLOY 5.3 和第 10 节、08 的 Firefox 清单一行、12。
-- 状态：未开始。
+- 状态：**完成**（2026-12-10）。
+  - 做了的：
+    1. `extension/manifest.firefox.json`：`gecko.strict_min_version` 128.0 → 140.0；加 `gecko.data_collection_permissions.required = ["websiteContent", "browsingActivity", "authenticationInfo"]`。Chromium 的清单和 `extension/manifest.json` 不变，扩展版本仍是 0.3.3。
+    2. 测试：`tests/test_extension_build.py` 的 Firefox 清单形状核对新的 `gecko`、没有 `gecko_android`；`web-ext lint` 那项（装了 `web-ext` 才跑）核对没有 `MISSING_DATA_COLLECTION_PERMISSIONS` 和 `KEY_FIREFOX_UNSUPPORTED_BY_MIN_VERSION`，其余警告只能是已知的两条。放到规格提交（`1491f72`）的旧清单上两项都失败。
+    3. 对照过：最低版本留在 128 时，`web-ext lint` 多一条 `KEY_FIREFOX_UNSUPPORTED_BY_MIN_VERSION`（桌面版 140 起才认这个键）。
+    4. 文档：07 第 5 节的表（多一行“会发出去的数据”）和第 6 节，扩展的 README（140 及以上、安装时会列出的三样），DEPLOY 5.3 和第 10 节，08 的 Firefox 清单一行，12，README“0.7.0 之后”。
+    - `make test` 1025 项通过。浏览器测试没有重跑：Chromium 的清单（测试加载的 `extension/manifest.json`）没变，T60 的全量浏览器测试用的就是同样的扩展代码。
+  - 和规格不同的：
+    - 规格写“没有和最低版本有关的警告”，实际还剩一条 `KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION`：安卓版 142 起才认这个声明，不写 `gecko_android` 时安卓的最低版本跟着桌面版是 140。消掉它要写 `gecko_android`，那等于声称支持安卓，而扩展用的右键菜单和小窗口安卓上没有、也没试过，所以不写，留着这条警告。测试里把它列为已知。
+  - 没验证的：
+    - 没有在真实的 Firefox 140 以上装过；临时载入时浏览器会不会显示同意提示、签名安装时提示长什么样，都没看到。
+    - `authenticationInfo` 放 `required` 是“宁可多声明”的取舍；Mozilla 的说明里没有讲端到端加密的数据怎么算，也没有讲发到用户自己的服务器怎么算，按字面（扩展之外处理的数据都算）声明了。
 
 ## 每个任务的完成定义
 

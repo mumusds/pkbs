@@ -78,7 +78,11 @@ class ExtensionBuildTest(unittest.TestCase):
                 self.assertEqual(z.read_bytes(), (Path(again) / z.name).read_bytes(), z.name)
 
     def test_firefox_manifest_shape(self):
-        self.assertEqual(self.mf["browser_specific_settings"]["gecko"], {"id": "kb@agent-kb.local", "strict_min_version": "128.0"})
+        # T61：写明会发出去的数据（页面内容、网址、保险箱的密文）；140 起浏览器自己请用户同意
+        self.assertEqual(self.mf["browser_specific_settings"]["gecko"], {
+            "id": "kb@agent-kb.local", "strict_min_version": "140.0",
+            "data_collection_permissions": {"required": ["websiteContent", "browsingActivity", "authenticationInfo"]}})
+        self.assertNotIn("gecko_android", self.mf["browser_specific_settings"])      # 不声称支持安卓：没有右键菜单和小窗口
         self.assertEqual(self.mf["background"], {"scripts": ["lib.js", "background.js"]})
         for cmd in self.mf["commands"].values():
             self.assertNotIn("global", cmd)
@@ -127,7 +131,13 @@ class ExtensionBuildTest(unittest.TestCase):
         if subprocess.run(["npx", "--no-install", "web-ext", "--version"], capture_output=True).returncode != 0:
             self.skipTest("没有装 web-ext：web-ext lint 未运行")
         p = subprocess.run(["npx", "--no-install", "web-ext", "lint", "-s", str(self.f), "--output", "json"], capture_output=True, text=True)
-        self.assertEqual(json.loads(p.stdout)["summary"]["errors"], 0, p.stdout[:2000])
+        res = json.loads(p.stdout)
+        self.assertEqual(res["summary"]["errors"], 0, p.stdout[:2000])
+        warned = {w["code"] for w in res["warnings"]}
+        self.assertNotIn("MISSING_DATA_COLLECTION_PERMISSIONS", warned)            # T61
+        self.assertNotIn("KEY_FIREFOX_UNSUPPORTED_BY_MIN_VERSION", warned)
+        # 剩下的两条是知道的：安卓 142 起才认这个键（我们不声称支持安卓）；lib.js 里图标表是写死的字符串
+        self.assertLessEqual(warned, {"KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION", "UNSAFE_VAR_ASSIGNMENT"}, p.stdout[:2000])
 
 
 if __name__ == "__main__":

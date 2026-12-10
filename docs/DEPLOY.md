@@ -543,7 +543,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 发布包的 `dist/` 里有 `kb-extension-chromium-0.3.3.zip` 和 `kb-extension-firefox-0.3.3.zip`（0.7.0 的发布包里是 0.3.2）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
-   Firefox（128 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
+   Firefox（140 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
 2. 在弹出的设置页里填中心机地址和一个 write 权限的令牌，点“保存并测试”，允许扩展访问该地址。
 3. 之后点工具栏图标或按 `Alt+Shift+K` 保存当前页面；先选中文字再点，只保存选中的部分。弹窗顶部切到“网址”只收藏链接。
 4. `Ctrl+Shift+9`（Firefox 是 `Alt+Shift+L`）调出一个输入框小窗口：里面是知识库的主页，用的是浏览器里网页的登录，第一次要在里面登录一次。`Alt+Shift+S` 不开弹窗直接保存选中的内容。
@@ -1112,7 +1112,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   - 0.6 的新画面（回顾、排行、网址列表、相关、回收站）：截图只有开发时对着样稿看过，没有人逐屏比对；真实手机上没有试
   - 从真实的 0.5.0 部署升级没有试过
 - 0.5.0 新增的部分：
-  - Firefox 的扩展包：没有在真实的 Firefox 里装过。`web-ext lint` 0.5.0 时没有运行，T48 跑过：没有错误，两条警告
+  - Firefox 的扩展包：没有在真实的 Firefox 里装过。`web-ext lint` 0.5.0 时没有运行，T48 跑过：没有错误，两条警告。T61 补上了数据收集声明、最低版本提到 140，之后还是两条警告：安卓 142 起才认这个声明（我们不声称支持安卓），`lib.js` 里写死的图标表用了 `innerHTML`
   - 扩展的工具栏按钮、右键菜单、快捷键（含全局快捷键）、权限弹窗：只在测试用的无头 Chromium 里通过直接调用处理函数验证过
   - 标签的别名表、体检阈值、“网址旁边的词认成标签”：只用人造数据测过
   - 网页和后台的新界面：截图未经人工比对；真实手机上没有试

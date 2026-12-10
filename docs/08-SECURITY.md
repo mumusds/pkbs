@@ -851,7 +851,7 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 | 存为网址 | 只发网址、标题、页面描述、正文前 1500 字和图标地址（WP5；`/v1/add` 顶层的 `page: {description, excerpt, icon}` 加 `describe: true`）。发之前在扩展里同样去掉脚本和样式；不发 Cookie、不发表单内容 |
 | 全局快捷键“调出输入框” | 用 `commands` 声明（不是权限）。打开小窗口用 `chrome.windows.create({type: "popup", url: <中心机首页>})`，不需要 `tabs` 权限。窗口里加载的就是中心机的网页，用网页自己的登录会话；**扩展不把令牌注入这个窗口**，不通过 URL 传令牌。因为首页有 `frame-ancestors 'none'`，不能用 iframe 嵌进扩展页面，只能开独立窗口 |
 | 快捷键的默认值 | 只给“建议键”，用户可以在浏览器里改；不要占用常见的系统或浏览器快捷键 |
-| Firefox 清单 | 一份源码出两个包（PLAN 的决定）。Firefox 包：`background` 用 `scripts` 数组；加 `browser_specific_settings.gecko.id` 和最低版本；权限集合与 Chromium 包**完全相同**，不因为兼容问题多要权限；`content_security_policy.extension_pages` 保留 `'wasm-unsafe-eval'`（保险箱页面要用）；过 `web-ext lint`。Firefox 没有 `chrome.storage.session` 的旧版本上，保险箱页面要么要求更高的最低版本，要么退化为“只在页面内存里保存密钥、关页面即锁”，**不能**退到 `storage.local` |
+| Firefox 清单 | 一份源码出两个包（PLAN 的决定）。Firefox 包：`background` 用 `scripts` 数组；加 `browser_specific_settings.gecko.id` 和最低版本（T61 起 140）；`gecko.data_collection_permissions` 如实写明发到中心机的数据（`websiteContent`、`browsingActivity`、`authenticationInfo`，07 第 5 节）；权限集合与 Chromium 包**完全相同**，不因为兼容问题多要权限；`content_security_policy.extension_pages` 保留 `'wasm-unsafe-eval'`（保险箱页面要用）；过 `web-ext lint`。Firefox 没有 `chrome.storage.session` 的旧版本上，保险箱页面要么要求更高的最低版本，要么退化为“只在页面内存里保存密钥、关页面即锁”，**不能**退到 `storage.local` |
 | 版本号和说明 | `manifest.json` 的 `version` 从 0.2.0 升到 0.3.0（0.4 发版时）；`description` 如实写功能。新增任何权限都要在 `extension/README.md` 和 `docs/07-EXTENSION.md` 里写明用途 |
 | 两端各实现一遍的代码块归一化（WP1） | 扩展端在页面里跑的函数（像现在的 `KB.capture`）会被序列化注入页面，只能读 DOM、返回数据，不能把页面里的字符串当代码执行，不能往页面里写东西 |
 | 令牌 | 继续只存在扩展存储里，只发给用户填的中心机地址（`KB.api`）。新增的任何请求都走 `KB.api`，`credentials: 'omit'` |

@@ -169,7 +169,8 @@ dist/
 | 差异点 | Chromium | Firefox |
 |---|---|---|
 | 后台脚本 | `"background": {"service_worker": "background.js"}`，在脚本里 `importScripts('lib.js')` | `"background": {"scripts": ["lib.js", "background.js"]}`；`background.js` 开头改成 `if (typeof importScripts === 'function') importScripts('lib.js');` |
-| 扩展 ID | 不需要 | `"browser_specific_settings": {"gecko": {"id": "kb@agent-kb.local", "strict_min_version": "128.0"}}` |
+| 扩展 ID | 不需要 | `"browser_specific_settings": {"gecko": {"id": "kb@agent-kb.local", "strict_min_version": "140.0", …}}`（T61 起 140，以前是 128） |
+| 会发出去的数据 | 不需要 | 〔T61〕`gecko.data_collection_permissions.required` 写 `websiteContent`（页面内容、选中的部分、图片）、`browsingActivity`（网址和标题）、`authenticationInfo`（保险箱，发出去的是密文）。Firefox 140 起安装时由浏览器列出来请用户同意；更早的版本要扩展自己做同意界面，所以最低版本提到 140。保险箱那项放 `required` 不放 `optional`：放 `optional` 要另做“同意后才能用保险箱”的按钮，这里没有 Firefox 测不了；宁可多声明。不写 `gecko_android`（不声称支持安卓：没有右键菜单和小窗口）。依据：Mozilla 的 [内置同意说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) |
 | 全局快捷键 | 支持 | 不支持，去掉 `global` |
 | API 命名空间 | `chrome.*`（返回 Promise） | `chrome.*` 在 MV3 下同样可用并返回 Promise；代码里只用 `chrome.*`，不引入 polyfill |
 | 可选的站点权限 | `optional_host_permissions` | 128 起支持同名字段 |
@@ -190,7 +191,7 @@ dist/
 | `contextMenus` | 右键菜单 | |
 | 可选站点权限 | 只申请中心机那一个地址 | 在设置页点“保存并测试”时申请 |
 
-不新增任何权限。`windows.create` 不需要权限。
+不新增任何权限。`windows.create` 不需要权限。Firefox 包另外写明会发出去的数据（第 5 节的表，T61），那不是权限，是给用户看的声明。
 
 ## 7. 验收
 
