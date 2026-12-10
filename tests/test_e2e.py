@@ -1370,12 +1370,63 @@ class AdminE2E(HomeCase):
         self.assertEqual(T.recorded_aliases(self.store), {})                         # 合并时记下的那条删掉了
         self.assertEqual((out["removeLabel"], out["removeArmed"], out["removeDialogs"]), ("去掉", "确认去掉，改 1 篇", 0))
         self.assertIn("solid", out["removeSolid"].split())
-        self.assertIn("没有这个标签", out["removeEmpty"])
+        self.assertIn("没有含“只用一次的”的标签", out["removeEmpty"])
         self.assertEqual(self.tags_of(ids[6]), [])                                   # 文档上真的去掉了
         self.assertEqual(out["jump"], {"hash": "#/admin/items//PostgreSQL", "filter": "PostgreSQL"})
         self.assertEqual(len(json.loads(self.store.meta_get("tags_not_dup") or "[]")), 1)
         code, r, _ = self.call("GET", "/v1/admin/items?q=PostgreSQL", token="admin")   # 筛选词是标签名：用了它的文档列出来
         self.assertEqual((code, sorted(x["id"] for x in r["items"])), (200, sorted(ids[:3])))
+
+    def test_tags_tabs(self):
+        """T50：数字块加标签页。期望值从接口取，看网页显示的和接口一致。"""
+        import unicodedata
+        self.seed_tags()
+        word, alias_word, none = "gra", "postgres", "zzzz不存在"
+        out = self.run_case("tags_tabs", as_="admin", viewport={"width": 1280, "height": 900}, word=word, aliasWord=alias_word, none=none)
+        chk = self.call("GET", "/v1/admin/tags/check?limit=200", token="admin")[1]
+        n_alias = len(chk["aliases"])
+        avg = f"{chk['uses'] / chk['docs']:.1f}".removesuffix(".0")
+        self.assertEqual(chk["duplicates_total"], 3)
+        self.assertEqual(out["tiles"], [
+            {"tab": "all", "l": "标签", "n": str(chk["total"]), "help": f"平均每篇 {avg} 个", "warn": False},
+            {"tab": "dupes", "l": "疑似重复", "n": "3 组", "help": f"涉及 {chk['duplicates_tags']} 个标签", "warn": True},
+            {"tab": "single", "l": "只用过一次", "n": f"{chk['singletons_total']} 个", "help": f"占 {round(chk['singletons_total'] / chk['total'] * 100)}%", "warn": False},
+            {"tab": "alias", "l": "别名", "n": f"{n_alias} 条", "help": "其中合并时记下的 0 条", "warn": False}])
+        self.assertEqual(chk["duplicates_tags"], 6)                                     # terraform/terrafrom、ansible/ansibel、grafana/grafanna
+        self.assertEqual(out["tabs"], [["dupes", "疑似重复3", "count warn"], ["single", f"只用一次{chk['singletons_total']}", "count"],
+                                       ["all", f"全部标签{chk['total']}", "count"], ["alias", f"别名表{n_alias}", "count"]])
+
+        def st(tab, hash_=None, focus=""):
+            return {"shown": ["tags-" + tab], "selected": [tab], "hash": hash_ or "#/admin/tags/" + tab, "focus": focus}
+        self.assertEqual(out["first"], st("dupes", "#/admin/tags"))                     # 默认疑似重复；地址没动
+        self.assertEqual(out["recheck"], [1, 0])                                         # 重新检查只在工具行
+        self.assertEqual(out["byTile"], st("single"))
+        self.assertEqual(out["keys"], [st("all", focus="tags-tab-all"), st("alias", focus="tags-tab-alias"),
+                                       st("dupes", focus="tags-tab-dupes"), st("alias", focus="tags-tab-alias")])
+        self.assertEqual(out["byTab"], st("single", focus="tags-tab-single"))
+        self.assertTrue(out["same"])                                                     # 换标签页没有重画整页
+        self.assertEqual(out["reload"], st("single"))                                    # 刷新后还在这一页
+        # 找标签：每个标签页各按自己的接口找，换标签页时带着
+        found = self.call("GET", f"/v1/admin/tags/check?limit=200&q={word}", token="admin")[1]
+        self.assertEqual(out["find"]["single"], [t["name"] for t in found["singletons"]])
+        self.assertEqual(out["find"]["count"], str(found["singletons_found"]))
+        self.assertEqual(out["find"]["single"], ["grafanna"])
+        self.assertEqual(sorted(map(sorted, out["find"]["dupes"])), [["grafana", "grafanna"]])
+        self.assertEqual(out["find"]["all"], [t["name"] for t in self.call("GET", f"/v1/tags?q={word}&limit=50", token="admin")[1]["tags"]])
+        self.assertEqual(out["find"]["all"], ["grafana", "grafanna"])
+
+        def alias_hits(w):
+            return sorted(a for a, t in chk["aliases"].items() if w in a or w in unicodedata.normalize("NFKC", t).lower())
+        self.assertEqual(sorted(out["find"]["alias"]), alias_hits(word))
+        self.assertEqual(out["find"]["tiles"], [x["n"] for x in out["tiles"]])          # 数字块不跟着变
+        self.assertEqual(sorted(out["aliasFound"]), alias_hits(alias_word))             # 内置的也列出来
+        self.assertGreaterEqual(len(out["aliasFound"]), 3)
+        self.assertEqual(out["aliasCleared"], [[], 1])                                   # 清空后照旧收起
+        self.assertIn(f"没有含“{none}”的疑似重复", out["none"]["dupes"])
+        self.assertIn(f"没有含“{none}”的只用过一次的标签", out["none"]["single"])
+        self.assertIn(f"没有含“{none}”的标签", out["none"]["all"])
+        self.assertIn(f"没有含“{none}”的别名", out["none"]["alias"])
+        self.assertTrue(out["narrow"]["overflow"])
 
     def test_tags_bulk(self):
         """T45：“只用过一次”多选后按建议并入、从文档上去掉。"""
@@ -1485,7 +1536,7 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["first"]["pager"], "共 1205 个 上一页 1 / 25 下一页")
         self.assertEqual(out["first"]["sortOn"], "count")
         self.assertEqual(out["first"]["heads"], ["标签", "文档数 ↓", "别名", ""])
-        self.assertEqual(out["single"], {"count": "1200", "cut": "先列出前 200 个，处理完点“重新检查”看下一批", "rows": 200})
+        self.assertEqual(out["single"], {"count": "1200", "cut": "先列出前 200 个；后面的用“找标签”找，或处理完点“重新检查”", "rows": 200})
         self.assertEqual(out["page2"], {"head": singles[45:47], "pager": "共 1205 个 上一页 2 / 25 下一页"})
         self.assertEqual(out["byName"], {"head": ["Kubernetes", "PostgreSQL"], "th": "标签 ↑"})
         self.assertEqual(out["far"], "共 1 个")                                               # 按次数排在第 1205 名
@@ -1498,6 +1549,9 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["renamed"], "2 篇")
         self.assertEqual(self.tags_of_path("dev/k-0.md"), ["Kubernetes", "PostgreSQL", "新名字", "正则表达式"])
         self.assertEqual(out["recheck"], "检查完了：0 组疑似重复，1200 个只用过一次。")
+        # 排在 200 名以后的只用过一次，用找标签找得到（T50）；数字块、标签页上的数字照旧是全部的
+        self.assertEqual(out["singleFar"], {"rows": [singles[-1]], "count": "1", "cut": 0, "tile": "1200 个", "tab": "1200"})
+        self.assertEqual(out["singleShare"], "占 99%")                                  # 1200 / 1205：不是全部就不说 100%
         self.assertEqual(out["aliasMany"], "re、regex、regexp 等 4 个")
         # 在第 2 页去掉一个：还停在第 2 页
         self.assertEqual(out["stay"], {"gone": singles[45], "pager": "共 1204 个 上一页 2 / 25 下一页", "still": False})

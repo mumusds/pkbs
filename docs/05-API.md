@@ -2443,15 +2443,21 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 | 查询参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `limit` | 整数 | 50 | 每个榜单最多多少项，夹到 1 到 500 |
+| `q` | 字符串 | | 找标签〔T50〕：疑似重复只列有一个标签含这个词的组，只用过一次的按名字筛；比法和 `GET /v1/tags` 的 `q` 一样（不分大小写，全角半角算一样）。在截断前筛，所以排在 `limit` 后面的也找得到。不影响下面的 `*_total` 和记下的数量 |
 
 返回：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `total` | 整数 | 不同标签的总数 |
+| `docs` | 整数 | 算了多少篇文档（没有标签的也算；清单和网址文档不算）〔T50〕 |
+| `uses` | 整数 | 标签一共用了多少次（每篇每个标签算一次）；`uses / docs` 是平均每篇几个〔T50〕 |
 | `duplicates` | 数组 | 疑似重复的组，每项见下 |
-| `duplicates_total` | 整数 | 疑似重复一共多少组，不受 `limit` 截断〔T49〕 |
-| `singletons_total` | 整数 | 只用过一次的一共多少个，不受 `limit` 截断〔T49〕 |
+| `duplicates_total` | 整数 | 疑似重复一共多少组，不受 `limit` 截断，也不受 `q` 影响〔T49〕 |
+| `singletons_total` | 整数 | 只用过一次的一共多少个，不受 `limit` 截断，也不受 `q` 影响〔T49〕 |
+| `duplicates_found` | 整数 | 按 `q` 筛出来多少组（截断前）；没给 `q` 时等于 `duplicates_total`〔T50〕 |
+| `singletons_found` | 整数 | 按 `q` 筛出来多少个（截断前）；没给 `q` 时等于 `singletons_total`〔T50〕 |
+| `duplicates_tags` | 整数 | 疑似重复一共涉及多少个不同的标签（全部的组，不受 `q`、`limit` 影响）〔T50〕 |
 | `singletons` | 数组 | 只用过一次的标签。每项 `{name, id, title, suggest}`：`id` 和 `title` 是用它的那篇文档；`suggest` 是最接近的已有标签（`kb/tags.py` 的候选算法算的），没有就是空串，界面不显示建议 |
 | `aliases` | 对象 | 当前生效的别名表：`{<别名>: <正名>}`，三个来源合并之后的 |
 | `recorded` | 字符串数组 | `aliases` 里哪些别名是合并时记下的（存在状态库里，可以用 `DELETE /v1/admin/tags/alias` 删）；其余来自 `kb.toml` 或内置，删不了 |
@@ -2477,7 +2483,8 @@ curl -s $KB/v1/admin/tags/check -H "Authorization: Bearer $KB_TOKEN"
  "duplicates": [{"tags": [{"name": "k8s", "count": 14, "user": 3}, {"name": "K8S", "count": 2, "user": 0}],
                  "suggest": "k8s", "rule": "R1", "confidence": "sure", "reason": "只差大小写"}],
  "singletons": [{"name": "临时笔记", "id": "c0ffee1234", "title": "示例", "suggest": ""}],
- "duplicates_total": 1, "singletons_total": 1,
+ "duplicates_total": 1, "singletons_total": 1, "duplicates_found": 1, "singletons_found": 1,
+ "duplicates_tags": 2, "docs": 40, "uses": 164,
  "aliases": {"kubernetes": "k8s", "js": "javascript"}, "recorded": ["kubernetes"]}
 ```
 

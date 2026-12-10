@@ -257,7 +257,7 @@
 .tile:hover { border-color: var(--border-strong); text-decoration: none; }
 .tile .l { font-size: var(--fs-sm); color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .tile .n { font-size: var(--fs-2xl); font-weight: var(--fw-bold); line-height: 1.25; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
-.tile .help { font-size: var(--fs-xs); margin-top: 2px; }
+.tile .help, .card.tile > .help { font-size: var(--fs-xs); margin-top: 2px; padding: 0; }     /* 数字块也是 .card：不要 .card > .help 的内边距（T50） */
 .tile.warn .n { color: var(--warn); } .tile.bad .n { color: var(--bad); }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .cols.c32 { grid-template-columns: 3fr 2fr; }

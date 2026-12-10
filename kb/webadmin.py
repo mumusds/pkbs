@@ -529,8 +529,16 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         res = T.check(cfg, idx)
         if who["allow_private"]:                            # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
             T.record_check(store, res)
-        return {"total": len(idx.tags), "duplicates": res["duplicates"][:limit], "singletons": res["singletons"][:limit],
-                "duplicates_total": len(res["duplicates"]), "singletons_total": len(res["singletons"]),     # 截断前的个数（T49）
+        dupes, singles = res["duplicates"], res["singletons"]
+        word = T.alias_key(q.get("q") or "")                # 和 GET /v1/tags 的 q 一样比
+        if word:                                            # 找标签（T50）：截断前筛，只用过一次的超过 limit 个时后面的也找得到
+            dupes = [g for g in dupes if any(word in T.alias_key(t["name"]) for t in g["tags"])]
+            singles = [t for t in singles if word in T.alias_key(t["name"])]
+        return {"total": len(idx.tags), "duplicates": dupes[:limit], "singletons": singles[:limit],
+                "duplicates_total": len(res["duplicates"]), "singletons_total": len(res["singletons"]),     # 截断前、筛之前的个数（T49）
+                "duplicates_found": len(dupes), "singletons_found": len(singles),                           # 筛出来的个数（T50）
+                "duplicates_tags": len({t["name"] for g in res["duplicates"] for t in g["tags"]}),
+                "docs": len(idx.docs), "uses": sum(t.count for t in idx.tags.values()),
                 "aliases": dict(sorted(idx.aliases.items())), "recorded": sorted(T.recorded_aliases(store))}
     if path == "tags/merge" and method == "POST":
         src = body.get("from")

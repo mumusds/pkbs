@@ -7,6 +7,13 @@ const go = async (page, job, hash, sel) => {
   await page.waitForSelector(sel);
 };
 
+/* 标签页（T50）：切到某个标签页；找标签，等那张卡片按这个词读完（卡片上的 data-q） */
+const tagTab = async (page, k) => { await page.click(`#tags-tab-${k}`); await page.waitForSelector(`#tags-${k}:not([hidden])`); };
+const tagFind = async (page, k, w) => {
+  await page.fill('#tags-find', w);
+  await page.waitForFunction(([k, w]) => document.getElementById('tags-' + k).dataset.q === w, [k, w]);
+};
+
 const CASES = {
   /* 每一页都能打开、没有脚本错误；导航、概览的“需要处理” */
   async tour(page, job) {
@@ -19,7 +26,7 @@ const CASES = {
     out.todos = await page.locator('#todo-card .todo').evaluateAll(xs => xs.map(x => x.textContent));
     out.title = await page.textContent('.main-head h2');
     await shot(page, job, 'admin-overview', true);
-    for (const [hash, sel, name] of [['/pending', '.split .table tr.click', 'pending'], ['/items', '.split .table tr.click', 'items'], ['/tags', '#tags-all tbody tr', 'tags'],
+    for (const [hash, sel, name] of [['/pending', '.split .table tr.click', 'pending'], ['/items', '.split .table tr.click', 'items'], ['/tags', '#tags-tiles .tile', 'tags'],
       ['/cats', '#cat-suggestions .sugg', 'cats'], ['/tasks', '.page .card', 'tasks'], ['/stats', '.llm-usage', 'stats'], ['/tokens', '.page .table', 'tokens'], ['/system', '.sysrow', 'system']]) {
       await go(page, job, hash, sel);
       out.pages[name] = { title: await page.textContent('.main-head h2'), h2s: await page.locator('.page h2').count(), overflow: await noOverflow(page) };
@@ -104,7 +111,8 @@ const CASES = {
     // 别名表里多了合并时记下的一条，可以删
     out.aliasRows = await page.locator('#tags-alias tbody tr').evaluateAll(xs => xs.map(x => x.textContent));
     // 手动并入：对话框里先算篇数，再确认；不记别名
-    await page.fill('#tags-all input[type=search]', job.manual);
+    await tagTab(page, 'all');
+    await tagFind(page, 'all', job.manual);
     await page.locator(`#tags-all tr[data-tag="${job.manual}"] [data-act=into]`).click();
     await page.waitForSelector('.overlay .dialog');
     await page.fill('.overlay .dialog .tagbox input', job.manualTo);
@@ -117,6 +125,8 @@ const CASES = {
     await page.waitForSelector('.overlay', { state: 'detached' });
     await page.waitForFunction(t => !document.querySelector(`#tags-all tr[data-tag="${t}"]`), job.manual);
     // 删一条合并时记下的别名
+    await page.fill('#tags-find', '');
+    await tagTab(page, 'alias');
     const del = page.locator('#tags-alias [data-act=unalias]').first();
     out.canDeleteAlias = await del.count();
     if (out.canDeleteAlias) {
@@ -131,7 +141,8 @@ const CASES = {
     }
     // 去掉（T42）：也是就地确认，不弹对话框；改完这一行没了
     if (job.remove) {
-      await page.fill('#tags-all input[type=search]', job.remove);
+      await tagTab(page, 'all');
+      await tagFind(page, 'all', job.remove);
       const sel = `#tags-all tr[data-tag="${job.remove}"] [data-act=remove]`;
       out.removeLabel = await page.textContent(sel);
       await page.click(sel);
@@ -145,10 +156,76 @@ const CASES = {
       out.removeEmpty = await page.textContent('#tags-all tbody');
     }
     // 看文档：跳到“全部内容”，筛选框里填好标签名
-    await page.fill('#tags-all input[type=search]', job.manualTo);
+    await tagTab(page, 'all');
+    await tagFind(page, 'all', job.manualTo);
     await page.locator(`#tags-all tr[data-tag="${job.manualTo}"] [data-act=docs]`).click();
+    await page.waitForSelector('#tags-find', { state: 'detached' });             // 标签页自己也有搜索框：等它走了再读“全部内容”的
     await page.waitForSelector('.toolbar input[type=search], .page input[type=search]');
     out.jump = { hash: await page.evaluate(() => decodeURIComponent(location.hash)), filter: await page.inputValue('.page input[type=search]') };
+    return out;
+  },
+
+  /* 数字块加标签页（T50）：数字块、切标签页（点数字块、点标签页、方向键）、地址里的标签页、找标签跟着标签页走、重新检查在工具行 */
+  async tags_tabs(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-tiles .tile');
+    const state = () => page.evaluate(() => ({
+      shown: [...document.querySelectorAll('[role=tabpanel]')].filter(p => !p.hidden).map(p => p.id),
+      selected: [...document.querySelectorAll('#tags-tools [role=tab]')].filter(b => b.getAttribute('aria-selected') === 'true').map(b => b.dataset.tab),
+      hash: location.hash, focus: document.activeElement.id || '' }));
+    out.tiles = await page.locator('#tags-tiles .tile').evaluateAll(xs => xs.map(x => ({ tab: x.dataset.tab, l: x.querySelector('.l').textContent, n: x.querySelector('.n').textContent,
+      help: x.querySelector('.help').textContent, warn: x.classList.contains('warn') })));
+    out.tabs = await page.locator('#tags-tools [role=tab]').evaluateAll(xs => xs.map(x => [x.dataset.tab, x.textContent, x.querySelector('.count').className]));
+    out.first = await state();
+    out.recheck = [await page.locator('#tags-tools [data-act=recheck]').count(), await page.locator('[role=tabpanel] [data-act=recheck]').count()];
+    await shot(page, job, 'admin-tags-tabs', true);
+    // 点数字块：切到对应的标签页，地址跟着变，没有重画整页
+    await page.evaluate(() => { document.getElementById('tags-tiles').__same = 1; });     // 整页重画过的话，这个元素就换了
+    await page.click('#tags-tiles [data-tab=single]');
+    out.byTile = await state();
+    // 方向键：右、右、右（回到第一个）、左
+    await page.focus('#tags-tab-single');
+    out.keys = [];
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) { await page.keyboard.press(k); out.keys.push(await state()); }
+    await page.click('#tags-tab-single');
+    out.byTab = await state();
+    out.same = await page.evaluate(() => document.getElementById('tags-tiles').__same === 1);
+    // 刷新：还在“只用一次”
+    await page.reload();
+    await page.waitForSelector('#tags-single tbody tr');
+    out.reload = await state();
+    // 找标签：在“只用一次”里找，换到别的标签页时带着
+    const rows = (k, attr) => page.locator(`#tags-${k} [data-${attr}]`).evaluateAll((xs, a) => xs.map(x => x.dataset[a]), attr);
+    await tagFind(page, 'single', job.word);
+    out.find = { single: await rows('single', 'tag'), count: await page.textContent('#tags-single .card-head .count') };
+    await tagTab(page, 'dupes');
+    await page.waitForFunction(w => document.getElementById('tags-dupes').dataset.q === w, job.word);
+    out.find.dupes = await page.locator('#tags-dupes .dupe').evaluateAll(xs => xs.map(x => [...x.querySelectorAll('.pick-tag input')].map(i => i.value)));
+    await tagTab(page, 'all');
+    await page.waitForFunction(w => document.getElementById('tags-all').dataset.q === w, job.word);
+    out.find.all = await rows('all', 'tag');
+    await tagTab(page, 'alias');
+    out.find.alias = await rows('alias', 'alias');
+    out.find.tiles = await page.locator('#tags-tiles .tile .n').allTextContents();           // 数字块不跟着找标签变
+    // 别名表：找的时候配置和内置的一起列；清空后又收起来
+    await tagFind(page, 'alias', job.aliasWord);
+    out.aliasFound = await rows('alias', 'alias');
+    await tagFind(page, 'alias', '');
+    out.aliasCleared = [await rows('alias', 'alias'), await page.locator('#tags-alias [data-act=more-alias]').count()];
+    // 没找到
+    out.none = {};
+    for (const k of ['dupes', 'single', 'all', 'alias']) {
+      await tagTab(page, k);
+      await tagFind(page, k, job.none);
+      out.none[k] = (await page.textContent(`#tags-${k}`)).trim();
+    }
+    await tagFind(page, 'alias', '');
+    // 后台最窄的 1000 像素：工具行放得下或者折行，没有横向滚动
+    await tagTab(page, 'dupes');
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await page.waitForTimeout(200);
+    out.narrow = { overflow: await noOverflow(page), tools: await page.evaluate(() => { const t = document.getElementById('tags-tools').getBoundingClientRect(); return t.height; }) };
+    await shot(page, job, 'admin-tags-tabs-1000', true);
     return out;
   },
 
@@ -197,7 +274,7 @@ const CASES = {
     out.after = [await page.locator(`${D} .dupe`).evaluateAll(xs => xs.map(x => x.dataset.conf)), await page.locator(`${D} [data-act=merge-all]`).count()];
     out.nav = await page.evaluate(() => { const c = document.getElementById('tags-count'); return c ? [c.textContent, c.hidden] : null; });
     // 重新检查
-    await page.click(`${D} [data-act=recheck]`);
+    await page.click('#tags-tools [data-act=recheck]');
     await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.includes('检查完了')));
     out.recheck = await page.locator('.toast', { hasText: '检查完了' }).last().textContent();
     return out;
@@ -206,7 +283,7 @@ const CASES = {
   /* “只用过一次”超过 50 个（T45 欠的）：批量去掉分两次调接口，篇数加在一起 */
   async tags_bulk_many(page, job) {
     const out = {};
-    await go(page, job, '/tags', '#tags-single tbody tr');
+    await go(page, job, '/tags/single', '#tags-single tbody tr');
     const S = '#tags-single';
     out.rows = await page.locator(`${S} tbody tr`).count();
     const calls = [];
@@ -227,10 +304,10 @@ const CASES = {
   async tags_big(page, job) {
     const out = {};
     const A = '#tags-all';
-    await go(page, job, '/tags', `${A} tbody tr[data-tag]`);
+    await go(page, job, '/tags/all', `${A} tbody tr[data-tag]`);
     const names = () => page.locator(`${A} tbody tr[data-tag]`).evaluateAll(xs => xs.map(x => x.dataset.tag));
     const pager = () => page.evaluate(s => [...document.querySelector(s + ' .pager').childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), A);
-    const only = async t => { await page.fill(`${A} input[type=search]`, t);
+    const only = async t => { await page.fill('#tags-find', t);
       await page.waitForFunction(([s, t]) => [...document.querySelectorAll(s + ' tbody tr[data-tag]')].map(x => x.dataset.tag).join('|') === t, [A, t]); };
     const n0 = await names();
     out.first = { rows: n0.length, head: n0.slice(0, 2), pager: await pager(), sortOn: await page.getAttribute(`${A} th.sortable.on`, 'data-sort'),
@@ -272,14 +349,21 @@ const CASES = {
     out.renameArmed = await page.textContent('.overlay .dialog .actions .btn.primary');
     await page.click('.overlay .dialog .actions .btn.primary');
     await page.waitForSelector('.overlay', { state: 'detached' });
-    await page.waitForFunction(s => /没有这个标签/.test(document.querySelector(s + ' tbody').textContent), A);
+    await page.waitForFunction(s => /没有含/.test(document.querySelector(s + ' tbody').textContent), A);
     out.renameToast = await page.locator('.toast').last().textContent();
     await only(job.renameTo);
     out.renamed = await page.textContent(`${A} tr[data-tag="${job.renameTo}"] td.num`);
     // 重新检查：提示里是总数
-    await page.click('#tags-dupes [data-act=recheck]');
+    await page.click('#tags-tools [data-act=recheck]');
     await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => /检查完了/.test(t.textContent)));
     out.recheck = await page.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).find(t => /检查完了/.test(t)));
+    // 只用过一次超过 200 个：排在 200 名以后的，用“找标签”找得到（T50）
+    await tagTab(page, 'single');
+    await tagFind(page, 'single', job.far);
+    out.singleFar = { rows: await page.locator('#tags-single tbody tr').evaluateAll(xs => xs.map(x => x.dataset.tag)), count: await page.textContent('#tags-single .card-head .count'),
+      cut: await page.locator('#tags-single [data-cut]').count(), tile: await page.textContent('#tags-tiles [data-tab=single] .n'), tab: await page.textContent('#tags-tab-single .count') };
+    out.singleShare = await page.textContent('#tags-tiles [data-tab=single] .help');
+    await tagTab(page, 'all');
     // 别名多于 3 个：列 3 个，后面写“等 N 个”
     await only(job.many);
     out.aliasMany = await page.textContent(`${A} tr[data-tag="${job.many}"] td.aliases`);
@@ -287,7 +371,7 @@ const CASES = {
     const drop = async t => { const b = `${A} tr[data-tag="${t}"] [data-act=remove]`;
       await page.click(b); await page.waitForFunction(b => /确认去掉/.test(document.querySelector(b).textContent), b); await page.click(b); };
     // 去掉之后停在原来那一页
-    await page.fill(`${A} input[type=search]`, '');
+    await page.fill('#tags-find', '');
     await total(job.total);
     await page.click(`${A} th[data-sort=count]`);                              // 前面换成了按名字排，换回来
     await page.waitForFunction(s => document.querySelector(s + ' th.sortable.on').dataset.sort === 'count', A);
@@ -298,7 +382,7 @@ const CASES = {
     await total(job.total - 1);
     out.stay = { gone, pager: await pager(), still: (await names()).includes(gone) };
     // 这一页空了：退到上一页
-    await page.fill(`${A} input[type=search]`, job.step);
+    await page.fill('#tags-find', job.step);
     await page.waitForFunction(s => /^共 \d+ 个上一页1 \//.test(document.querySelector(s + ' .pager').textContent), A);
     out.stepFirst = await pager();
     await page.click(`${A} [data-act=next]`);
@@ -313,7 +397,7 @@ const CASES = {
   /* “只用过一次”的多选和批量（T45）：按建议并入、从文档上去掉，都是就地确认 */
   async tags_bulk(page, job) {
     const out = {};
-    await go(page, job, '/tags', '#tags-single tbody tr');
+    await go(page, job, '/tags/single', '#tags-single tbody tr');
     const S = '#tags-single';
     const names = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.map(x => x.dataset.tag));
     const picked = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.filter(x => x.querySelector('td.pick input').checked).map(x => x.dataset.tag));
