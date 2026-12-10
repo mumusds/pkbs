@@ -600,8 +600,30 @@ class ExtensionE2E(ServerCase):
         self.assertNotEqual(out["newGroups"], out["groups"])
         self.assertIn("公钥和你的私钥对不上", out["warn"])
         self.assertEqual((out["warnHasClose"], out["warnAfterEsc"]), (False, True))
+        # T60：只换存入用的顶层 pubkey 时，没解锁不让存，一个 POST 都不发；解锁后也有警告（以前只比记录里的）
+        self.assertIn("和这台设备记下的不一样", out["topAddState"])
+        self.assertIn("先解锁再存", out["topAddMsg"])
+        self.assertEqual((out["topPosts"], out["topWarn"]), (0, True))
+        self.assertEqual([r["label"] for r in self.store.vault_items()], ["路由器"])
         dump = b"".join(f.read_bytes() for f in self.root.rglob("*") if f.is_file() and f.stat().st_size < 5_000_000)
         self.assertNotIn(b"correct-horse-battery", dump)             # 服务器上只有密文
+
+    def test_vault_pin_first_use(self):
+        """T60：保险箱是命令行建的。第一次没解锁存入时记下中心机给的公钥；之后公钥被换，没解锁就不让存。"""
+        from kb import vault
+        rec, _, keys = vault.create("first-password-1")
+        self.assertEqual(self.call("POST", "/v1/vault/init", rec)[0], 200)
+        out, _ = self.run_case("vault_pin")
+        self.assertIsNone(out["pinBefore"])
+        self.assertIn("没解锁也能存", out["stateBefore"])
+        self.assertEqual(out["okMsg"], "已加密保存。")
+        self.assertEqual(out["pinAfter"], {self.base: rec["pubkey"]})
+        self.assertIn("和这台设备记下的不一样", out["stateSwapped"])
+        self.assertIn("先解锁再存", out["refused"])
+        self.assertEqual((out["posts"], out["pinEnd"]), (1, {self.base: rec["pubkey"]}))
+        [row] = self.store.vault_items()
+        self.assertEqual((row["label"], row["wrap"]), ("第一条", "seal"))
+        self.assertEqual(vault.decrypt(keys, vault.get(self.store, row["id"])), "one")
 
 
 def cn_date(iso: str) -> str:

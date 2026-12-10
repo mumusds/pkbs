@@ -154,7 +154,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `mirror.py` | Git 镜像：中心机导出推送，客户端拉取建索引 | `publish`、`pull`、`maybe_pull`、`ensure_index`、`repo_dir`、`mirror_dir`、`state` | `config search` |
 | `backup.py` | 备份、写完自动验证、恢复 | `create`、`verify`、`restore`、`due`、`last`、`backup_dir` | `config search store`；延迟 `pipeline vault` |
 | `remind.py` | 提醒：中文时间解析、重复规则、推送 | `parse`、`create`、`act`、`listing`、`next_due`、`push`、`tick`、`webhook`、`client_tz` | `config search store` |
-| `vault.py` | 保险箱。上半：服务端只做格式校验和密文存取；下半：命令行的加解密（需 PyNaCl） | 服务端 `status init rekey items get put delete`；命令行 `create unlock rewrap new_recovery new_id seal encrypt decrypt` | `search store` |
+| `vault.py` | 保险箱。上半：服务端只做格式校验和密文存取；下半：命令行的加解密（需 PyNaCl） | 服务端 `status init rekey items get put delete`；命令行 `create unlock rewrap new_recovery new_id seal encrypt decrypt pubkey_of fingerprint` | `search store` |
 | `mcp.py` | MCP（JSON-RPC 2.0）：四个只读工具 | `handle`、`Backend`、`local_backend`、`serve_stdio`、`INSTRUCTIONS`、`PROTOCOLS` | `search`；延迟 `client config mirror related` |
 | `stats.py` | 从 `.kb/queries.jsonl` 算查询统计 | `compute`、`records`、`pairs`、`format_stats` | `config` |
 | `evalset.py` | 检索评测集和评测运行 | `load`、`save`、`add`、`suggest`、`run`、`previous`、`format_report` | `config search stats` |
@@ -189,7 +189,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `background.js` | 后台脚本：右键菜单、快捷键，结果显示在图标角标 |
 | `popup.html` / `popup.js` | 弹窗：“文章 \| 网址”两段切换、备注、分类、标签、待看、私密、只保存选中的部分；提交 `POST /v1/add {async: true}` 后轮询 `/v1/jobs/<任务号>` |
 | `options.html` / `options.js` | 设置页：中心机地址和令牌，申请该地址的主机权限 |
-| `vault.html` / `vaultpage.js` | 保险箱页面：解锁后的密钥只放 `chrome.storage.session`，15 分钟自动锁 |
+| `vault.html` / `vaultpage.js` | 保险箱页面：解锁后的密钥只放 `chrome.storage.session`，15 分钟自动锁；公钥记在 `chrome.storage.local` 的 `vaultPins`（T60） |
 | `vault.js`、`sodium.js` | `kb/web/` 里同名文件的副本（`make sync`） |
 | `tokens.css`、`ui.css` | 样式，由 `design/tokens.css`、`design/ext.css` 复制过来（`make sync`），不要直接改 |
 | `icons/` | 图标 |

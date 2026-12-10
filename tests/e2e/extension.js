@@ -175,11 +175,14 @@ const { chromium } = require('playwright');
       out.newGroups = await v.evaluate(() => [...document.querySelectorAll('#codeText span')].map(s => s.textContent));
       await v.click('#codeDone');
       await v.click('#lock');
-      // 中心机上的公钥被换掉：解锁后出现一条关不掉的警告
+      // 中心机上的公钥被换掉：解锁后出现一条关不掉的警告。swap 选换哪一处：记录里的，或存入用的顶层 pubkey（T60）
+      let swap = 'record';
+      const fake = Buffer.alloc(32, 7).toString('base64');
       await context.route(u => u.href.startsWith(job.hub + '/v1/vault') && u.search.includes('keys=1'), async route => {
         const res = await route.fetch();
         const data = await res.json();
-        if (data.record) data.record.pubkey = Buffer.alloc(32, 7).toString('base64');
+        if (swap === 'record' && data.record) data.record.pubkey = fake;
+        if (swap === 'top') data.pubkey = fake;
         await route.fulfill({ response: res, json: data });
       });
       await v.reload();
@@ -191,6 +194,53 @@ const { chromium } = require('playwright');
       out.warnHasClose = await v.evaluate(() => !!document.querySelector('#pubkeyWarn button, #pubkeyWarn a'));
       await v.keyboard.press('Escape');
       out.warnAfterEsc = await v.evaluate(() => !document.getElementById('pubkeyWarn').hidden);
+      // 只换顶层的 pubkey、记录里给真的（T60）：没解锁时不让存，一个 POST 都不发；解锁后也有警告
+      await v.click('#lock');
+      swap = 'top';
+      await v.reload();
+      await v.waitForSelector('#unlock:not([hidden])');
+      out.topAddState = await text(v, '#addState');
+      let posts = 0;
+      v.on('request', r => { if (r.method() === 'POST' && r.url().includes('/v1/vault/items')) posts++; });
+      await v.fill('#label', '换了之后'); await v.fill('#text', 'nope');
+      await v.click('#add button[type=submit]');
+      await v.waitForSelector('#msg:not([hidden])');
+      out.topAddMsg = await text(v, '#msg');
+      out.topPosts = posts;
+      await v.fill('#pw', job.password2); await v.click('#unlock button[type=submit]');
+      await v.waitForSelector('#lock:not([hidden])', { timeout: 60000 });
+      out.topWarn = await v.evaluate(() => !document.getElementById('pubkeyWarn').hidden);
+    } else if (job.case === 'vault_pin') {
+      /* T60：保险箱是别处建的，这台设备还没记过公钥。第一次没解锁存入时记下；之后中心机换了公钥，没解锁就不让存 */
+      const v = watch(await context.newPage());
+      let swap = false, posts = 0;
+      await context.route(u => u.href.startsWith(job.hub + '/v1/vault') && u.search.includes('keys=1'), async route => {
+        const res = await route.fetch();
+        const data = await res.json();
+        if (swap) data.pubkey = Buffer.alloc(32, 9).toString('base64');
+        await route.fulfill({ response: res, json: data });
+      });
+      v.on('request', r => { if (r.method() === 'POST' && r.url().includes('/v1/vault/items')) posts++; });
+      const pins = () => v.evaluate(async () => (await chrome.storage.local.get('vaultPins')).vaultPins || null);
+      await v.goto(base + '/vault.html');
+      await v.waitForSelector('#unlock:not([hidden])');
+      out.pinBefore = await pins();
+      out.stateBefore = await text(v, '#addState');
+      await v.fill('#label', '第一条'); await v.fill('#text', 'one');
+      await v.click('#add button[type=submit]');
+      await v.waitForSelector('.vitem');
+      out.okMsg = await text(v, '#msg');
+      out.pinAfter = await pins();
+      swap = true;
+      await v.reload();
+      await v.waitForSelector('#unlock:not([hidden])');
+      out.stateSwapped = await text(v, '#addState');
+      await v.fill('#label', '第二条'); await v.fill('#text', 'two');
+      await v.click('#add button[type=submit]');
+      await v.waitForSelector('#msg:not([hidden])');
+      out.refused = await text(v, '#msg');
+      out.posts = posts;
+      out.pinEnd = await pins();
     } else if (job.case === 'open_input_window') {
       /* E8：快捷键点不到，直接调后台脚本里的 handleCommand */
       const minis = () => context.pages().filter(p => p.url().startsWith(job.hub + '/?mini=1'));

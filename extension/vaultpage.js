@@ -1,9 +1,11 @@
 /* 保险箱页面：解锁、查看、存入、改密码。解锁后的密钥只放在 chrome.storage.session 里
-   （只在内存里，关掉浏览器就没了，网页脚本读不到），15 分钟不用自动锁上。 */
+   （只在内存里，关掉浏览器就没了，网页脚本读不到），15 分钟不用自动锁上。
+   公钥按中心机地址记在 chrome.storage.local 的 vaultPins 里（T60）：没解锁时存入只用公钥，公钥又来自中心机，
+   记下来才发现得了被换。解锁后记由私钥算出的那把；从没记过时，第一次没解锁存入记下中心机给的。 */
 'use strict';
 const $ = id => document.getElementById(id);
 const LOCK_AFTER = 15 * 60000;
-let cfg, st, keys = null, items = [];
+let cfg, st, keys = null, items = [], pinned = '';
 
 function msg(text, cls) {
   const m = $('msg'); m.hidden = !text; m.className = 'msg ' + (cls || 'info'); m.setAttribute('role', cls === 'bad' ? 'alert' : 'status');
@@ -23,6 +25,18 @@ async function run(fn, btn) {
 }
 async function saveKeys() { await chrome.storage.session.set({ vault: keys ? { keys: Vault.exportKeys(keys), until: Date.now() + LOCK_AFTER, url: cfg.url } : null }); }
 async function lock() { keys = null; await saveKeys(); show(); }
+async function pin(pk) {
+  const all = (await chrome.storage.local.get('vaultPins')).vaultPins || {};
+  all[cfg.url] = pinned = pk;
+  await chrome.storage.local.set({ vaultPins: all });
+}
+/* 解锁之后记下私钥算出的公钥。以前记的和它不一样时返回提示：那时没解锁存入的，用的可能是别人的公钥 */
+async function trust(k) {
+  const mine = Vault.exportKeys(k).pk, stale = pinned && pinned !== mine;
+  await pin(mine);
+  return stale ? '这台设备以前记下的公钥和你的私钥对不上：以前没解锁时从这里存入的内容可能解不开。' : '';
+}
+const swapped = () => !keys && !!pinned && st.pubkey !== pinned;
 let shownCode = '';
 /* 恢复码只出现这一次：四位一组显示，可以复制；只有点“我已经记下了”才能离开这一步。 */
 function showCode(code) {
@@ -38,11 +52,12 @@ function twice(a, b) { if ($(a).value !== $(b).value) throw new Error('两次输
 function show() {
   for (const id of ['create', 'unlock', 'recover', 'codeBox']) $(id).hidden = true;
   $('lock').hidden = !keys; $('main').hidden = !st.exists;
-  // 关不掉的警告：手里有私钥、而中心机上的公钥和它对不上。锁上之后没法比对，所以只在解锁期间显示
-  $('pubkeyWarn').hidden = !(keys && st.record && st.record.pubkey && Vault.exportKeys(keys).pk !== st.record.pubkey);
+  // 关不掉的警告：手里有私钥、而中心机给的公钥（存入用的顶层 pubkey、记录里的 pubkey，两处都比）和它对不上。只在解锁期间显示
+  const mine = keys && Vault.exportKeys(keys).pk;
+  $('pubkeyWarn').hidden = !(mine && st.exists && [st.pubkey, st.record && st.record.pubkey].some(p => p && p !== mine));
   if (!st.exists) { $('create').hidden = false; $('newpw').focus(); return; }
   $('unlock').hidden = !!keys;
-  $('addState').textContent = keys ? '' : '没解锁也能存（只用公钥加密）；查看要先解锁';
+  $('addState').textContent = keys ? '' : swapped() ? '中心机给的公钥和这台设备记下的不一样，可能被人换过。先解锁再存。' : '没解锁也能存（只用公钥加密）；查看要先解锁';
   $('passwd').parentElement.hidden = !keys;
   if (keys) Vault.fingerprint(Vault.exportKeys(keys).pk).then(f => { $('fp').textContent = '公钥指纹 ' + f + '。换主密码不用重新加密内容；恢复码不变。'; });
   draw();
@@ -83,6 +98,8 @@ async function init() {
   st = await api('GET', '?keys=1');
   const saved = (await chrome.storage.session.get('vault')).vault;
   if (saved && saved.until > Date.now() && saved.url === cfg.url) keys = Vault.importKeys(saved.keys);
+  pinned = ((await chrome.storage.local.get('vaultPins')).vaultPins || {})[cfg.url] || '';
+  if (keys && !pinned) await trust(keys);
   if (st.exists) await load();
   show();
   setInterval(async () => { const s = (await chrome.storage.session.get('vault')).vault; if (keys && (!s || s.until < Date.now())) lock(); }, 30000);
@@ -91,12 +108,13 @@ async function init() {
 $('create').addEventListener('submit', e => { e.preventDefault(); run(async () => {
   const v = await Vault.create(twice('newpw', 'newpw2'));
   await api('POST', '/init', v.record);
-  keys = v.keys; await saveKeys(); st = await api('GET', '?keys=1'); $('newpw').value = $('newpw2').value = '';
+  keys = v.keys; await trust(keys); await saveKeys(); st = await api('GET', '?keys=1'); $('newpw').value = $('newpw2').value = '';
   show(); showCode(v.recovery);
 }, e.submitter); });
 $('unlock').addEventListener('submit', e => { e.preventDefault(); run(async () => {
   const k = await Vault.unlock(st.record, $('pw').value);
-  $('pw').value = ''; keys = k; await saveKeys(); show();
+  $('pw').value = ''; keys = k; const stale = await trust(k); await saveKeys(); show();
+  if (stale) msg(stale, 'warn');
 }, e.submitter); });
 $('forgot').addEventListener('click', e => { e.preventDefault(); $('unlock').hidden = true; $('recover').hidden = false; $('code').focus(); });
 $('recoverCancel').addEventListener('click', show);
@@ -105,8 +123,8 @@ $('recover').addEventListener('submit', e => { e.preventDefault(); run(async () 
   const k = await Vault.unlockRecovery(st.record, $('code').value);
   const rc = await Vault.newRecovery(k);
   await api('POST', '/rekey', { ...await Vault.rewrap(k, pw), rc_kdf: rc.rc_kdf, wrapped_ak_rc: rc.wrapped_ak_rc });
-  keys = k; await saveKeys(); st = await api('GET', '?keys=1'); $('code').value = $('rpw').value = $('rpw2').value = '';
-  show(); showCode(rc.recovery); msg('主密码已重设，旧的恢复码作废。', 'ok');
+  keys = k; const stale = await trust(k); await saveKeys(); st = await api('GET', '?keys=1'); $('code').value = $('rpw').value = $('rpw2').value = '';
+  show(); showCode(rc.recovery); msg('主密码已重设，旧的恢复码作废。' + (stale ? stale : ''), stale ? 'warn' : 'ok');
 }, e.submitter); });
 $('codeDone').addEventListener('click', () => { shownCode = ''; $('codeText').replaceChildren(); show(); });
 $('codeCopy').addEventListener('click', async () => {
@@ -119,7 +137,9 @@ $('add').addEventListener('submit', e => { e.preventDefault(); run(async () => {
   const label = $('label').value.trim(), text = $('text').value.replace(/\s+$/, '');
   if (!label || !text) throw new Error('标签和内容都要写');
   const id = Vault.newId();
-  // 解锁了就用账户密钥包（服务器伪造不了）；没解锁用公钥
+  // 解锁了就用账户密钥包（服务器伪造不了）；没解锁用公钥，先和这台设备记下的比
+  if (swapped()) throw new Error('中心机给的公钥和这台设备记下的不一样，可能被人换过。先解锁再存：解锁后用你自己的密钥加密。');
+  if (!keys && !pinned) await pin(st.pubkey);
   await api('POST', '/items', { ...(keys ? await Vault.encrypt(keys, id, text) : await Vault.seal(st.pubkey, id, text)), label });
   $('label').value = $('text').value = ''; await load(); msg('已加密保存。', 'ok');
 }, e.submitter); });

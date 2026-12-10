@@ -314,6 +314,17 @@ def new_id() -> str:
     return os.urandom(5).hex()
 
 
+def pubkey_of(keys: dict[str, Any]) -> str:
+    """解锁后由私钥算出的公钥（Base64）。这把才可信：中心机给的 pubkey 可能被换过。"""
+    return _e(keys["pk"])
+
+
+def fingerprint(pubkey: str) -> str:
+    """公钥指纹：SHA-256 的前 6 字节，十六进制四位一组。和网页、扩展的 Vault.fingerprint 一样，给人核对用。"""
+    h = hashlib.sha256(_d(pubkey)).hexdigest()[:12]
+    return " ".join(h[i:i + 4] for i in range(0, 12, 4))
+
+
 def seal(pubkey: str, vid: str, text: str) -> dict[str, Any]:
     """没解锁也能存：只用公钥。"""
     nacl, dek = _nacl(), os.urandom(32)

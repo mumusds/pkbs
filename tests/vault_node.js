@@ -1,6 +1,7 @@
 /* 测试用：在 Node 里加载网页用的 sodium.js 和 vault.js，和 Python 实现互相解密。
    用法：node vault_node.js make <主密码> <内容>      → 输出 {record, recovery, sealed, wrapped}
-        node vault_node.js open <主密码或恢复码> < {record, items, recovery?}   → 输出解出的明文数组 */
+        node vault_node.js open <主密码或恢复码> < {record, items, recovery?}   → 输出解出的明文数组
+        node vault_node.js fp <公钥>                     → 输出公钥指纹（T60 拿来和 Python 的 vault.fingerprint 比） */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const web = path.join(__dirname, '..', 'kb', 'web');
@@ -11,7 +12,9 @@ for (const f of ['sodium.js', 'vault.js']) vm.runInContext(fs.readFileSync(path.
 const Vault = ctx.Vault;
 (async () => {
   const [mode, secret, text] = process.argv.slice(2);
-  if (mode === 'make') {
+  if (mode === 'fp') {
+    console.log(await Vault.fingerprint(secret));
+  } else if (mode === 'make') {
     const v = await Vault.create(secret);
     const sealed = await Vault.seal(v.record.pubkey, Vault.newId(), text);
     const wrapped = await Vault.encrypt(v.keys, Vault.newId(), text);

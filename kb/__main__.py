@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__, client, convert, fetch, github, linklist, search
-from .config import Config, find_config
+from .config import Config, find_config, private_dir, private_file
 from .linklist import LinkList
 from .pipeline import (SUSPECT_END, SUSPECT_START, Options, merge_note, private_by_rule, process_source, read_frontmatter,
                        render_doc, slugify, update_frontmatter)
@@ -1051,11 +1051,44 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
             raise KBError("两次输入不一样")
         return pw
 
-    def unlocked(st: dict) -> dict:
-        keys = vault.unlock(st["record"], secret("主密码（不回显）："))
-        if keys["pubkey_changed"]:
+    # 客户端在本机记下保险箱的公钥（T60）：没解锁时存入只用公钥，公钥又来自中心机，记下来才发现得了被换。
+    # 中心机本机直接读状态库，没有要防的“中心机”，不记。
+    pins = cfg.root / ".kb" / "vault-pins.json" if cfg.remote else None
+
+    def pinned() -> str:
+        try:
+            data = json.loads(pins.read_text(encoding="utf-8")) if pins and pins.is_file() else {}
+        except (OSError, ValueError):
+            return ""
+        return str(data.get(cfg.remote) or "") if isinstance(data, dict) else ""
+
+    def pin(pk: str) -> None:
+        if not pins:
+            return
+        try:
+            data = json.loads(pins.read_text(encoding="utf-8")) if pins.is_file() else {}
+        except (OSError, ValueError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if data.get(cfg.remote) == pk:
+            return
+        data[cfg.remote] = pk
+        private_file(private_dir(pins.parent) / pins.name)
+        pins.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    def trust(st: dict, keys: dict) -> dict:
+        """解锁之后：私钥算出的公钥和中心机给的两处比对，再记下它。"""
+        mine = vault.pubkey_of(keys)
+        if mine != st["record"].get("pubkey") or mine != st.get("pubkey"):
             print("[警告] 中心机上保存的公钥和你的私钥对不上，可能被人换过。之后从网页存入的内容可能是用别人的公钥加密的。", file=sys.stderr)
+        old = pinned()
+        if old and old != mine:
+            print("[警告] 这台机器以前记下的公钥和你的私钥对不上：以前没解锁时从这里存入的内容可能解不开。", file=sys.stderr)
+        pin(mine)
         return keys
+
+    def unlocked(st: dict) -> dict:
+        return trust(st, vault.unlock(st["record"], secret("主密码（不回显）：")))
 
     def show_code(code: str) -> None:
         print(f"\n恢复码（只显示这一次，抄在纸上或存进别的密码管理器）：\n\n    {code}\n\n"
@@ -1069,12 +1102,18 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
         else:
             print(f"保险箱里有 {st['count']} 条。建于 {time.strftime('%Y-%m-%d', time.localtime(st['created_at']))}；"
                   f"网页里解锁：{'允许' if st['web_unlock'] else '不允许（只在扩展和命令行里解锁）'}")
+            line, old = f"公钥指纹 {vault.fingerprint(st['pubkey'])}", pinned()
+            if pins:
+                line += ("。这台机器还没记下公钥（第一次存入或解锁时记下）" if not old else "，和这台机器记下的一致" if old == st["pubkey"]
+                         else "。[警告] 和这台机器记下的不一样，可能被人换过；解锁一次（比如 kb vault show <id>）会核对")
+            print(line)
         return 0
     if act == "init":
         if st["exists"]:
             raise KBError("保险箱已经建好了。要换主密码用 kb vault passwd")
         rec, code, _ = vault.create(new_password())
         api("POST", "/init", rec)
+        pin(rec["pubkey"])
         print("保险箱已建好。")
         show_code(code)
         return 0
@@ -1093,8 +1132,17 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
         text = sys.stdin.read() if rest == ["-"] else " ".join(rest) if rest else getpass.getpass("内容（不回显，一行）：")
         if not text.strip():
             raise KBError("内容是空的")
-        # 不用输主密码：只用公钥加密。公钥来自中心机，所以这一步信任中心机当时没有被换过公钥
-        res = api("POST", "/items", {**vault.seal(st["pubkey"], vault.new_id(), text.rstrip("\n")), "label": label})
+        # 不用输主密码：只用公钥加密。公钥来自中心机，所以和本机记下的比一下；对不上就解锁，改用自己的密钥加密
+        vid, old = vault.new_id(), pinned()
+        if old and old != st["pubkey"]:
+            print("[警告] 中心机给的公钥和这台机器记下的不一样，可能被人换过。输入主密码解锁后再存：用你自己的密钥加密，不用中心机给的公钥。",
+                  file=sys.stderr)
+            body = vault.encrypt(unlocked(st), vid, text.rstrip("\n"))
+        else:
+            if not old:
+                pin(st["pubkey"])                 # 第一次在这台机器上用：记下中心机现在给的
+            body = vault.seal(st["pubkey"], vid, text.rstrip("\n"))
+        res = api("POST", "/items", {**body, "label": label})
         print(f"{res['message']}：{res['id']}  {res['label']}")
     elif act == "show":
         if len(args.args) != 1:
@@ -1109,7 +1157,7 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
         api("POST", "/rekey", vault.rewrap(keys, new_password()))
         print("主密码已修改。恢复码没有变。")
     elif act == "recover":
-        keys = vault.unlock(st["record"], recovery=secret("恢复码：", "KB_VAULT_RECOVERY"))
+        keys = trust(st, vault.unlock(st["record"], recovery=secret("恢复码：", "KB_VAULT_RECOVERY")))
         rc = vault.new_recovery(keys)
         api("POST", "/rekey", {**vault.rewrap(keys, new_password()), "rc_kdf": rc["rc_kdf"], "wrapped_ak_rc": rc["wrapped_ak_rc"]})
         print("主密码已重设，旧的恢复码作废。")

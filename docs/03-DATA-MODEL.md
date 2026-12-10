@@ -66,7 +66,7 @@
 
 | 模式 | 目录里有什么 |
 |---|---|
-| 在线客户端（`kb init --client`） | `kb.toml`（只有 `[remote]`）、`AGENTS.md`、`CLAUDE.md`。没有状态库、没有文档 |
+| 在线客户端（`kb init --client`） | `kb.toml`（只有 `[remote]`）、`AGENTS.md`、`CLAUDE.md`。没有状态库、没有文档。用过 `kb vault` 后多一个 `.kb/vault-pins.json`（0600，目录 0700）：`{中心机地址: 保险箱公钥的 Base64}`（T60，05 的 `kb vault`） |
 | 镜像客户端（`kb init --mirror`） | `kb.toml`（`[mirror]`，可加 `[remote]`）、`AGENTS.md`、`CLAUDE.md`、`.gitignore`、`mirror/`（克隆下来的仓库：`docs/`、`mirror.json`、`README.md`）、`.qmd/`、`.kb/mirror-state.json`。没有状态库 |
 
 ### 1.4 0.4 的目录改动〔T5、T6、T6a〕
