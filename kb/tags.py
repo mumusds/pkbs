@@ -18,7 +18,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import Config
 
@@ -1052,16 +1052,30 @@ def category_suggestion(cfg: Config, raw: Any, model_category: str = "") -> tupl
     return name, re.sub(r"\s+", " ", desc).strip()[:300]
 
 
-def suggestions(store: Any) -> list[dict[str, Any]]:
+def _parse_suggestions(raw: str | None) -> list[dict[str, Any]]:
     try:
-        v = json.loads(store.meta_get("category_suggestions") or "[]")
+        v = json.loads(raw or "[]")
     except ValueError:
         return []
     return [x for x in v if isinstance(x, dict) and x.get("name")] if isinstance(v, list) else []
 
 
-def _save_suggestions(store: Any, items: list[dict[str, Any]]) -> None:
-    store.meta_set("category_suggestions", json.dumps(items, ensure_ascii=False))
+def suggestions(store: Any) -> list[dict[str, Any]]:
+    return _parse_suggestions(store.meta_get("category_suggestions"))
+
+
+def _update_suggestions(store: Any, fn: Callable[[list[dict[str, Any]]], Any]) -> Any:
+    """改建议队列：读、改、写在一个事务里（Store.meta_update，T55）。fn 就地改列表，返回值原样交回；
+    fn 返回 False 表示没改，不写。"""
+    out: list[Any] = []
+
+    def step(raw: str | None) -> str | None:
+        items = _parse_suggestions(raw)
+        res = fn(items)
+        out.append(res)
+        return None if res is False else json.dumps(items, ensure_ascii=False)
+    store.meta_update("category_suggestions", step)
+    return out[0]
 
 
 def suggest_category(cfg: Config, store: Any, doc_id: str, name: str, description: str = "") -> None:
@@ -1069,14 +1083,16 @@ def suggest_category(cfg: Config, store: Any, doc_id: str, name: str, descriptio
     name = name.strip().lower()
     if not re.fullmatch(CATEGORY_NAME, name) or name in cfg.categories:
         return
-    items, now = suggestions(store), time.time()
-    hit = next((x for x in items if x["name"] == name), None)
-    if hit is None:
-        items.append({"name": name, "description": description, "count": 1, "ignored_count": 0, "first_at": now,
-                      "last_at": now, "examples": [doc_id], "status": "open"})
-        if len(items) > SUGGEST_MAX:
-            items.remove(min(items, key=lambda x: x.get("last_at") or 0))
-    else:
+    now = time.time()
+
+    def add(items: list[dict[str, Any]]) -> None:
+        hit = next((x for x in items if x["name"] == name), None)
+        if hit is None:
+            items.append({"name": name, "description": description, "count": 1, "ignored_count": 0, "first_at": now,
+                          "last_at": now, "examples": [doc_id], "status": "open"})
+            if len(items) > SUGGEST_MAX:
+                items.remove(min(items, key=lambda x: x.get("last_at") or 0))
+            return
         if doc_id not in (hit.get("examples") or []):         # 同一篇重新处理不重复计数
             hit["count"] = int(hit.get("count") or 0) + 1
         hit["last_at"] = now
@@ -1085,7 +1101,7 @@ def suggest_category(cfg: Config, store: Any, doc_id: str, name: str, descriptio
             hit["description"] = description                  # 说明为空时补上；已有的不换
         if hit.get("status") == "ignored" and hit["count"] - int(hit.get("ignored_count") or 0) >= SUGGEST_REOPEN:
             hit["status"] = "open"
-    _save_suggestions(store, items)
+    _update_suggestions(store, add)
 
 
 def open_suggestions(store: Any) -> int:
@@ -1097,22 +1113,23 @@ def suggestion_act(store: Any, name: str, action: str) -> dict[str, Any]:
     from .search import KBError
     if action not in ("ignore", "restore"):
         raise KBError("没有这个操作")
-    items = suggestions(store)
-    hit = next((x for x in items if x["name"] == str(name).strip().lower()), None)
-    if hit is None:
-        raise KBError("没有这条建议", 404)
-    if action == "ignore":
-        hit["status"], hit["ignored_count"] = "ignored", int(hit.get("count") or 0)
-    else:
-        hit["status"] = "open"
-    _save_suggestions(store, items)
-    return {"name": hit["name"], "status": hit["status"], "message": "已忽略" if action == "ignore" else "已恢复"}
+
+    def act(items: list[dict[str, Any]]) -> dict[str, Any]:
+        hit = next((x for x in items if x["name"] == str(name).strip().lower()), None)
+        if hit is None:
+            raise KBError("没有这条建议", 404)
+        if action == "ignore":
+            hit["status"], hit["ignored_count"] = "ignored", int(hit.get("count") or 0)
+        else:
+            hit["status"] = "open"
+        return {"name": hit["name"], "status": hit["status"], "message": "已忽略" if action == "ignore" else "已恢复"}
+    return _update_suggestions(store, act)
 
 
 def drop_adopted(cfg: Config, store: Any) -> int:
     """分类表里已经有了同名分类的建议（用户采纳了）：从队列里去掉。返回去掉了几条。"""
-    items = suggestions(store)
-    keep = [x for x in items if x["name"] not in cfg.categories]
-    if len(keep) != len(items):
-        _save_suggestions(store, keep)
-    return len(items) - len(keep)
+    def drop(items: list[dict[str, Any]]) -> Any:
+        before = len(items)
+        items[:] = [x for x in items if x["name"] not in cfg.categories]
+        return before - len(items) or False
+    return int(_update_suggestions(store, drop) or 0)

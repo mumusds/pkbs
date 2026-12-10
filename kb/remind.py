@@ -387,9 +387,9 @@ def push(cfg: Config, text: str, timeout: int = 10) -> None:
     try:
         with _OPENER.open(req, timeout=timeout) as r:
             if r.status >= 300:
-                raise KBError(f"推送地址返回 {r.status}")
-    except urllib.error.HTTPError as e:
-        raise KBError(f"推送地址返回 {e.code}" + ("（不跟随跳转，请填最终的地址）" if 300 <= e.code < 400 else "")) from None
+                raise KBError(f"推送地址返回 {r.status}", 502)
+    except urllib.error.HTTPError as e:              # 对方没收：是推送失败（502），不是请求写错了（T55）
+        raise KBError(f"推送地址返回 {e.code}" + ("（不跟随跳转，请填最终的地址）" if 300 <= e.code < 400 else ""), 502) from None
 
 
 def tick(cfg: Config, store: Store) -> int:

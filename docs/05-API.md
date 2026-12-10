@@ -530,7 +530,7 @@ curl -s $KB/v1/topics -H "Authorization: Bearer $KB_TOKEN"
 | `origin_url` / `origin_title` | 字符串 | | 图片所在的页面和它的标题；`origin_url` 不是 `http(s)` 网址时两个都丢掉。只对图片起作用。见 5.2〔T10〕 |
 | `code_normalized` | 布尔 | false | 只和 `html` 一起有意义：扩展已经把代码块归一化了。只认布尔 `true`。见 5.2〔T4〕 |
 
-`dry_run`、`no_llm` 和 `memo`、`bookmark` 一起用 → 400 `备忘和网址是直接保存的，不支持 dry_run 和 no_llm`。命令行的 `--workers` 没有对应字段。
+`dry_run`、`no_llm` 和 `memo`、`bookmark` 一起用 → 400 `备忘和网址是直接保存的，不支持 dry_run 和 no_llm`；上传的是书签文件（形态 2，没带 `bookmark: true` 也算）时一样〔T55〕。命令行的 `--workers` 没有对应字段。
 
 #### 同步返回（形态 4、5、6，不带 `async`）
 
@@ -595,7 +595,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 | `bookmark` | 布尔 | 是 | `true` |
 | `links` | 对象数组 | 三选一 | 每项 `{url, title?, note?, tags?}`。`title` 截到 200，`note` 截到 300；`tags` 是字符串数组（T13），这个网址的用户标签，最多 10 个。不是对象的项被忽略 |
 | `urls` | 字符串数组 | 三选一 | 只有网址。只有一个网址时，公共字段 `note` 作为它的说明 |
-| `url` | 字符串 | 三选一 | 单个网址 |
+| `url` | 字符串 | 三选一 | 单个网址。`urls` 非空时它被忽略；用它时公共字段 `note` 也作为说明〔T55〕 |
 | `topic` | 字符串 | 否 | 主题 |
 | `tags` | 数组或字符串 | 否 | （T13）这次请求里每个网址都加上的用户标签；和 `links[i].tags` 合并去重。规则见 04 的 7.3 |
 
@@ -639,7 +639,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 - `bookmark: true`，且 `filename` 后缀是 `.txt .html .htm .md .url .urls .list` 之一。
 
 书签文件按文件夹分主题（取最里面两层，用 ` - ` 连接；“书签栏”这类根文件夹不算）；给了 `topic` 时全部归到它。
-返回同形态 3。
+返回同形态 3。带 `dry_run`、`no_llm` → 400 `备忘和网址是直接保存的，不支持 dry_run 和 no_llm`；带 `private: true` → 400 `备忘和网址不支持“私密”...`，什么都不存〔T55〕。
 
 ```bash
 curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -2640,7 +2640,7 @@ curl -s $KB/v1/admin/tags/remove -H "Authorization: Bearer $KB_TOKEN" -H 'Conten
 | `description` | 字符串 | 模型给的一句说明（第一次给的；原来为空时用后来的补上，按 `docs/04-PIPELINE.md` 6.8） |
 | `count` | 整数 | 被建议过多少次 |
 | `ignored_count` | 整数 | 被忽略时的 `count`；没忽略过是 0 |
-| `items` | 数组 | 触发建议的文档，最多 5 项 `{id, title, status}`。读的时候按存下的例子 ID 现查；已经不在库里的例子不出现。`status` 仍是 `review` 的才能被“采纳时一并归类” |
+| `items` | 数组 | 触发建议的文档，最多 5 项 `{id, title, status}`。读的时候按存下的例子 ID 现查；已经不在库里的例子不出现；令牌没有 `allow_private` 时私密文档不出现（`count` 照旧算它们）〔T55〕。`status` 仍是 `review` 的才能被“采纳时一并归类” |
 | `first_at` / `last_at` | 时间戳 | 第一次和最近一次被建议的时间（纪元秒） |
 | `status` | 字符串 | `open` / `ignored` |
 

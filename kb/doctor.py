@@ -19,7 +19,7 @@ from typing import Any
 
 from .config import Config
 from .llm import LLM, host_is_own
-from .pipeline import ANALYZE_SYSTEM, block_listing, split_blocks
+from .pipeline import ANALYZE_SYSTEM, VERSION_NAME, block_listing, split_blocks
 
 SAMPLE_TECH = """# Redis 开启 AOF 持久化后重启变慢的处理
 
@@ -572,7 +572,7 @@ def check_layers(cfg: Config, rep: Report, full: bool = False, sample: int = 50)
     vdir = cfg.path("versions")                                                # 7
     if vdir.is_dir():
         odd = [d.name for d in vdir.iterdir() if d.is_dir() and (
-            len(list(d.glob("*.md"))) > 10 or any(not re.fullmatch(r"\d{8}-\d{6}\.md", f.name) for f in d.iterdir()))]
+            len(list(d.glob("*.md"))) > 10 or any(not VERSION_NAME.fullmatch(f.name) for f in d.iterdir()))]   # 同一秒的第二版是 -2.md（T55）
         if odd:
             rep.warning(f"versions/ 下有 {len(odd)} 个目录的旧版本超过 10 个，或有不认识的文件：{'、'.join(odd[:5])}")
     store._db.close()

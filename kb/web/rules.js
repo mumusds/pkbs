@@ -73,7 +73,7 @@ function splitTags(text, loose, exact) {
   let tags = [];
   let rest = String(text || '').replace(TAG_HASH, (m, sp, w) => { if (/^\d+$/.test(w)) return m; tags.push(w); return ' '; });
   rest = rest.replace(/\s+/g, ' ').replace(/^[\s\-—|]+|[\s\-—|]+$/g, '');
-  if (loose !== false && rest && !TAG_SENTENCE.test(rest)) {
+  if (loose !== false && rest && !TAG_SENTENCE.test(rest) && !/\.$/.test(rest)) {   // 句末的 . 也算一句话（T55）
     const words = rest.split(/[\s,，、]+/).filter(Boolean);
     if (words.length && words.length <= TAG_WORDS_MAX && words.every(tagWord)) { tags = tags.concat(words); rest = ''; }
   }

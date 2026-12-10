@@ -428,15 +428,27 @@ def topic_tags(topics: Any) -> list[str]:
     return [str(t) for t in topics or () if not linklist.generic_topic(str(t))]
 
 
-def merge_into_doc(cfg: Config, row: Any, opts: Options) -> bool:
-    """同一来源再次出现在别的清单里：把新的主题标签和说明并进已有文档。"""
+def _drop_old_doc(cfg: Config, existing: Any, doc_path: Path) -> None:
+    """文档换了路径（标题或分类变了）：新文件写好、状态库改好之后才删旧的（T55）。
+    中间断了，最多多出一个旧文件；不会出现状态库指着一个已经删掉的文件。"""
+    if existing and existing["doc_path"]:
+        old = cfg.root / existing["doc_path"]
+        if old.is_file() and old.resolve() != doc_path.resolve():
+            old.unlink()
+
+
+def merge_into_doc(cfg: Config, row: Any, opts: Options, store: Store | None = None) -> bool:
+    """同一来源再次出现在别的清单里：把新的主题标签和说明并进已有文档。
+    新来的标签和入库时一样归一化（别名照换），按 norm_key 去重，连同已有的最多 10 个（T55）。"""
     if not row["doc_path"] or not (opts.topics or opts.note or opts.tags):
         return False
     path = cfg.root / row["doc_path"]
     if not path.is_file():
         return False
     meta, _ = read_frontmatter(path)
-    tags = list(dict.fromkeys([*(meta.get("tags") or []), *topic_tags(opts.topics), *opts.tags]))
+    index = tagmod.load_index(cfg, store)
+    new = tagmod.normalize(cfg, index, [*topic_tags(opts.topics), *opts.tags], from_model=False)
+    tags = tagmod.combine([str(t) for t in meta.get("tags") or []], new, exact=index.exact)
     cols = list(dict.fromkeys([*(meta.get("collections") or []), *opts.topics]))
     return update_frontmatter(path, {"tags": tags, "collections": cols,
                                      "note": merge_note(str(meta.get("note") or ""), opts.note)})
@@ -576,15 +588,12 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
     base = cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
     doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
-    if existing and existing["doc_path"]:
-        old = cfg.root / existing["doc_path"]
-        if old.is_file() and old.resolve() != doc_path.resolve():
-            old.unlink()
     write_atomic(doc_path, render_doc(meta, body))
     rel = doc_path.relative_to(cfg.root).as_posix()
     # 在用户决定之前按私密对待：没有私密权限的令牌看不到它的正文
     store.upsert(id=item_id, source_key=key, content_sha=sha, kind=conv.kind, status="blocked_sensitive",
                  category=None, privacy="local", title=title, doc_path=rel, reasons=why)
+    _drop_old_doc(cfg, existing, doc_path)
     return {**result, "status": "blocked_sensitive", "path": rel, "title": title, "reasons": [why],
             "category": "", "privacy": "local"}
 
@@ -611,7 +620,7 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     # 清单里已经处理过的网址：不重新抓取，只合并新的标签和说明
     if is_url and opts.skip_known and existing and not opts.force \
             and existing["status"] in ("archived", "review", "gone", "rejected", "removed", "blocked_sensitive"):
-        merged = merge_into_doc(cfg, existing, opts)
+        merged = merge_into_doc(cfg, existing, opts, store)
         return {**result, "status": "unchanged", "merged": merged}
 
     # 文件：转换前先按内容哈希去重，避免重复识别
@@ -916,16 +925,13 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     base = cfg.path("library") / category if status == "archived" else cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
     doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
-    if existing and existing["doc_path"]:
-        old = cfg.root / existing["doc_path"]
-        if old.is_file() and old.resolve() != doc_path.resolve():
-            old.unlink()
     write_atomic(doc_path, render_doc(meta, clean_body))
 
     rel = doc_path.relative_to(cfg.root).as_posix()
     store.upsert(id=item_id, source_key=key, content_sha=sha, kind=kind, status=status, category=category,
                  privacy=privacy, title=title, doc_path=rel, reasons="；".join(reasons) or None, simhash=sig,
                  checked_at=datetime.datetime.now().timestamp() if is_url else None)
+    _drop_old_doc(cfg, existing, doc_path)
     if suggestion and status == "review":
         try:
             tagmod.suggest_category(cfg, store, item_id, *suggestion)

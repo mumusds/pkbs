@@ -97,6 +97,23 @@
    "rest": "",
    "task": "T44",
    "why": "kb.toml 里追加了 GoLang"
+  },
+  {
+   "input": "see this.",
+   "tags": [],
+   "rest": "see this.",
+   "task": "T55",
+   "why": "句末的 . 是句子标点（04 的 7.3），不是标签"
+  },
+  {
+   "input": "Node.js Vue.js",
+   "tags": [
+    "Node.js",
+    "Vue.js"
+   ],
+   "rest": "",
+   "task": "T55",
+   "why": "词中间的 . 不算句子标点"
   }
  ]
 }

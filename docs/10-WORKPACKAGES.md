@@ -2400,6 +2400,22 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 测试：每一条一个会在旧代码上失败的测试。`tests/test_trash.py` 里断言放回后是 `status: review` 的那一条按 03 改成 `draft`。
 - 不做的：别的 `meta` 键（都在写锁里）。
 - 文档：03、04、05、08、12。
+- 状态：**完成**（2026-12-10）。
+  - 做了的：
+    1. 上传的内容认出是书签文件时，`dry_run`、`no_llm`、`private` 和 `bookmark: true` 一样回 400，什么都不存（`App._add_direct`）。
+    2. 单个 `url` 加 `note`：说明留着。
+    3. `remind.push`：推送地址回了非 2xx 或跳转报 502；后台“测试推送”跟着回 502。
+    4. `Store.meta_update(k, fn)`：`BEGIN IMMEDIATE` 里读、改、写；`fn` 返回 `None` 不写，抛错回滚。`usage.record` 和分类建议的三处写入（`suggest_category`、`suggestion_act`、`drop_adopted`，合成 `tags._update_suggestions`）改用它。
+    5. `kb doctor` 用 `pipeline.VERSION_NAME` 认旧版文件名。
+    6. 换路径时先写新文件、改状态库，最后删旧文件（`pipeline._drop_old_doc`，`_process_source` 和 `_hold_sensitive` 都用）。
+    7. `kb link` 打印“从文字里认出的标签：A、B（网址）”。
+    8. 回收站放回到 `review/` 的文档头部写 `draft`。
+    9. `merge_into_doc` 按 `normalize(from_model=False)` 归一化新来的标签，用 `combine` 和已有的合并（最多 10 个）；调用处把 `store` 传进去，好读到合并时记下的别名。
+    10. `quick.split_tags` 和 `rules.js` 的 `splitTags`：以 `.` 结尾的算一句话。向量加两条（`see this.` 不是标签；`Node.js Vue.js` 还是）。
+    11. 分类建议接口：没有 `allow_private` 的令牌，例子里不列私密文档；次数照旧。
+    - 测试：`tests/test_t55.py` 14 项；`tests/test_trash.py` 一条断言按 03 改成 `draft`；`tests/vectors/link_tags.json` 两条。放到规格提交（`70a0b31`）的旧代码上跑：14 项全部失败或出错。两个进程同时记用量那一项，每个进程记 150 次时旧代码也过了（两个进程没有真的重叠），改成 1500 次后旧代码三次都丢了约三成，新代码不丢，整项约 0.5 秒。
+  - 和规格不同的：`meta_update` 的说明里加了一句“`fn` 里不要再调这个 Store 的方法”（`Store` 的锁不可重入）。`merge_into_doc` 多了一个可选的 `store` 参数。
+  - 没验证的：`kb sync` 和 `kb serve` 真的同时记用量只在测试里用两个子进程模拟过。改动的行为只在测试里跑过，没有在真实库上用。
 
 ---
 

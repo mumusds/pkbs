@@ -153,7 +153,7 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(d / "doc.md"), str(dest))
     if status == "review" and info["was"] == "archived":
-        update_frontmatter(dest, {"status": "review"})            # 确认入库时按草稿处理
+        update_frontmatter(dest, {"status": "draft"})             # 在 review/ 里的文档头部都是 draft（T55）
     if (d / "versions").is_dir():
         vdir = versions_dir(cfg, item_id)
         if vdir.exists():                                         # 不该有；有就逐个挪过去，不覆盖

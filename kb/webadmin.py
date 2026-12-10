@@ -491,7 +491,7 @@ def token_revoke(app: Any, who: dict[str, Any], name: str) -> dict[str, Any]:
     return {"ok": True}
 
 
-def suggestions_route(app: Any, method: str, q: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
+def suggestions_route(app: Any, who: dict[str, Any], method: str, q: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
     """分类建议队列：列出、忽略、恢复。采纳走 PUT settings 新增分类，不在这里。"""
     from . import tags as T
     if method == "POST":
@@ -508,7 +508,8 @@ def suggestions_route(app: Any, method: str, q: dict[str, str], body: dict[str, 
         items = []
         for doc_id in x.get("examples") or []:               # 例子按存下的 ID 现查：已经不在库里的不出现
             r = app.store.get(str(doc_id))
-            if r is not None and r["status"] not in ("removed", "rejected"):
+            if r is not None and r["status"] not in ("removed", "rejected") \
+                    and (who["allow_private"] or r["privacy"] != "local"):     # 没有私密权限：私密文档的标题不出现（T55）
                 items.append({"id": r["id"], "title": r["title"] or "", "status": r["status"]})
         out.append({"name": x["name"], "description": x.get("description") or "", "count": int(x.get("count") or 0),
                     "ignored_count": int(x.get("ignored_count") or 0), "items": items,
@@ -685,7 +686,7 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
     if parts[0] == "tags":
         return tags_route(app, who, method, path, q, body)
     if path == "categories/suggestions" and method in ("GET", "POST"):
-        return suggestions_route(app, method, q, body)
+        return suggestions_route(app, who, method, q, body)
     if path == "settings" and method == "GET":
         return settings_get(app)
     if path == "settings" and method == "PUT":

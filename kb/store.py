@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -286,6 +287,25 @@ class Store:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", (k, v))
             self._db.commit()
+
+    def meta_update(self, k: str, fn: Callable[[str | None], str | None]) -> str | None:
+        """先读后写一个键，在一个 BEGIN IMMEDIATE 事务里做：kb serve 和命令行同时改也不会丢掉对方的那一笔（T55）。
+        fn 拿到旧值（没有时是 None），返回新值；返回 None 表示不改。fn 抛错时什么都不改，错照样抛出。
+        fn 在锁里跑，里面不要再调这个 Store 的方法。"""
+        with self._lock:
+            if self._db.in_transaction:
+                self._db.commit()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                r = self._db.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
+                new = fn(r["v"] if r else None)
+                if new is not None:
+                    self._db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", (k, new))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            return new
 
     def by_key(self, source_key: str) -> sqlite3.Row | None:
         with self._lock:

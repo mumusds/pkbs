@@ -608,6 +608,10 @@ class App:
             except Exception:
                 head = b""
             if quick.is_bookmark_file(head) or (o["bookmark"] and name.endswith((".txt", ".html", ".htm", ".md", ".url", ".urls", ".list"))):
+                if o["dry_run"] or o["no_llm"]:          # 认出是书签文件时和 bookmark: true 一样（T55）：直接存的不能试运行
+                    raise KBError("备忘和网址是直接保存的，不支持 dry_run 和 no_llm")
+                if o["private"]:
+                    raise KBError("备忘和网址不支持“私密”。不想明文保存的内容请放进保险箱（/加密），或存为私密笔记")
                 if name.endswith(".md"):                 # 原来的大小写留着：文件名是清单的主题（T41）
                     body = {**body, "filename": str(body.get("filename"))[:-3] + ".txt"}
                 dest = self._save_upload(who, body) if not name.endswith((".html", ".htm")) else self._save_raw(who, body)
@@ -623,8 +627,9 @@ class App:
             links = [quick.Link(url=str(x.get("url") or "").strip(), title=str(x.get("title") or "")[:200],
                                 note=str(x.get("note") or "")[:300], tags=own(x.get("tags")) + o["tags"])
                      for x in body.get("links") or [] if isinstance(x, dict)]
-            links += [quick.Link(url=str(u).strip(), note=o["note"] if len(body.get("urls") or []) == 1 else "", tags=list(o["tags"]))
-                      for u in body.get("urls") or ([body["url"]] if body.get("url") else [])]
+            urls = body.get("urls") or ([body["url"]] if body.get("url") else [])
+            links += [quick.Link(url=str(u).strip(), note=o["note"] if len(urls) == 1 else "", tags=list(o["tags"]))
+                      for u in urls]
             page = body.get("page")
             if isinstance(page, dict) and len(links) == 1:        # 页面信息只在恰好一个网址时有意义
                 text = lambda k, n: str(page.get(k) or "")[:n] if isinstance(page.get(k), str) else ""      # noqa: E731

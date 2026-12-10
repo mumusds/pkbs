@@ -759,7 +759,7 @@ CREATE TABLE vault_items (
 1. **量小**。个人库的别名是几十到几百条，分类建议几条到几十条。每次都是整份读、整份写，没有按列查询、排序、分页的需要，表和索引带不来好处。
 2. **不用再迁移**。T0 已经升过一次第 6 版；后面的功能只加 `meta` 键，库的版本不变，旧代码也不读这些键。
 3. **已有先例**。`last_sync`、`last_publish`、`last_backup` 都是这样存的；`Store.meta_get / meta_set` 现成可用，`meta` 表随状态库进备份。
-4. **并发够用**。“读 → 改 → 写回”不是原子的，但这些键的写入方都在写锁里（`manage.write_lock`：入库、`kb edit`；`kb tags merge`、`kb tags alias`、“不是重复”也要拿写入锁），同一时间只有一个写者。实现时必须保证这一点。
+4. **并发够用**。“读 → 改 → 写回”本身不是原子的，所以先读后写的键要么用 `Store.meta_update(k, fn)`（在一个 `BEGIN IMMEDIATE` 事务里读、改、写，跨进程也不丢更新；`llm_usage`、`category_suggestions` 用它，T55），要么写入方都在写锁里（`manage.write_lock`：入库、`kb edit`；`kb tags merge`、`kb tags alias`、“不是重复”也要拿写入锁），同一时间只有一个写者。新加的键必须二选一。
 
 标签的使用次数**不落库**：事实来源是各文档头部的 `tags`。`kb/tags.py` 扫 `raw_mds/**/*.md` 的头部来统计（`read_frontmatter` 读整个文件，只解析头部），结果缓存在 `.kb/tags.json`（1.2），按文件的修改时间和大小判断要不要重读；入库、编辑、合并后相应的项自然失效。
 

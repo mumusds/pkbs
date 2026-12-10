@@ -951,6 +951,7 @@ def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     from . import quick
     from . import tags as tags_mod
     links: list = []
+    found: list[tuple[str, list[str]]] = []          # 从网址旁边的文字里认出的标签，存完打印出来（04 的 7.3，T55）
     extra = [t.strip() for t in re.split(r"[,，]", args.tags or "") if t.strip()]
     for s in args.sources:
         if convert.is_url(s) and not re.search(r"\s", s.strip()):       # 网址后面跟着字的（"https://… 评测 rag"）是一段文字，往下走
@@ -958,7 +959,9 @@ def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         elif Path(s).expanduser().is_file():
             links += quick.links_from_file(Path(s).expanduser(), args.topic or "")
         elif quick.links_from_text(s):              # 一段带网址的文字：前后的短词当标签（04 的 7.3）
-            links += quick.links_from_text(s, smart=True, exact=tags_mod.case_sensitive(cfg))
+            got = quick.links_from_text(s, smart=True, exact=tags_mod.case_sensitive(cfg))
+            links += got
+            found += [(ln.url, list(ln.tags)) for ln in got if ln.tags]
         else:
             raise KBError(f"既不是网址也不是文件：{s}")
     for ln in links:
@@ -982,6 +985,8 @@ def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
                 got = "；".join(filter(None, [r["summary"], "标签：" + "、".join(r["tags"]) if r["tags"] else ""]))
                 notes.append(f"  {x['title'] or x['url']}：{got or '没有生成简介（' + '；'.join(r['reasons']) + '）'}")
     print(f"新增 {res['added']} 条，{res['duplicate']} 条已经有了，共 {res['topics']} 个主题。")
+    for url, tags in found:
+        print(f"从文字里认出的标签：{'、'.join(tags)}（{url}）")
     for line in notes:
         print(line)
     return _quick_done(cfg, res)

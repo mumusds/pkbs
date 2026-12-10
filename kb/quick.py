@@ -102,7 +102,7 @@ def split_tags(text: str, loose: bool = True, exact: frozenset[str] | None = Non
     tags = [m.group(1) for m in _HASH_TAG.finditer(text) if not m.group(1).isdigit()]
     rest = _HASH_TAG.sub(lambda m: m.group(0) if m.group(1).isdigit() else " ", text)
     rest = re.sub(r"\s+", " ", rest).strip(" -—|\t")
-    if loose and rest and not _SENTENCE.search(rest):
+    if loose and rest and not _SENTENCE.search(rest) and not rest.endswith("."):      # 句末的 . 也算一句话（T55）
         words = [w for w in re.split(r"[\s,，、]+", rest) if w]
         if 0 < len(words) <= TAG_WORDS_MAX and all(_tag_word(w) for w in words):
             tags, rest = tags + words, ""

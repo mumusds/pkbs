@@ -162,7 +162,7 @@ class RestoreTest(Lib, KBCase):
         self.assertEqual((res["status"], res["message"], res["doc_path"]), ("review", "已放回待处理", "review/" + Path(pa).name))
         row = self.store.get(a)
         self.assertEqual((row["status"], row["reasons"]), ("review", "从回收站放回；原来的分类 dev 已不存在"))
-        self.assertIn('status: "review"', (self.root / res["doc_path"]).read_text(encoding="utf-8"))
+        self.assertIn('status: "draft"', (self.root / res["doc_path"]).read_text(encoding="utf-8"))      # 在 review/ 里的都是 draft（T55）
 
     def test_tampered_info_is_refused(self):
         a, b, c = self.archived("a.md", "venv 一"), self.archived("b.md", "venv 二"), self.archived("c.md", "venv 三")

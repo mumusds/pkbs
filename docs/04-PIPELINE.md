@@ -395,7 +395,7 @@
 - 已入库：`raw_mds/<分类>/<slug>-<id 前 6 位>.md`
 - 待确认、被拦下：`review/<slug>-<id 前 6 位>.md`
 - `pipeline.slugify(title)`：非单词字符的连续串换成 `-`，去掉首尾的 `-_`，转小写，截 60 字后再去掉末尾的 `-`，空了用 `doc`。中文属于单词字符，保留。
-- 同一 ID 的旧文件路径不同（标题或分类变了）时删掉旧文件。
+- 同一 ID 的旧文件路径不同（标题或分类变了）时删掉旧文件：新文件写好、状态库改好之后才删（`pipeline._drop_old_doc`，T55；以前先删）。
 - 写法：`pipeline.write_atomic(path, text)`，先写 `<文件名>.tmp` 再 `replace`。`_hold_sensitive`、`manage.edit_item`、`manage.approve_item`、`quick.save_memo`、`quick.save_links`、`write_collection` 都用它，原件和抽取层（`save_layers`）也用它（【现有问题 5】：文档文件这一半 T0 修了，原件那一半 T5 修了）。
 
 **frontmatter 的格式**（`pipeline.fm_line`、`render_doc`、`read_frontmatter`、`update_frontmatter`）：每行 `key: <JSON 值>`。字符串先把连续空白压成一个空格、去掉首尾空白，再 `json.dumps(ensure_ascii=False)`；列表元素直接 `json.dumps`（不压空白）；布尔写 `true`/`false`，数字直接写；值为空串、`None`、空列表的键不写。正文不以 `# ` 开头时自动补一行 `# <标题>`。读的时候逐行 `json.loads`，失败就当原始字符串。
@@ -1501,9 +1501,10 @@ atomic_write = write_atomic        # 别名，两个名字都能用
 | 2 | 抽取 `sources/<sha16>.extract.md` | 见下 |
 | 3 | 旧版 `versions/<id>/<时间>.md` | 只在覆盖一篇“人改过正文”的文档时（4.3） |
 | 4 | 文档文件 | 总是 |
-| 5 | 状态库 `store.upsert` | 总是，最后做 |
+| 5 | 状态库 `store.upsert` | 总是 |
+| 6 | 删掉旧路径的文档文件 | 标题或分类变了、路径不同时（T55） |
 
-中途崩溃的后果：1、2 多写了无害（下次同样的内容会复用）；4 没写而 5 没做，状态库还是旧的，重新提交即可。不会出现“状态库说已入库而文件不存在”。
+中途崩溃的后果：1、2 多写了无害（下次同样的内容会复用）；4 没写而 5 没做，状态库还是旧的，重新提交即可；5 做了而 6 没做，多留一个旧文件。不会出现“状态库说已入库而文件不存在”。
 
 **抽取层的写入规则**：
 
@@ -2292,10 +2293,11 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 | `RAG 评测 https://a.example/x` | RAG、评测 | |
 | `https://a.example/x 向量库，选型` | 向量库、选型 | |
 | `https://a.example/x 讲得很清楚，周末看。` | | 讲得很清楚，周末看。 |
+| `https://a.example/x see this.` | | see this.（句末的 `.`，T55） |
 | `RAG笔记 评测 https://a.example/x 讲得很清楚，周末看。` | RAG笔记、评测 | 讲得很清楚，周末看。 |
 | `#rag https://a.example/x 这篇讲评测` | RAG | 这篇讲评测 |
 
-认错了怎么办：网页把认出来的标签**预填在标签框里**，框下有一行“从网址旁边的文字里认出来的，可以改”；用户动过标签框之后不再自动覆盖。命令行在结果里打印认出的标签。
+认错了怎么办：网页把认出来的标签**预填在标签框里**，框下有一行“从网址旁边的文字里认出来的，可以改”；用户动过标签框之后不再自动覆盖。命令行在结果里每个网址打印一行“从文字里认出的标签：A、B（网址）”（T55）。
 
 **归一和上限。** 用户标签走 6.2 的 `normalize(…, from_model=False)`（别名照换，不过滤停用词），每个网址最多 10 个。
 

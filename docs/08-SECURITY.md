@@ -133,7 +133,7 @@
 | `GET trash`；`DELETE trash/<id>`；`DELETE trash`〔T20〕 | 回收站：列出、彻底删除一条、清空（可以只清选中的） | 没有私密权限的令牌：私密条目不列出、不计数，彻底删除一条私密的 403，清空时只清看得到的（`webadmin.trash_route`） |
 | `GET tags/check`〔T8〕 | 标签体检 | 结果不计入私密文档，也不返回私密文档的标题。只有带私密权限的令牌读时，才把这次的数量记进 `meta`（`tags.record_check`） |
 | `POST tags/merge`、`tags/remove`、`tags/alias`、`tags/notdup`；`DELETE tags/alias`〔T8，T42〕 | 合并、去掉标签；记、删别名；记“不是重复” | 不要求私密权限：私密文档一起改，返回里只有篇数（9.3） |
-| `GET categories/suggestions`、`POST categories/suggestions`〔T9〕 | 分类建议队列：列出、忽略、恢复 | 不过滤：例子文档的 ID 和标题照样列出 |
+| `GET categories/suggestions`、`POST categories/suggestions`〔T9〕 | 分类建议队列：列出、忽略、恢复 | 例子文档：没有私密权限的令牌看不到私密的（T55；以前照样列出 ID 和标题）。建议的名字、说明、次数不过滤 |
 | `GET tokens`、`POST tokens`、`DELETE tokens/<名字>` | 令牌管理。不能吊销当前登录用的令牌 | 新建带 `allow_private` 的令牌要求当前令牌自己有，否则 403（T0，`webadmin.token_add`） |
 | `GET settings`、`PUT settings` | 读配置摘要；改三个入库阈值、回收站保留天数和分类表（含“仅本地”开关） | 关掉一个分类的“仅本地”要求当前令牌有 `allow_private`，否则 403（T0，`webadmin.settings_put`） |
 

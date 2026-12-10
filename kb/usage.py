@@ -34,12 +34,16 @@ def _zero() -> dict[str, int]:
     return {"calls": 0, "in": 0, "out": 0}
 
 
-def _load(store: Store) -> dict[str, Any]:
+def _parse(raw: str | None) -> dict[str, Any]:
     try:
-        data = json.loads(store.meta_get(KEY) or "{}")
+        data = json.loads(raw or "{}")
     except ValueError:
         data = {}
     return data if isinstance(data, dict) else {}
+
+
+def _load(store: Store) -> dict[str, Any]:
+    return _parse(store.meta_get(KEY))
 
 
 def tokens(usage: dict[str, Any] | None) -> tuple[int, int]:
@@ -61,14 +65,17 @@ def record(store: Store, route: str, usage: dict[str, Any] | None = None, calls:
         return
     try:
         tin, tout = tokens(usage)
-        with _lock:
-            data = _load(store)
+
+        def add(raw: str | None) -> str:
+            data = _parse(raw)
             cell = data.setdefault(day(), {}).setdefault(route, _zero())
             cell["calls"] = int(cell.get("calls") or 0) + calls
             cell["in"] = int(cell.get("in") or 0) + tin
             cell["out"] = int(cell.get("out") or 0) + tout
             oldest = day(KEEP_DAYS - 1)
-            store.meta_set(KEY, json.dumps({d: v for d, v in data.items() if d >= oldest}, ensure_ascii=False))
+            return json.dumps({d: v for d, v in data.items() if d >= oldest}, ensure_ascii=False)
+        with _lock:                       # 同一进程里的线程先排队；别的进程（kb sync 和 kb serve）靠事务（T55）
+            store.meta_update(KEY, add)
     except Exception:
         pass
 
