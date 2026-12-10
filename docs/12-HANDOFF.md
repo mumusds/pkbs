@@ -122,6 +122,7 @@
 - 真跑 `kb_sync.sh`、`kb restore` 这类会建索引的：先 `kb init` 出项目内的 `.qmd`，在那个目录里跑，跑完看一眼 `~/.cache/qmd/index.sqlite` 的修改时间没变（T48 就是这样确认没碰全局索引的）。`qmd` 的模型在 `~/.cache/qmd/models`（约 900 MB，已经下好了），所以不要换 HOME 跑 qmd。
 - 测试里造很多标签：用 `t001`、`t002` 这种顺着编的名字，体检会把它们成组列成“疑似重复”（字面很接近），数字全乱。用哈希起名（`"x" + sha256(...)[:9]`），1200 个时 0 组重复（T49 的 `AdminE2E.test_tags_big`）。
 - 后台“标签”页（T50）一次只显示一张卡片，别的卡片带着 `hidden`。浏览器测试要点、要填某张卡片里的东西，先切过去（`tests/e2e/admin.js` 的 `tagTab`），或者直接打开 `#/admin/tags/single` 这样的地址；读文字、数行数不用切。“找标签”有防抖，填完要等那张卡片的 `data-q` 变成这个词（`tagFind`），不然会点到马上被换掉的按钮。
+- `tests/test_frontend_static.py` 按字面查 `kb/web/app.js` 里的几处写法（`TABS`、`Admin()` 的分发表如 `tags: () => Tags(page, param)`）。改了这些地方，只跑相关的浏览器测试是查不出来的；推之前跑一遍全部（T50 就是推上去才发现）。
 - 浏览器测试读 `.pager` 这类按钮和文字挨着的地方，`textContent` 中间没有空格（“共 5 个上一页1 / 2下一页”）。要比较整句，按子节点取文字再用空格接起来（`tests/e2e/admin.js` 的 `tags_big` 里的 `pager`）。
 
 ## 6. 还没验证、欠着的事
