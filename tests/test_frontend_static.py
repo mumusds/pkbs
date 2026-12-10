@@ -66,7 +66,7 @@ class FrontendStaticTest(unittest.TestCase):
         tabs = re.search(r"const TABS = \[(.*?)\];", js, re.S).group(1)
         keys = re.findall(r"\['([a-z]*)',", tabs)
         self.assertEqual(keys, ["", "pending", "items", "tags", "cats", "tasks", "stats", "tokens", "system", "trash"])     # 回收站是 T20 加的，排在最后
-        self.assertIn("tags: Tags", js)
+        self.assertIn("tags: () => Tags(page, param)", js)                     # 标签页在地址第三段（T50）
         self.assertIn("trash: Trash", js)
 
     def test_rules_file(self):
