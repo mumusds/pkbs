@@ -1602,6 +1602,67 @@ class AdminE2E(HomeCase):
         self.assertEqual((code, o["tags_check"]["duplicates"], o["tags_check"]["singletons"]), (200, 2, 1))
         self.assertEqual(T.last_check(self.store)["duplicates"], 2)
 
+    def pick_lib(self):
+        """120 个用过两次的标签（“全部标签”三页），加 260 个只用过一次的。名字用哈希，互不接近。"""
+        import hashlib
+
+        def write(rel, id, tags):
+            p = self.cfg.path("library") / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": id, "title": rel, "category": "dev", "source_type": "web", "trust": "external", "privacy": "external",
+                    "status": "active", "captured_at": "2025-01-01", "tags": tags}
+            p.write_text(pipeline.render_doc(head, f"# {rel}\n\n正文。\n"), encoding="utf-8")
+        twice = ["w" + hashlib.sha256(f"t{i}".encode()).hexdigest()[:9] for i in range(120)]
+        once = ["y" + hashlib.sha256(f"o{i}".encode()).hexdigest()[:9] for i in range(260)]
+        for i in range(0, 120, 10):
+            write(f"dev/t-{i:03d}-a.md", f"aaaaaa{i:04d}", twice[i:i + 10])
+            write(f"dev/t-{i:03d}-b.md", f"bbbbbb{i:04d}", twice[i:i + 10])
+        for i in range(0, 260, 10):
+            write(f"dev/o-{i:03d}.md", f"cccccc{i:04d}", once[i:i + 10])
+        return twice, once
+
+    def test_tags_pick(self):
+        """T66：“全部标签”多选；多选跨页；只看已选的；切标签页先问；一次最多 200 个；超过 50 个分次调接口。"""
+        self.tags_pick(viewport={"width": 1280, "height": 900})
+
+    def test_tags_pick_narrow_dark(self):
+        """后台在手机上不开（窗口不到 1000 宽只给一句提示），所以第二遍是最窄的电脑窗口加暗色。"""
+        self.tags_pick(scheme="dark", viewport={"width": 1000, "height": 700})
+
+    def tags_pick(self, **job):
+        from kb import tags as T
+        twice, once = self.pick_lib()
+        out = self.run_case("tags_pick", as_="admin", **job)
+        self.assertFalse(out["wide"])
+        self.assertEqual(out["two"], {"bulk": "已选 2 个", "sel": 2, "mergeOff": False})
+        self.assertEqual(out["three"], "已选 3 个（其中 2 个不在这一页）")
+        self.assertEqual(out["afterSort"], "已选 3 个")
+        self.assertEqual(out["afterFind"], {"bulk": "已选 3 个（其中 2 个不在这一页）", "checked": True})
+        picked = out["only"]["rows"]
+        self.assertEqual(len(picked), 3)
+        self.assertEqual((out["only"]["pager"], out["only"]["button"], out["only"]["bulk"]), ("只列出选中的 3 个", "看全部", "已选 3 个"))
+        self.assertEqual(out["ask"], {"title": "切到“别名表”？", "text": "“全部标签”里选中的 3 个标签会取消选择。", "buttons": ["留在这里", "切过去"]})
+        self.assertEqual(out["stayed"][0], "true")
+        self.assertTrue(out["stayed"][1].startswith("已选 3 个"))
+        self.assertEqual((out["mergeDialog"]["title"], out["mergeDialog"]["keeps"]), ("把选中的 3 个标签合并到…", picked))
+        self.assertEqual(out["mergeArmed"], "确认合并，改 4 篇")
+        self.assertRegex(out["mergeToast"], r"^把 2 个标签合并到了“w[0-9a-f]{9}”，改了 4 篇。$")
+        idx = T.load_index(self.cfg, self.store, fresh=True)
+        kept = [n for n in picked if idx.key(n) in idx.tags]
+        self.assertEqual(len(kept), 1)                                                  # 三个里只剩留下的那个
+        self.assertEqual(out["dropBulk"], "已选 2 个（其中 1 个不在这一页）")
+        self.assertEqual(out["dropArmed"], "确认去掉，改 4 篇")
+        for n in out["dropped"]:
+            self.assertNotIn(idx.key(n), T.load_index(self.cfg, self.store, fresh=True).tags)
+        self.assertEqual(out["afterDrop"]["total"], str(120 + 260 - 2 - 2))
+        self.assertEqual(out["cleared"], 0)
+        self.assertEqual(out["s200"], "已选 200 个（其中 100 个不在这一页）")
+        self.assertEqual(out["full"], {"toast": "一次最多选 200 个：先处理掉这些，再选别的", "checked": False, "bulk": "已选 200 个（其中 200 个不在这一页）"})
+        self.assertEqual(out["sArmed"], "确认去掉，改 26 篇")                          # 四次调用加起来是 89，同一篇只算一次
+        self.assertEqual(out["sCalls"], [[50, True]] * 4 + [[50, False]] * 4)
+        self.assertEqual(out["sProgress"], ["正在处理 N / 4…", "正在算 N / 4…"])
+        self.assertEqual(out["sAfter"], "60")
+
     def dupes_lib(self):
         """55 组只差大小写的（“确定”），5 组像单复数的（“疑似”）：一共 60 组，两页。名字用哈希，别的互不接近。"""
         import hashlib
@@ -1695,7 +1756,7 @@ class AdminE2E(HomeCase):
         self.assertEqual(out["first"]["head"], ["常用", "Kubernetes"])                       # 默认按次数，多的在前
         self.assertEqual(out["first"]["pager"], "共 1205 个 上一页 1 / 25 下一页")
         self.assertEqual(out["first"]["sortOn"], "count")
-        self.assertEqual(out["first"]["heads"], ["标签", "文档数 ↓", "别名", ""])
+        self.assertEqual(out["first"]["heads"], ["", "标签", "文档数 ↓", "别名", ""])
         self.assertEqual(out["single"], {"count": "1200", "cut": 0, "rows": 100})                 # 分页了（T51），不再“先列出前 200 个”
         self.assertEqual(out["page2"], {"head": singles[45:47], "pager": "共 1205 个 上一页 2 / 25 下一页"})
         self.assertEqual(out["byName"], {"head": ["Kubernetes", "PostgreSQL"], "th": "标签 ↑"})
@@ -1722,7 +1783,7 @@ class AdminE2E(HomeCase):
         rem = [n for n in singles if n not in {singles[45], step[-1]}]
         self.assertEqual(out["sp1"], {"rows": 100, "head": rem[0], "pager": f"共 {len(rem)} 个 上一页 1 / 12 下一页"})
         self.assertEqual(out["sp2"], {"rows": 100, "head": rem[100], "picked": "已选 100 个"})      # 全选只选这一页
-        self.assertEqual(out["sp3"], {"head": rem[200], "bulkHidden": True, "allBox": False})        # 翻页后选中的清掉
+        self.assertEqual(out["sp3"], {"head": rem[200], "bulk": "已选 100 个（其中 100 个不在这一页）", "allBox": False})   # T66：翻页后选中的还记着
         self.assertEqual(out["sp3after"], {"pager": f"共 {len(rem) - 1} 个 上一页 3 / 12 下一页", "head": rem[201]})   # 去掉一个，停在这一页
         rem.remove(rem[200])
         self.assertEqual(out["lastPage"], {"pager": f"共 {len(rem)} 个 上一页 12 / 12 下一页", "rows": len(rem) - 1100})

@@ -2558,6 +2558,7 @@ curl -s $KB/v1/admin/tags/check -H "Authorization: Bearer $KB_TOKEN"
 | `changed` | 整数 | 改了多少篇文档 |
 | `aliases_added` | 整数 | 新记了多少条别名（`alias: false` 或 `dry_run` 时是 0） |
 | `touched` | 整数 | 其中已入库、需要重新同步的篇数 |
+| `files` | 字符串数组 | 〔T66〕动到（`dry_run` 时是会动到）的文档，相对知识库目录的路径，排过序。网页分几次调这个接口时用它数一共改几篇，同一篇只算一次。旧版本没有这一项 |
 | `message` | 字符串 | 如 `已把 2 个标签合并到 k8s，改了 7 篇` |
 
 行为约定：
@@ -2624,6 +2625,7 @@ curl -s $KB/v1/admin/tags/alias -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 - 不算手动改标签：`tags_by`、`tags_at` 不动。私密文档总是一起改，理由同合并。
 - 不记别名，不拦以后：模型以后还可能打上这个标签。不想让模型再用，写进 `kb.toml` 的 `[tags] stop`。
 - `touched` 大于 0 时 `schedule_sync()`；真改时写一条服务日志（谁、去掉了哪些、改了几篇）。
+- 〔T66〕返回里还有 `files`（字符串数组）：动到的文档，含义同合并接口的 `files`。
 
 错误：400 `tags 不能为空：要给出去掉的标签`、`一次最多去掉 50 个标签`；404 `没有这些标签：…`（一个都不在 `tags` 和 `user_tags` 里）；423 写入锁被占。
 

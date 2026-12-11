@@ -2345,7 +2345,20 @@ async function Tags(page, param) {
   } }, tabs);
   const toolbar = h('div', { class: 'toolbar', id: 'tags-tools' }, seg, h('span', { class: 'spacer' }), h('div', { class: 'search' }, icon('search', 's16'), find),
     h('button', { class: 'btn', 'data-act': 'recheck', onclick: () => load(true) }, icon('refresh', 's16'), '重新检查'));
-  function show(k, focus) {
+  function show(k, focus, sure) {
+    /* T66：多选跨页记着，但不跨标签页。带着选中的离开“只用一次”或“全部标签”先问一句，切过去就清掉 */
+    const cur = tab === 'single' ? picked : tab === 'all' ? pickedAll : null;
+    if (!sure && k !== tab && cur && cur.size) {
+      dialog(`切到“${TAB_LABEL[k]}”？`, h('p', {}, `“${TAB_LABEL[tab]}”里选中的 ${cur.size} 个标签会取消选择。`),
+        [{ label: '留在这里', value: false }, { label: '切过去', value: true, cls: 'primary' }]).then(ok => {
+        if (!ok) return;
+        const was = tab;
+        cur.clear(); if (was === 'single') onlyPicked = false; else onlyAll = false;
+        show(k, focus, true);
+        if (was === 'single') load(); else loadAll();            // 那一页的勾和批量栏跟着去掉
+      });
+      return;
+    }
     tab = k;
     tabs.forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
     TAB_KEYS.forEach(x => { panels[x].hidden = x !== k; });
@@ -2356,7 +2369,7 @@ async function Tags(page, param) {
   let checkQ = null, findTimer = 0;
   function sync() {
     const w = find.value.trim();
-    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) { singleOffset = 0; dupOffset = 0; picked.clear(); load(); }      // 换了词：回到第 1 页
+    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) { singleOffset = 0; dupOffset = 0; load(); }      // 换了词：回到第 1 页
     else if (tab === 'all' && (allQ !== w || allStale)) { if (allQ !== w) allOffset = 0; loadAll(); }
     else if (tab === 'alias') drawAlias();
   }
@@ -2409,18 +2422,31 @@ async function Tags(page, param) {
       btn.disabled = true;
       try {
         if (!armed) {
-          const r = await run(true);
+          const r = await run(true, say('正在算'));
           armed = true; btn.classList.add(danger ? 'solid' : 'primary'); btn.textContent = `${confirm}，改 ${r.changed} 篇`;
           clearTimeout(timer); timer = setTimeout(disarm, 8000);
-        } else { clearTimeout(timer); const r = await run(false); toast(r.message); return load(); }
+        } else { clearTimeout(timer); const r = await run(false, say('正在处理')); toast(r.message); return load(); }
       } catch (e) { fail(e); if (armed) { disarm(); return load(); } }
       btn.disabled = false;
     } }, label);
     function disarm() { armed = false; clearTimeout(timer); btn.classList.remove('solid', 'primary'); btn.textContent = label; }
+    const say = verb => (i, n) => { if (n > 1) btn.textContent = `${verb} ${i} / ${n}…`; };     // 超过 50 个分几次调接口：写做到第几次（T66）
     return btn;
   }
   const chunks = xs => Array.from({ length: Math.ceil(xs.length / 50) }, (_, i) => xs.slice(i * 50, i * 50 + 50));   // 接口一次最多 50 个
-  const picked = new Set();      // “只用过一次”里选中的标签名（T45）；重新读之后还在列表里的照旧选中
+  /* 分几次调接口时，同一篇文档可能每次都改到：按接口给的 files 数，一篇只算一次；旧中心机没有 files 就按次数加 */
+  const tally = () => { const seen = new Set(); let n = 0, loose = false; return { add(r) { if (Array.isArray(r.files)) r.files.forEach(f => seen.add(f)); else { loose = true; n += r.changed; } }, get changed() { return loose ? n + seen.size : seen.size; } }; };
+  async function removeMany(names, dry, say) {
+    const count = tally(), parts = chunks(names);
+    let message = '', i = 0;
+    for (const part of parts) { say(++i, parts.length); const x = await api('POST', '/v1/admin/tags/remove', { tags: part, dry_run: dry }); count.add(x); message = x.message; }
+    return { changed: count.changed, message: parts.length > 1 ? `已从 ${count.changed} 篇文档上去掉 ${names.length} 个标签` : message };
+  }
+  /* 多选（T45）跨页记着（T66）：名字 → 那一行的数据（建议、篇数），翻页、换排序、找标签之后还在。一次最多 PICK_MAX 个 */
+  const PICK_MAX = 200;
+  const picked = new Map(), pickedAll = new Map();
+  let onlyPicked = false, onlyAll = false, pickWarned = 0;
+  const pickFull = () => { if (Date.now() - pickWarned > 2000) { pickWarned = Date.now(); toast(`一次最多选 ${PICK_MAX} 个：先处理掉这些，再选别的`, true); } };
   /* 手动“并入…”：选目标标签，可以不记进别名表 */
   /* 并入…；rename 时是“改名”（T49）：就是并入一个新名字，输入框里先填好原来的名字 */
   function mergeInto(name, after, rename) {
@@ -2450,7 +2476,38 @@ async function Tags(page, param) {
   const ALL_PAGE = 50;
   let allSort = 'count', allOffset = 0, allSeq = 0, allQ = null, allStale = false, aliasOf = new Map();
   const allHead = h('thead'), allBody = h('tbody'), allPager = h('div', { class: 'pager' }), allCount = h('span', { class: 'count' });
-  fill(panels.all, h('div', { class: 'card-head' }, h('h3', {}, '全部标签'), allCount), h('div', { class: 'table-wrap' }, h('table', { class: 'table mid' }, allHead, allBody)), allPager);
+  const allBulk = h('div', { class: 'bulk', hidden: true });
+  fill(panels.all, h('div', { class: 'card-head' }, h('h3', {}, '全部标签'), allCount), allBulk, h('div', { class: 'table-wrap' }, h('table', { class: 'table mid' }, allHead, allBody)), allPager);
+  /* 把选中的合并到一个标签（T66）：目标可以是选中的某一个（它留下），也可以另填 */
+  function mergePickedTo() {
+    const names = [...pickedAll.keys()], ex = exactTags();
+    const target = h('input', { class: 'input', placeholder: '留下哪个，或者填一个新名字', autocomplete: 'off', 'aria-label': '合并到哪个标签' });
+    const alias = h('input', { type: 'checkbox', checked: true });
+    let armed = '';
+    target.addEventListener('input', () => { armed = ''; });
+    dialog(`把选中的 ${names.length} 个标签合并到…`, h('div', {}, h('p', {}, '点下面的某一个：它留下，其余并进去。也可以另填一个名字。'),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;margin-bottom:12px' }, names.slice(0, 30).map(n => h('button', { class: 'chip static', type: 'button', 'data-keep': n, onclick: () => { target.value = n; armed = ''; target.focus(); } }, n)),
+        names.length > 30 ? h('span', { class: 'help' }, `等 ${names.length} 个`) : null),
+      h('div', { class: 'field' }, target),
+      h('label', { class: 'check' }, alias, h('span', {}, '记进别名表', h('small', {}, '以后再出现并掉的写法，入库时自动换成留下的')))),
+      [{ label: '取消', value: false }, { label: '合并', cls: 'primary', keep: async btns => {
+        const to = target.value.trim().replace(/[,，]\s*$/, '');
+        if (!to) return target.focus();
+        const from = names.filter(n => tagNorm(n, ex) !== tagNorm(to, ex));
+        if (!from.length) { toast('选中的只有它自己，没有要并进去的', true); return target.focus(); }
+        btns[1].disabled = true;
+        try {
+          const parts = chunks(from), dry = armed !== to;
+          const count = tally(); let i = 0;
+          for (const part of parts) { if (parts.length > 1) btns[1].textContent = `${dry ? '正在算' : '正在处理'} ${++i} / ${parts.length}…`; count.add(await merge(part, to, { dry_run: dry, alias: alias.checked })); }
+          const changed = count.changed;
+          if (dry) { armed = to; btns[1].textContent = `确认合并，改 ${changed} 篇`; }
+          else { toast(`把 ${from.length} 个标签合并到了“${to}”，改了 ${changed} 篇。`); pickedAll.clear(); onlyAll = false; btns[0].click(); load(); }
+        } catch (e) { fail(e); if (armed === to) { pickedAll.clear(); onlyAll = false; btns[0].click(); load(); } }     // 真改到一半失败：改了的就是改了，重新读
+        btns[1].disabled = false;
+      } }]);
+    setTimeout(() => target.focus(), 0);
+  }
   const aliasCell = name => {
     const ex = exactTags(), k = tagNorm(name, ex);
     const list = (aliasOf.get(k) || []).filter(a => tagNorm(a, ex) !== k);
@@ -2462,17 +2519,49 @@ async function Tags(page, param) {
     const seq = ++allSeq, w = find.value.trim();
     let r;
     try { r = await api('GET', `/v1/tags?limit=${ALL_PAGE}&offset=${allOffset}&sort=${allSort}&q=${encodeURIComponent(w)}`); }
-    catch (e) { if (seq === allSeq) allBody.replaceChildren(h('tr', {}, h('td', { colspan: 4 }, h('span', { class: 'muted' }, '读取失败：' + e.message)))); return; }
+    catch (e) { if (seq === allSeq) allBody.replaceChildren(h('tr', {}, h('td', { colspan: 5 }, h('span', { class: 'muted' }, '读取失败：' + e.message)))); return; }
     if (seq !== allSeq) return;
     if (r.total && allOffset >= r.total) { allOffset = Math.floor((r.total - 1) / ALL_PAGE) * ALL_PAGE; return loadAll(); }   // 合并、去掉之后页数变少了：退到最后一页
     allQ = w; allStale = false; allCount.textContent = r.total; panels.all.dataset.q = w;      // data-q：这张卡片是按哪个词读的
-    allHead.replaceChildren(h('tr', {}, sortTh('标签', 'name'), sortTh('文档数', 'count'), h('th', {}, '别名'), h('th', {}, '')));
-    allBody.replaceChildren(...r.tags.map(t => h('tr', { 'data-tag': t.name }, h('td', {}, h('span', { class: 't' }, t.name)), h('td', { class: 'num' }, t.count + ' 篇'), aliasCell(t.name),
-      h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'rename', onclick: () => mergeInto(t.name, load, true) }, '改名'),
-        h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)))),
-      ...(r.tags.length ? [] : [h('tr', {}, h('td', { colspan: 4 }, h('span', { class: 'muted' }, w ? `没有含“${w}”的标签` : '还没有标签')))]));
-    const pages = Math.ceil(r.total / ALL_PAGE), cur = Math.floor(allOffset / ALL_PAGE) + 1;
-    allPager.replaceChildren(`共 ${r.total} 个`, ...(pages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: cur <= 1, onclick: () => { allOffset -= ALL_PAGE; loadAll(); } }, '上一页'), `${cur} / ${pages}`,
+    /* 多选（T66）：选中的跨页记着；这一页上有的顺手换成新读到的数据。“只看已选的”时列的是记着的那些，不翻页 */
+    r.tags.forEach(t => { if (pickedAll.has(t.name)) pickedAll.set(t.name, t); });
+    if (!pickedAll.size) onlyAll = false;
+    const shown = onlyAll ? [...pickedAll.values()] : r.tags;
+    const boxes = [];
+    const allBox = h('input', { type: 'checkbox', 'aria-label': '全选这一页', onchange: () => { const on = allBox.checked; boxes.forEach(b => { if (b.checked !== on) { b.checked = on; b.onchange(); } }); } });
+    const gone = n => () => { pickedAll.delete(n); load(); };          // 这一行改名、并入、去掉之后：它不在了，不再算选中的
+    function drawAllBulk() {
+      allBox.checked = boxes.length > 0 && boxes.every(b => b.checked);
+      allBulk.hidden = !pickedAll.size;
+      if (!pickedAll.size) return allBulk.replaceChildren();
+      const names = [...pickedAll.keys()], away = names.filter(n => !r.tags.some(t => t.name === n)).length;
+      const drop = bulkButton('从文档上去掉', '确认去掉', 'remove-picked', true, async (dry, say) => {
+        const x = await removeMany(names, dry, say);
+        if (!dry) { pickedAll.clear(); onlyAll = false; }
+        return x;
+      });
+      allBulk.replaceChildren(h('b', {}, `已选 ${names.length} 个` + (away && !onlyAll ? `（其中 ${away} 个不在这一页）` : '')),
+        h('button', { class: 'btn sm', 'data-act': 'merge-picked-to', disabled: names.length < 2, title: names.length < 2 ? '至少选两个' : null, onclick: mergePickedTo }, '合并到…'), drop, h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm ghost', 'data-act': 'only-picked', 'aria-pressed': String(onlyAll), onclick: () => { onlyAll = !onlyAll; loadAll(); } }, onlyAll ? '看全部' : '只看已选的'),
+        h('button', { class: 'btn sm ghost', 'data-act': 'unpick', onclick: () => { const was = onlyAll; pickedAll.clear(); onlyAll = false; boxes.forEach(b => { b.checked = false; b.closest('tr').classList.remove('sel'); }); drawAllBulk(); if (was) loadAll(); } }, '取消选择'));
+    }
+    allHead.replaceChildren(h('tr', {}, h('th', { class: 'pick' }, allBox), sortTh('标签', 'name'), sortTh('文档数', 'count'), h('th', {}, '别名'), h('th', {}, '')));
+    allBody.replaceChildren(...shown.map(t => {
+      const box = h('input', { type: 'checkbox', 'aria-label': '选择 ' + t.name, checked: pickedAll.has(t.name) });
+      box.onchange = () => {
+        if (box.checked && !pickedAll.has(t.name) && pickedAll.size >= PICK_MAX) { box.checked = false; pickFull(); }
+        else if (box.checked) pickedAll.set(t.name, t); else pickedAll.delete(t.name);
+        tr.classList.toggle('sel', box.checked); drawAllBulk();
+      };
+      boxes.push(box);
+      const tr = h('tr', { class: pickedAll.has(t.name) ? 'sel' : null, 'data-tag': t.name }, h('td', { class: 'pick' }, box), h('td', {}, h('span', { class: 't' }, t.name)), h('td', { class: 'num' }, t.count + ' 篇'), aliasCell(t.name),
+        h('td', { class: 'acts' }, h('button', { class: 'btn sm ghost', 'data-act': 'rename', onclick: () => mergeInto(t.name, gone(t.name), true) }, '改名'),
+          h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, gone(t.name)) }, '并入…'), h('button', { class: 'btn sm ghost', 'data-act': 'docs', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, gone(t.name))));
+      return tr;
+    }), ...(shown.length ? [] : [h('tr', {}, h('td', { colspan: 5 }, h('span', { class: 'muted' }, w ? `没有含“${w}”的标签` : '还没有标签')))]));
+    drawAllBulk();
+    const pages = onlyAll ? 1 : Math.ceil(r.total / ALL_PAGE), cur = Math.floor(allOffset / ALL_PAGE) + 1;
+    allPager.replaceChildren(onlyAll ? `只列出选中的 ${shown.length} 个` : `共 ${r.total} 个`, ...(pages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: cur <= 1, onclick: () => { allOffset -= ALL_PAGE; loadAll(); } }, '上一页'), `${cur} / ${pages}`,
       h('button', { class: 'btn sm', 'data-act': 'next', disabled: cur >= pages, onclick: () => { allOffset += ALL_PAGE; loadAll(); } }, '下一页')] : []));
   }
   let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
@@ -2552,8 +2641,9 @@ async function Tags(page, param) {
         }
         const plan = groups ? groups.map(g => { const mine = here.get(groupKey(g)); return mine ? { from: mine.from(), to: mine.keep() } : { from: g.tags.map(t => t.name).filter(n => n !== g.suggest), to: g.suggest }; })
           : sure.map(x => ({ from: x.from(), to: x.keep() }));
-        let changed = 0, n = 0;
-        for (const x of plan) { say(`正在算要改几篇 ${++n} / ${plan.length}`); changed += (await merge(x.from, x.to, { dry_run: true })).changed; }
+        const count = tally(); let n = 0;
+        for (const x of plan) { say(`正在算要改几篇 ${++n} / ${plan.length}`); count.add(await merge(x.from, x.to, { dry_run: true })); }
+        const changed = count.changed;
         prog.hidden = true;
         const ok = await dialog(`按建议合并 ${plan.length} 组？`, h('div', {},
           h('ul', { class: 'merge-plan', style: 'margin:0 0 12px;padding-left:18px' }, plan.slice(0, 30).map(x => h('li', {}, x.from.join('、'), ' → ', h('b', {}, x.to))), plan.length > 30 ? h('li', {}, `……还有 ${plan.length - 30} 组`) : null),
@@ -2562,13 +2652,14 @@ async function Tags(page, param) {
         if (!ok) { mergeAll.disabled = false; return; }
         let done = 0, total = 0, skipped = 0, stop = false, failed = null;
         const ex = exactTags(), used = new Set();
+        const sum = tally();
         mergingAll = true; mergeAll.hidden = true; stopBtn.hidden = false; stopBtn.onclick = () => { stop = true; stopBtn.disabled = true; };
         say(`已合并 0 / ${plan.length} 组`);
         for (const x of plan) {
           if (stop) break;
           const keys = [...x.from, x.to].map(t => tagNorm(t, ex));
           if (keys.some(k => used.has(k))) { skipped++; continue; }
-          try { total += (await merge(x.from, x.to)).changed; done++; keys.forEach(k => used.add(k)); }
+          try { sum.add(await merge(x.from, x.to)); total = sum.changed; done++; keys.forEach(k => used.add(k)); }
           catch (e) { failed = { x, e }; break; }
           say(`已合并 ${done} / ${plan.length} 组`);
         }
@@ -2579,42 +2670,55 @@ async function Tags(page, param) {
         finish();
       } catch (e) { fail(e); prog.hidden = true; if (mergingAll) finish(); else mergeAll.disabled = false; }
     } }, `按建议全部合并（${sureTotal} 组）`) : null;
-    const singles = chk.singletons;
-    [...picked].forEach(n => { if (!singles.some(t => t.name === n)) picked.delete(n); });
+    /* 多选跨页记着（T66）：这一页上有的换成新读到的数据（建议可能变了）；“只看已选的”时列的是记着的那些 */
+    const pageRows = chk.singletons;
+    pageRows.forEach(t => { if (picked.has(t.name)) picked.set(t.name, t); });
+    if (!picked.size) onlyPicked = false;
+    const singles = onlyPicked ? [...picked.values()] : pageRows;
     const boxes = [], bulk = h('div', { class: 'bulk', hidden: true });
-    const allBox = h('input', { type: 'checkbox', 'aria-label': '全选', onchange: () => { const on = allBox.checked; boxes.forEach(b => { b.checked = on; b.onchange(); }); } });
+    const allBox = h('input', { type: 'checkbox', 'aria-label': '全选这一页', onchange: () => { const on = allBox.checked; boxes.forEach(b => { if (b.checked !== on) { b.checked = on; b.onchange(); } }); } });
+    const gone = n => () => { picked.delete(n); load(); };
     /* 批量栏：按建议并入（只管有建议的，按建议分组各调一次合并）、从文档上去掉。选择一变就重画，已经变成“确认…”的按钮也就变回去 */
     function drawBulk() {
       allBox.checked = boxes.length > 0 && boxes.every(b => b.checked);
       bulk.hidden = !picked.size;
       if (!picked.size) return bulk.replaceChildren();
-      const sel = singles.filter(t => picked.has(t.name)), sug = sel.filter(t => t.suggest);
-      const into = bulkButton(sug.length && sug.length < sel.length ? `按建议并入（${sug.length} 个）` : '按建议并入', '确认并入', 'merge-picked', false, async dry => {
+      const sel = [...picked.values()], sug = sel.filter(t => t.suggest);
+      const away = sel.filter(t => !pageRows.some(x => x.name === t.name)).length;
+      const into = bulkButton(sug.length && sug.length < sel.length ? `按建议并入（${sug.length} 个）` : '按建议并入', '确认并入', 'merge-picked', false, async (dry, say) => {
         const groups = new Map();
         sug.forEach(t => groups.set(t.suggest, [...(groups.get(t.suggest) || []), t.name]));
-        let changed = 0;
-        for (const [to, names] of groups) for (const part of chunks(names)) changed += (await merge(part, to, { dry_run: dry })).changed;
+        const calls = [...groups].flatMap(([to, names]) => chunks(names).map(part => [part, to]));
+        const count = tally(); let i = 0;
+        for (const [part, to] of calls) { say(++i, calls.length); count.add(await merge(part, to, { dry_run: dry })); }
+        const changed = count.changed;
+        if (!dry) sug.forEach(t => picked.delete(t.name));
         return { changed, message: `并入了 ${sug.length} 个标签，改了 ${changed} 篇。` };
       });
       if (!sug.length) { into.disabled = true; into.title = '选中的都没有建议'; }
       const names = sel.map(t => t.name);
-      const drop = bulkButton('从文档上去掉', '确认去掉', 'remove-picked', true, async dry => {
-        let changed = 0, message = '';
-        for (const part of chunks(names)) { const r = await api('POST', '/v1/admin/tags/remove', { tags: part, dry_run: dry }); changed += r.changed; message = r.message; }
-        return { changed, message: names.length > 50 ? `已从 ${changed} 篇文档上去掉 ${names.length} 个标签` : message };
+      const drop = bulkButton('从文档上去掉', '确认去掉', 'remove-picked', true, async (dry, say) => {
+        const x = await removeMany(names, dry, say);
+        if (!dry) { picked.clear(); onlyPicked = false; }
+        return x;
       });
-      bulk.replaceChildren(h('b', {}, `已选 ${sel.length} 个`), into, drop, h('span', { class: 'spacer' }),
-        h('button', { class: 'btn sm ghost', 'data-act': 'unpick', onclick: () => { boxes.forEach(b => { b.checked = false; b.onchange(); }); } }, '取消选择'));
+      bulk.replaceChildren(h('b', {}, `已选 ${sel.length} 个` + (away && !onlyPicked ? `（其中 ${away} 个不在这一页）` : '')), into, drop, h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm ghost', 'data-act': 'only-picked', 'aria-pressed': String(onlyPicked), onclick: () => { onlyPicked = !onlyPicked; load(); } }, onlyPicked ? '看全部' : '只看已选的'),
+        h('button', { class: 'btn sm ghost', 'data-act': 'unpick', onclick: () => { const was = onlyPicked; picked.clear(); onlyPicked = false; boxes.forEach(b => { b.checked = false; b.closest('tr').classList.remove('sel'); }); drawBulk(); if (was) load(); } }, '取消选择'));
     }
     const single = t => {
       const box = h('input', { type: 'checkbox', 'aria-label': '选择 ' + t.name, checked: picked.has(t.name) });
-      box.onchange = () => { box.checked ? picked.add(t.name) : picked.delete(t.name); tr.classList.toggle('sel', box.checked); drawBulk(); };
+      box.onchange = () => {
+        if (box.checked && !picked.has(t.name) && picked.size >= PICK_MAX) { box.checked = false; pickFull(); }
+        else if (box.checked) picked.set(t.name, t); else picked.delete(t.name);
+        tr.classList.toggle('sel', box.checked); drawBulk();
+      };
       boxes.push(box);
       const tr = h('tr', { class: picked.has(t.name) ? 'sel' : null, 'data-tag': t.name }, h('td', { class: 'pick' }, box), h('td', {}, h('div', { class: 't' }, t.name), h('div', { class: 's' }, t.title || '')),
       h('td', { class: 'acts' },
-        t.suggest ? mergeButton(() => [t.name], () => t.suggest, load, `并入 ${t.suggest}`) : null,
-        h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, load) }, '并入…'),
-        h('button', { class: 'btn sm ghost', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, load)));
+        t.suggest ? mergeButton(() => [t.name], () => t.suggest, gone(t.name), `并入 ${t.suggest}`) : null,
+        h('button', { class: 'btn sm ghost', 'data-act': 'into', onclick: () => mergeInto(t.name, gone(t.name)) }, '并入…'),
+        h('button', { class: 'btn sm ghost', onclick: () => seeDocs(t.name) }, '看文档'), removeButton(t.name, gone(t.name))));
       return tr;
     };
     const singleRows = singles.map(single);
@@ -2629,10 +2733,10 @@ async function Tags(page, param) {
         h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), prog, stopBtn, mergeAll),
       dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox, dupPager]
         : w ? empty('search', `没有含“${w}”的疑似重复`, '', null, 'sm') : empty('okc', '没有疑似重复的标签', '', null, 'sm'));
-    /* 分页（T51）：和全部标签一样“共 N 个 · 上一页 · x / y · 下一页”；多选只管这一页，翻页就清掉 */
-    const sPages = Math.ceil(singleFound / SINGLE_PAGE), sCur = Math.floor(singleOffset / SINGLE_PAGE) + 1;
-    const turn = d => { singleOffset += d * SINGLE_PAGE; picked.clear(); load(); };
-    const singlePager = h('div', { class: 'pager' }, `共 ${singleFound} 个`, ...(sPages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: sCur <= 1, onclick: () => turn(-1) }, '上一页'),
+    /* 分页（T51）：和全部标签一样“共 N 个 · 上一页 · x / y · 下一页”；选中的翻页之后还记着（T66） */
+    const sPages = onlyPicked ? 1 : Math.ceil(singleFound / SINGLE_PAGE), sCur = Math.floor(singleOffset / SINGLE_PAGE) + 1;
+    const turn = d => { singleOffset += d * SINGLE_PAGE; load(); };
+    const singlePager = h('div', { class: 'pager' }, onlyPicked ? `只列出选中的 ${singles.length} 个` : `共 ${singleFound} 个`, ...(sPages > 1 ? [h('button', { class: 'btn sm', 'data-act': 'prev', disabled: sCur <= 1, onclick: () => turn(-1) }, '上一页'),
       `${sCur} / ${sPages}`, h('button', { class: 'btn sm', 'data-act': 'next', disabled: sCur >= sPages, onclick: () => turn(1) }, '下一页')] : []));
     fill(panels.single, h('div', { class: 'card-head' }, h('h3', {}, '只用过一次'), singleFound ? h('span', { class: 'count' }, singleFound) : null),
       singles.length ? [bulk, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, allBox), h('th', {}, '标签 · 用在哪篇'), h('th', {}, ''))),

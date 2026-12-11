@@ -371,6 +371,116 @@ const CASES = {
     return out;
   },
 
+  /* T66：“全部标签”多选（去掉、合并到…）；两处的多选都跨页记着；只看已选的；切标签页先问；超过 50 个分次调接口 */
+  async tags_pick(page, job) {
+    const out = {};
+    const A = '#tags-all', S = '#tags-single';
+    await go(page, job, '/tags/all', `${A} tbody tr[data-tag]`);
+    const names = P => page.locator(`${P} tbody tr[data-tag]`).evaluateAll(xs => xs.map(x => x.dataset.tag));
+    const bulk = P => page.evaluate(s => { const b = document.querySelector(s + ' .bulk'); return b.hidden ? null : b.querySelector('b').textContent; }, P);
+    const pagerOf = P => page.evaluate(s => [...document.querySelector(s + ' .pager').childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), P);
+    const box = (P, t) => `${P} tr[data-tag="${t}"] td.pick input`;
+    const turn = async (P, act, want) => { await page.click(`${P} .pager [data-act=${act}]`); await page.waitForFunction(([s, w]) => document.querySelector(s + ' .pager').textContent.includes(w), [P, want]); };
+    const armThen = async (P, act, word) => {
+      await page.click(`${P} [data-act=${act}]`);
+      await page.waitForFunction(([s, a, w]) => document.querySelector(`${s} [data-act=${a}]`).textContent.includes(w), [P, act, word]);
+      const text = await page.textContent(`${P} [data-act=${act}]`);
+      await page.click(`${P} [data-act=${act}]`);
+      return text;
+    };
+    // 全部标签：第一页选两个，翻到第二页再选一个
+    const p1 = await names(A);
+    await page.check(box(A, p1[3])); await page.check(box(A, p1[4]));
+    out.two = { bulk: await bulk(A), sel: await page.locator(`${A} tr.sel`).count(), mergeOff: await page.isDisabled(`${A} [data-act=merge-picked-to]`) };
+    await turn(A, 'next', '2 / ');
+    const p2 = await names(A);
+    await page.check(box(A, p2[0]));
+    out.three = await bulk(A);
+    out.wide = await page.evaluate(s => { const b = document.querySelector(s + ' .bulk').getBoundingClientRect(); return document.documentElement.scrollWidth > innerWidth || b.right > innerWidth + 1; }, A);   // 手机上批量栏折行，不撑出横向滚动
+    await shot(page, job, 'admin-tags-pick');
+    // 换排序、找标签之后还记着
+    await page.click(`${A} th[data-sort=name]`);
+    await page.waitForFunction(s => document.querySelector(s + ' th[data-sort=name]').classList.contains('on'), A);
+    out.afterSort = (await bulk(A)).replace(/（.*）/, '');
+    await tagFind(page, 'all', p1[3]);
+    out.afterFind = { bulk: await bulk(A), checked: await page.isChecked(box(A, p1[3])) };
+    await tagFind(page, 'all', '');
+    // 只看已选的
+    await page.click(`${A} [data-act=only-picked]`);
+    await page.waitForFunction(s => document.querySelector(s + ' .pager').textContent.includes('只列出选中的'), A);
+    out.only = { rows: (await names(A)).sort(), pager: await pagerOf(A), button: await page.textContent(`${A} [data-act=only-picked]`), bulk: await bulk(A) };
+    await page.click(`${A} [data-act=only-picked]`);
+    await page.waitForFunction(s => document.querySelector(s + ' .pager').textContent.includes('共 '), A);
+    // 切标签页：先问；留在这里不动，切过去清掉
+    await page.click('#tags-tab-alias');
+    await page.waitForSelector('.overlay .dialog');
+    out.ask = { title: await page.textContent('.overlay .dialog h3'), text: await page.textContent('.overlay .dialog p'), buttons: await page.locator('.overlay .dialog .actions button').allTextContents() };
+    await page.click('.overlay .dialog .actions button >> nth=0');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    out.stayed = [await page.getAttribute('#tags-tab-all', 'aria-selected'), await bulk(A)];
+    // 合并到…：点选中的某一个，它留下
+    await page.click(`${A} [data-act=merge-picked-to]`);
+    await page.waitForSelector('.overlay .dialog');
+    out.mergeDialog = { title: await page.textContent('.overlay .dialog h3'), keeps: (await page.locator('.overlay .dialog [data-keep]').allTextContents()).sort() };
+    await page.click(`.overlay .dialog [data-keep="${p1[3]}"]`);
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForFunction(() => /确认合并/.test(document.querySelector('.overlay .dialog .actions .btn.primary').textContent));
+    out.mergeArmed = await page.textContent('.overlay .dialog .actions .btn.primary');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForSelector('.overlay', { state: 'detached' });
+    await page.waitForFunction(s => document.querySelector(s + ' .bulk').hidden, A);
+    out.mergeToast = await page.locator('.toast').last().textContent();
+    // 去掉：第一页选一个、第二页选一个，一起去掉
+    await tagFind(page, 'all', '');
+    await page.click(`${A} th[data-sort=count]`);
+    await page.waitForFunction(s => document.querySelector(s + ' th[data-sort=count]').classList.contains('on'), A);
+    const q1 = await names(A);
+    await page.check(box(A, q1[5]));
+    await turn(A, 'next', '2 / ');
+    const q2 = await names(A);
+    await page.check(box(A, q2[1]));
+    out.dropBulk = await bulk(A);
+    out.dropArmed = await armThen(A, 'remove-picked', '确认去掉');
+    await page.waitForFunction(s => document.querySelector(s + ' .bulk').hidden, A);
+    out.dropped = [q1[5], q2[1]];
+    out.afterDrop = { total: await page.textContent(`${A} .card-head .count`) };
+    // 切过去：清掉
+    await page.check(box(A, (await names(A))[0]));
+    await page.click('#tags-tab-single');
+    await page.waitForSelector('.overlay .dialog');
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForFunction(() => document.querySelector('#tags-tab-single').getAttribute('aria-selected') === 'true');
+    await page.waitForSelector(`${S} tbody tr[data-tag]`);
+    await tagTab(page, 'all');
+    await page.waitForFunction(s => document.querySelector(s + ' .bulk').hidden && !document.querySelector(s + ' tr.sel'), A);
+    out.cleared = await page.locator(`${A} td.pick input:checked`).count();
+    // 只用一次：跨页选满，超过 200 个不让选；超过 50 个分次调接口，按钮上写做到第几次
+    await tagTab(page, 'single');
+    await page.check(`${S} thead input`);
+    await turn(S, 'next', '2 / ');
+    await page.check(`${S} thead input`);
+    out.s200 = await bulk(S);
+    await turn(S, 'next', '3 / ');
+    const s3 = await names(S);
+    await page.click(box(S, s3[0]));          // 选不上：check() 会因为状态没变报错，所以用 click
+    await page.waitForSelector('.toast.bad');
+    out.full = { toast: await page.locator('.toast.bad span').last().textContent(), checked: await page.isChecked(box(S, s3[0])), bulk: await bulk(S) };
+    const calls = [], seen = new Set();
+    await page.route('**/v1/admin/tags/remove', async route => {
+      const b = route.request().postDataJSON();
+      calls.push([b.tags.length, !!b.dry_run]);
+      await new Promise(r => setTimeout(r, 150));
+      return route.continue();
+    });
+    const watch = page.evaluate(s => new Promise(res => { const got = new Set(); const t = setInterval(() => { const b = document.querySelector(s + ' [data-act=remove-picked]'); if (b && /\d+ \/ \d+…/.test(b.textContent)) got.add(b.textContent.replace(/\d+ \//, 'N /')); if (document.querySelector(s + ' .bulk').hidden) { clearInterval(t); res([...got].sort()); } }, 30); }), S);
+    out.sArmed = await armThen(S, 'remove-picked', '确认去掉');
+    out.sProgress = await watch;
+    out.sCalls = calls;
+    await page.waitForFunction(s => document.querySelector(s + ' .pager') && /共 \d+ 个/.test(document.querySelector(s + ' .pager').textContent), S);
+    out.sAfter = await page.textContent(`${S} .card-head .count`);
+    return out;
+  },
+
   /* “只用过一次”超过 50 个（T45 欠的）：批量去掉分两次调接口，篇数加在一起 */
   async tags_bulk_many(page, job) {
     const out = {};
@@ -482,7 +592,7 @@ const CASES = {
     await drop(last[0]);
     await page.waitForFunction(s => !/上一页/.test(document.querySelector(s + ' .pager').textContent), A);
     out.back = { last, pager: await pager(), rows: (await names()).length };
-    // “只用一次”分页（T51）：每页 100 个；全选只选这一页，翻页清掉；去掉一个停在这一页；最后一页去空了退一页
+    // “只用一次”分页（T51）：每页 100 个；全选只选这一页；去掉一个停在这一页；最后一页去空了退一页
     const S = '#tags-single';
     const sNames = () => page.locator(`${S} tbody tr`).evaluateAll(xs => xs.map(x => x.dataset.tag));
     const sPager = () => page.evaluate(s => [...document.querySelector(s + ' .pager').childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '), S);
@@ -499,7 +609,9 @@ const CASES = {
     await page.click(`${S} [data-act=next]`);
     await sPage(3);
     const g = (await sNames())[0];
-    out.sp3 = { head: g, bulkHidden: await page.evaluate(s => document.querySelector(s + ' .bulk').hidden, S), allBox: await page.isChecked(`${S} thead input`) };
+    out.sp3 = { head: g, bulk: await page.textContent(`${S} .bulk b`), allBox: await page.isChecked(`${S} thead input`) };      // T66：翻页之后选中的还记着
+    await page.click(`${S} [data-act=unpick]`);
+    await page.waitForFunction(s => document.querySelector(s + ' .bulk').hidden, S);
     const rm = `${S} tr[data-tag="${g}"] [data-act=remove]`;
     await page.click(rm);
     await page.waitForFunction(b => /确认去掉/.test(document.querySelector(b).textContent), rm);

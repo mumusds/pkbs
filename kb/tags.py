@@ -927,7 +927,13 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
            else f"已把 {len(merged)} 个标签合并到 {target}，改了 {changed} 篇")
     warn = _config_conflict(cfg, sources, target) if alias and not dry_run else ""
     return {"to": target, "merged": merged, "changed": changed, "aliases_added": added, "touched": touched,
-            "message": msg + (f"。{warn}" if warn else "")}
+            "files": _plan_files(cfg, plan), "message": msg + (f"。{warn}" if warn else "")}
+
+
+def _plan_files(cfg: Config, plan: list[tuple[Path, dict[str, Any], bool]]) -> list[str]:
+    """这一次动到（或者会动到）哪些文档。网页分几次调接口时用它数“一共改了几篇”，同一篇不重复算（T66）。"""
+    root = cfg.root
+    return sorted(p.relative_to(root).as_posix() if p.is_relative_to(root) else p.as_posix() for p, _, _ in plan)
 
 
 def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False) -> dict[str, Any]:
@@ -977,7 +983,7 @@ def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False) 
     what = "、".join(removed)
     msg = (f"会从 {changed} 篇文档上去掉标签 {what}（没有改动）" if dry_run
            else f"已从 {changed} 篇文档上去掉标签 {what}")
-    return {"removed": removed, "changed": changed, "touched": touched, "message": msg}
+    return {"removed": removed, "changed": changed, "touched": touched, "files": _plan_files(cfg, plan), "message": msg}
 
 
 def alias(cfg: Config, store: Any, alias: str, target: str) -> dict[str, Any]:      # noqa: A002

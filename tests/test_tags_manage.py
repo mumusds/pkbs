@@ -559,7 +559,7 @@ class TagsApiTest(ServerCase):
         with mock.patch.object(self.app, "schedule_sync") as sync:
             code, res, _ = self.call("POST", "/v1/admin/tags/merge", body, token="boss")
         self.assertEqual(code, 200)
-        self.assertEqual(sorted(res), ["aliases_added", "changed", "merged", "message", "to", "touched"])
+        self.assertEqual(sorted(res), ["aliases_added", "changed", "files", "merged", "message", "to", "touched"])
         self.assertEqual((res["to"], res["merged"], res["changed"], res["touched"]), ("Kubernetes", ["k8s"], 2, 2))
         self.assertEqual(res["message"], "已把 1 个标签合并到 Kubernetes，改了 2 篇")
         sync.assert_called_once()                                                # 有已入库的文档被改：排一次同步
