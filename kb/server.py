@@ -42,7 +42,8 @@ from typing import Any
 from . import __version__, convert, fetch, search, trash
 from . import tags as tagmod
 from .config import Config
-from .pipeline import Options, process_source
+from .pipeline import Options, error_text, process_source
+from .pipeline import key_missing as llm_key_missing
 from .search import KBError
 from .store import Store
 
@@ -585,7 +586,7 @@ class App:
             try:
                 r = process_source(self.cfg, self.store, src, opts)
             except Exception as e:
-                r = {"source": src, "status": "failed", "error": f"{type(e).__name__}: {e}"}
+                r = {"source": src, "status": "failed", "error": error_text(e)}
             results.append({k: r.get(k) for k in keep if r.get(k) is not None})
             if o.get("device") and r.get("id") and r.get("status") not in ("would_process", "unchanged", "duplicate"):
                 row = self.store.get(r["id"])
@@ -1323,6 +1324,11 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
     if host not in ("127.0.0.1", "localhost", "::1"):
         print("  提示：这个地址能被其他机器访问。请确认它是 Tailscale/WireGuard 的地址，或前面有 HTTPS 反向代理；"
               "不要直接暴露在公网的明文 HTTP 上。")
+    ext = cfg.llm("external")
+    if ext and llm_key_missing(ext):
+        env = ext.get("api_key_env") or ""
+        print(f"  警告：没有外部模型的密钥（{'环境变量 ' + env + ' 是空的' if env else '[llm.external] 里没有写 api_key_env'}）。"
+              "存整页、文件和笔记会失败；收藏网址、备忘、提醒、保险箱和查找照常能用。")
     if cfg.has_local_only() and not cfg.llm("local"):
         print("  警告：分类表里有“仅本地模型处理”的分类，但没有配置本地模型。"
               "提交到这些分类的内容会停在“私密未处理”；未指明分类的内容会先发给外部模型分类。")

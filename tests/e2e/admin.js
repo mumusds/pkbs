@@ -372,6 +372,35 @@ const CASES = {
   },
 
   /* T66：“全部标签”多选（去掉、合并到…）；两处的多选都跨页记着；只看已选的；切标签页先问；超过 50 个分次调接口 */
+  /* T74：分四批去掉 200 个标签，第三批时接口出错：说清做到第几批、前面的改了；列表重新读，选中的清掉 */
+  async tags_partway(page, job) {
+    const out = {}, S = '#tags-single';
+    await go(page, job, '/tags/single', `${S} tbody tr[data-tag]`);
+    const bulk = () => page.evaluate(s => { const b = document.querySelector(s + ' .bulk'); return b.hidden ? null : b.querySelector('b').textContent; }, S);
+    await page.check(`${S} thead input`);
+    await page.click(`${S} .pager [data-act=next]`);
+    await page.waitForFunction(s => document.querySelector(s + ' .pager').textContent.includes('2 / '), S);
+    await page.check(`${S} thead input`);
+    out.picked = await bulk();
+    let real = 0;
+    await page.route('**/v1/admin/tags/remove', async route => {
+      const b = route.request().postDataJSON();
+      if (!b.dry_run && ++real === job.failAt) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '磁盘满了' }) });
+      return route.continue();
+    });
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForFunction(s => document.querySelector(s + ' [data-act=remove-picked]').textContent.includes('确认去掉'), S);
+    out.armed = await page.textContent(`${S} [data-act=remove-picked]`);
+    await page.click(`${S} [data-act=remove-picked]`);
+    await page.waitForSelector('.toast.bad');
+    out.toast = await page.locator('.toast.bad span').last().textContent();
+    await page.waitForFunction(([s, want]) => document.querySelector(s + ' .card-head .count').textContent === want && !document.querySelector(s + ' [data-act=remove-picked]').disabled, [S, job.total]);
+    out.total = await page.textContent(`${S} .card-head .count`);
+    out.button = await page.textContent(`${S} [data-act=remove-picked]`);
+    out.realCalls = real;
+    await shot(page, job, 'admin-tags-partway');
+    return out;
+  },
   async tags_pick(page, job) {
     const out = {};
     const A = '#tags-all', S = '#tags-single';

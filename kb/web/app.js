@@ -2436,10 +2436,17 @@ async function Tags(page, param) {
   const chunks = xs => Array.from({ length: Math.ceil(xs.length / 50) }, (_, i) => xs.slice(i * 50, i * 50 + 50));   // 接口一次最多 50 个
   /* 分几次调接口时，同一篇文档可能每次都改到：按接口给的 files 数，一篇只算一次；旧中心机没有 files 就按次数加 */
   const tally = () => { const seen = new Set(); let n = 0, loose = false; return { add(r) { if (Array.isArray(r.files)) r.files.forEach(f => seen.add(f)); else { loose = true; n += r.changed; } }, get changed() { return loose ? n + seen.size : seen.size; } }; };
+  /* 分几批真改的时候中途出错（T74）：说清做到第几批、前面的改了没有。前面的不回退，列表会重新读 */
+  const partway = (e, i, n, dry) => {
+    if (dry || n < 2) return e;
+    const err = new Error(`做到第 ${i} / ${n} 批时出错：${e.message || e}。${i > 1 ? `前 ${i - 1} 批已经改了，不回退` : '一批都没有改'}；列表重新读过了，没做完的可以再做一次。`);
+    err.status = e.status; return err;
+  };
+  const batch = async (parts, dry, each) => { let i = 0; for (const part of parts) { i++; try { await each(part, i); } catch (e) { throw partway(e, i, parts.length, dry); } } };
   async function removeMany(names, dry, say) {
     const count = tally(), parts = chunks(names);
-    let message = '', i = 0;
-    for (const part of parts) { say(++i, parts.length); const x = await api('POST', '/v1/admin/tags/remove', { tags: part, dry_run: dry }); count.add(x); message = x.message; }
+    let message = '';
+    await batch(parts, dry, async (part, i) => { say(i, parts.length); const x = await api('POST', '/v1/admin/tags/remove', { tags: part, dry_run: dry }); count.add(x); message = x.message; });
     return { changed: count.changed, message: parts.length > 1 ? `已从 ${count.changed} 篇文档上去掉 ${names.length} 个标签` : message };
   }
   /* 多选（T45）跨页记着（T66）：名字 → 那一行的数据（建议、篇数），翻页、换排序、找标签之后还在。一次最多 PICK_MAX 个 */
@@ -2498,8 +2505,8 @@ async function Tags(page, param) {
         btns[1].disabled = true;
         try {
           const parts = chunks(from), dry = armed !== to;
-          const count = tally(); let i = 0;
-          for (const part of parts) { if (parts.length > 1) btns[1].textContent = `${dry ? '正在算' : '正在处理'} ${++i} / ${parts.length}…`; count.add(await merge(part, to, { dry_run: dry, alias: alias.checked })); }
+          const count = tally();
+          await batch(parts, dry, async (part, i) => { if (parts.length > 1) btns[1].textContent = `${dry ? '正在算' : '正在处理'} ${i} / ${parts.length}…`; count.add(await merge(part, to, { dry_run: dry, alias: alias.checked })); });
           const changed = count.changed;
           if (dry) { armed = to; btns[1].textContent = `确认合并，改 ${changed} 篇`; }
           else { toast(`把 ${from.length} 个标签合并到了“${to}”，改了 ${changed} 篇。`); pickedAll.clear(); onlyAll = false; btns[0].click(); load(); }
@@ -2690,7 +2697,7 @@ async function Tags(page, param) {
         sug.forEach(t => groups.set(t.suggest, [...(groups.get(t.suggest) || []), t.name]));
         const calls = [...groups].flatMap(([to, names]) => chunks(names).map(part => [part, to]));
         const count = tally(); let i = 0;
-        for (const [part, to] of calls) { say(++i, calls.length); count.add(await merge(part, to, { dry_run: dry })); }
+        await batch(calls, dry, async ([part, to], k) => { say(k, calls.length); count.add(await merge(part, to, { dry_run: dry })); });
         const changed = count.changed;
         if (!dry) sug.forEach(t => picked.delete(t.name));
         return { changed, message: `并入了 ${sug.length} 个标签，改了 ${changed} 篇。` };

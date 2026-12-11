@@ -130,9 +130,10 @@ class ExtensionBuildTest(unittest.TestCase):
                 self.assertTrue((self.c / src).is_file(), f"{page} 引用了 {src}")
 
     def test_web_ext_lint(self):
-        if subprocess.run(["npx", "--no-install", "web-ext", "--version"], capture_output=True).returncode != 0:
+        tool = ["web-ext"] if shutil.which("web-ext") else ["npx", "--no-install", "web-ext"]      # 全局装的在 PATH 上（CI 里是这样）
+        if subprocess.run(tool + ["--version"], capture_output=True).returncode != 0:
             self.skipTest("没有装 web-ext：web-ext lint 未运行")
-        p = subprocess.run(["npx", "--no-install", "web-ext", "lint", "-s", str(self.f), "--output", "json"], capture_output=True, text=True)
+        p = subprocess.run(tool + ["lint", "-s", str(self.f), "--output", "json"], capture_output=True, text=True)
         res = json.loads(p.stdout)
         self.assertEqual(res["summary"]["errors"], 0, p.stdout[:2000])
         warned = {w["code"] for w in res["warnings"]}

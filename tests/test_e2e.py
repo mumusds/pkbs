@@ -1689,6 +1689,25 @@ class AdminE2E(HomeCase):
             write(f"dev/o-{i:03d}.md", f"cccccc{i:04d}", once[i:i + 10])
         return twice, once
 
+    def test_tags_partway_failure(self):
+        """T74：分批去掉时中途出错，提示说清做到第几批；前面的改了不回退，没做的还在。"""
+        from kb import tags as T
+        twice, once = self.pick_lib()
+        out = self.run_case("tags_partway", as_="admin", failAt=3, total="160", viewport={"width": 1280, "height": 900})
+        self.assertEqual(out["picked"], "已选 200 个（其中 100 个不在这一页）")
+        self.assertRegex(out["armed"], r"^确认去掉，改 \d+ 篇$")
+        self.assertEqual(out["toast"], "做到第 3 / 4 批时出错：磁盘满了。前 2 批已经改了，不回退；列表重新读过了，没做完的可以再做一次。")
+        self.assertEqual(out["realCalls"], 3)                                          # 出错之后不再往下做
+        idx = T.load_index(self.cfg, self.store, fresh=True)
+        self.assertEqual(sum(1 for n in once if idx.key(n) in idx.tags), 160)          # 260 个里去掉了前两批的 100 个
+        self.assertEqual(out["total"], "160")
+
+    def test_tags_partway_first_batch(self):
+        self.pick_lib()
+        out = self.run_case("tags_partway", as_="admin", failAt=1, total="260", viewport={"width": 1280, "height": 900})
+        self.assertEqual(out["toast"], "做到第 1 / 4 批时出错：磁盘满了。一批都没有改；列表重新读过了，没做完的可以再做一次。")
+        self.assertEqual((out["realCalls"], out["total"], out["button"]), (1, "260", "从文档上去掉"))      # 按钮回到原样，可以再点
+
     def test_tags_pick(self):
         """T66：“全部标签”多选；多选跨页；只看已选的；切标签页先问；一次最多 200 个；超过 50 个分次调接口。"""
         self.tags_pick(viewport={"width": 1280, "height": 900})

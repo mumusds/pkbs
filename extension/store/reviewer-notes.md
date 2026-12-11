@@ -36,7 +36,7 @@ kb serve
 
 ## What needs a language model on the server
 
-Saving the full text of a page ("文章" mode, the default in the popup) is processed on the server by an OpenAI-compatible model that the user configures there. On the test server above no model is configured, so the add-on will show that the server failed to process the page (an HTTP 401 from the model provider is quoted). This is expected and is a server-side message; the add-on itself has done its part once the request is accepted.
+Saving the full text of a page ("文章" mode, the default in the popup) is processed on the server by an OpenAI-compatible model that the user configures there. On the test server above no model key is configured, so the server refuses to process the page and the add-on shows the server's reason: "没有外部模型的密钥…内容没有发给任何接口", meaning: no key for the external model; the content was not sent anywhere. Nothing is sent to any third party in this case. This is expected and is a server-side message; the add-on itself has done its part once the request is accepted.
 
 ## Data and permissions
 
@@ -62,6 +62,6 @@ Saving the full text of a page ("文章" mode, the default in the popup) is proc
 ## 中文对照（不用贴）
 
 - 这是连自己搭的服务用的扩展，没有公共的服务和测试账号；上面七条命令在五分钟里起一个测试用的中心机。**这七条命令在一个全新的虚拟环境里实际走过**（从本地源码装，等价于从 GitHub 装），令牌、收藏网址、保险箱的接口都通。
-- 不配模型时：收藏网址（关掉“生成简介和标签”）、右键收藏链接、保险箱都能用。存整页（“文章”）要服务器上配了模型，没配时服务器报处理失败——这是预期的，写明了。
+- 不配模型时：收藏网址（关掉“生成简介和标签”）、右键收藏链接、保险箱都能用。存整页（“文章”）要服务器上配了模型，没配时服务器直接说“没有外部模型的密钥”、不向任何接口发东西（T73）——这是预期的，写明了。
 - 权限和数据声明各是干什么的；`sodium.js` 的来源；源码包和 `BUILD.md`；已知的警告。
 - 包传到 PyPI 之后，安装那一行可以改成按包名装、带 `vault` 这一组依赖的写法（T70 的第二半一起改）。

@@ -86,6 +86,7 @@ def _filter(category: str | None, source_type: str | None, trust: str | None) ->
 
 
 N_MAX, TAG_N_MAX = 20, 50   # 查找最多 20 条；只按标签列出时最多 50 篇（网页一次列出来）
+TAG_REFETCH_MAX, TAG_REFETCH_DEEP = 400, 100   # 按标签筛完不够数时最多向 QMD 要多少条：关键词检索、语义检索（T76）
 TAGS_MAX = 5                  # 一次最多几个标签（T46：要同时带）
 IN_MAX, OR_MAX = 64, 32       # QMD 过滤条件的上限：in 的列表最多 64 个值，and/or 最多 32 项
 
@@ -321,6 +322,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     if days or newest:
         ask = 25                                       # 按时间筛或排：先多要，再在结果里处理
     shown, docs, ids, names, missing, scope = "", None, set(), [], [], {}
+    tflt: dict | None = None
     if scoped:
         scope = tag_scope(cfg, tags, any_tags, not_tags, store, private)
         names, docs, missing = scope["names"], scope["docs"], scope["missing"]
@@ -346,8 +348,16 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         except KBError:
             pass
     if docs is not None and mode != "tag":
-        rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") in ids
-                or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs]
+        in_scope = lambda rs: [r for r in rs if str((r.get("metadata") or {}).get("id") or "") in ids
+                               or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs]
+        got, top = in_scope(rows), (TAG_REFETCH_DEEP if mode == "query" else TAG_REFETCH_MAX)
+        # 范围太大、交不给 QMD 筛的时候（T76）：要来的那一批筛完不够数，而 QMD 那边可能还有，就多要几倍再筛。
+        # 关键词检索最多要到 TAG_REFETCH_MAX 条；语义检索慢，最多 TAG_REFETCH_DEEP 条。
+        while scoped and tflt is None and len(got) < n and len(rows) >= ask and ask < top:
+            ask = min(ask * 4, top)
+            rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _qmd(cfg, "search", q, coll, ask, flt, 30)
+            got = in_scope(rows)
+        rows = got
     _with_fresh(cfg, rows)
     if mode == "tag":
         cats = [(category, "category"), (source_type, "source_type"), (trust, "trust")]

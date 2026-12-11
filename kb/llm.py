@@ -52,11 +52,31 @@ def host_is_own(base_url: str) -> bool:
     return all(a.is_loopback or a.is_private or a.is_link_local or (a.version == 4 and a in cgnat) for a in addrs)
 
 
+class NoKey(RuntimeError):
+    """外部接口要密钥，但放密钥的环境变量是空的。没有发出任何请求。"""
+
+
+def no_key_message(env: str) -> str:
+    where = f"环境变量 {env} 是空的" if env else "[llm.external] 里没有写 api_key_env"
+    return (f"没有外部模型的密钥（{where}），内容没有发给任何接口。"
+            "在启动 kb 的环境里设好密钥再试一次；只想存下链接的话，改存为网址")
+
+
+def key_missing(cfg: dict) -> bool:
+    """这份模型配置是不是“公网上的 OpenAI 兼容接口，却没有密钥”。自己机器上的服务（Ollama、LM Studio 等）不要密钥。
+    有密钥时不解析主机名。"""
+    if cfg.get("api_key") or (cfg.get("api") or "openai").lower() != "openai":
+        return False
+    return not host_is_own(cfg["base_url"])
+
+
 class LLM:
     def __init__(self, cfg: dict, name: str, timeout: int | None = None, retries: int = 4) -> None:
         self.name = name                      # "external" 或 "local"
         self.base_url = cfg["base_url"].rstrip("/")
         self.api_key = cfg.get("api_key") or "EMPTY"
+        self.key_env = cfg.get("api_key_env") or ""
+        self._no_key: bool | None = False if cfg.get("api_key") else None      # None：还没查过（要解析主机名，用到时才查）
         self.model = cfg["model"]
         self.vision_model = cfg.get("vision_model") or ""
         self.api = (cfg.get("api") or "openai").lower()
@@ -87,7 +107,15 @@ class LLM:
             except Exception:
                 pass
 
+    def need_key(self) -> None:
+        """没有密钥、接口又在公网上：不发请求，直接说清楚（T73）。以前会带着一个假密钥发出去，换回一句英文的 401。"""
+        if self._no_key is None:
+            self._no_key = key_missing({"api_key": "", "api": self.api, "base_url": self.base_url})
+        if self._no_key:
+            raise NoKey(no_key_message(self.key_env))
+
     def _request(self, path: str, payload: dict | None = None, timeout: int | None = None) -> dict:
+        self.need_key()
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(self.base_url + path, method="POST" if data else "GET", headers=headers, data=data)

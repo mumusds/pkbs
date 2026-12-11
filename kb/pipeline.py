@@ -20,7 +20,7 @@ from typing import Any
 from . import assets, codeblocks, convert, fetch, github, linklist, sensitive, similar, usage
 from . import tags as tagmod
 from .config import Config
-from .llm import LLM
+from .llm import LLM, NoKey, key_missing   # key_missing 给 server 用（启动时的提醒）
 from .store import Store
 
 ANALYZE_SYSTEM = """你是个人知识库的入库编辑。你会收到一篇已转成 Markdown 的文档，正文被切成带编号的段落。
@@ -200,6 +200,11 @@ def private_by_rule(cfg: Config, source: str) -> bool:
             if host == rule["domain"] or host.endswith("." + rule["domain"]):
                 return True
     return False
+
+
+def error_text(exc: BaseException) -> str:
+    """失败原因怎么写给人看。自己写的中文说明（没有密钥）原样给；别的带上异常的类名，方便查。"""
+    return str(exc) if isinstance(exc, NoKey) else f"{type(exc).__name__}: {exc}"
 
 
 def pick_models(cfg: Config, pre_private: bool, no_llm: bool, category_known: bool = False,
@@ -552,7 +557,7 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
                     or private_by_rule(cfg, source if is_url else str(Path(source).resolve()))
                 store.upsert(id=item_id, source_key=key, content_sha="", kind="?",
                              status="blocked_private" if private else "failed",
-                             privacy="local" if private else None, error=f"{type(exc).__name__}: {exc}"[:300])
+                             privacy="local" if private else None, error=error_text(exc)[:300])
         except Exception:
             pass
         raise

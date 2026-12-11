@@ -160,6 +160,8 @@ OPENAI_API_KEY=你的密钥
 GITHUB_TOKEN=可选，只读令牌，用于收藏 GitHub 项目时不被限速
 ```
 
+没有密钥时 kb 不会向外部接口发任何东西：存整页、文件和笔记会直接失败，原因里写着哪个环境变量是空的；`kb serve` 启动时和 `kb doctor` 也会说。收藏网址、备忘、提醒、保险箱和查找不受影响。模型在自己的机器上（本机、内网或 Tailscale 地址）时不需要密钥。
+
 让终端也加载它（写进 `~/.bashrc` 或 `~/.zshrc`）：
 
 ```bash
@@ -1060,6 +1062,8 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 ---
 
 ## 9. 常见问题
+
+**存页面时说“没有外部模型的密钥”**：启动 `kb serve`（或运行 `kb add`）的那个环境里，`kb.toml` 的 `api_key_env` 指的环境变量是空的。照 2.3 设好再重启服务；用 systemd 的看 3.4 里 `EnvironmentFile` 那一行。内容没有发出去，设好后重新存一次。
 
 | 现象 | 原因和处理 |
 |---|---|

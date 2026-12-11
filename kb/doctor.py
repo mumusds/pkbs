@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
-from .llm import LLM, host_is_own
+from .llm import LLM, host_is_own, key_missing
 from .pipeline import ANALYZE_SYSTEM, VERSION_NAME, block_listing, split_blocks
 
 SAMPLE_TECH = """# Redis 开启 AOF 持久化后重启变慢的处理
@@ -106,6 +106,11 @@ def check_model(cfg: Config, which: str, rep: Report, deep: bool = True) -> None
     if which == "local" and not c.get("allow_public") and not host_is_own(c["base_url"]):
         rep.bad(f"地址 {c['base_url']} 不在本机或内网里，私密内容不会发给它。",
                 "改成本机、内网或 Tailscale 地址；确实是自己的机器时加 allow_public = true")
+        return
+    if key_missing(c):
+        env = c.get("api_key_env") or ""
+        rep.bad(f"没有密钥：{'环境变量 ' + env + ' 是空的' if env else '没有写 api_key_env'}。入库时不会向这个接口发任何东西，会直接失败。",
+                f"在启动 kb 的环境里设好 {env or '密钥的环境变量'}（见 docs/DEPLOY.md 2.3）")
         return
     try:
         llm = LLM(c, which, retries=1)
