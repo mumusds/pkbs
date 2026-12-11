@@ -182,6 +182,7 @@ class TagInfo:
     user: int = 0                    # 其中标签是用户亲手改的
     categories: dict[str, int] = field(default_factory=dict)
     forms: dict[str, list[int]] = field(default_factory=dict)   # 这个键下的每种写法 → [次数, 用户改过的次数]
+    rels: list[str] = field(default_factory=list, repr=False, compare=False)    # 和 docs 一一对应的相对路径（TagIndex.updated 用）
 
 
 class TagIndex:
@@ -197,25 +198,82 @@ class TagIndex:
         self.not_dup = not_dup or set()
         self.tags: dict[str, TagInfo] = {}
         spell: dict[str, dict[str, list[int]]] = {}       # key → 写法 → [次数, 用户改过的次数]
-        for d in docs.values():
-            seen: set[str] = set()
-            for t in d.tags:
-                k = self.key(t)
-                if not k or k in seen:
-                    continue
-                seen.add(k)
-                info = self.tags.setdefault(k, TagInfo(t, k))
-                info.count += 1
-                info.count_public += d.privacy != "local"
-                info.docs.append(d.id)
-                info.user += d.tags_by == "user"
-                info.categories[d.category] = info.categories.get(d.category, 0) + 1
-                s = spell.setdefault(k, {}).setdefault(t, [0, 0])
-                s[0] += 1
-                s[1] += d.tags_by == "user"
+        for rel, d in docs.items():
+            self._count(rel, d, self.tags, spell)
         for k, forms in spell.items():
             self.tags[k].name = sorted(forms, key=lambda f: (-forms[f][0], -forms[f][1], f))[0]
             self.tags[k].forms = forms
+
+    def _count(self, rel: str, d: DocTags, tags: dict[str, TagInfo], spell: dict[str, dict[str, list[int]]],
+               only: str | None = None) -> None:
+        """把一篇文档算进去。only 给了就只算那一个键。"""
+        seen: set[str] = set()
+        for t in d.tags:
+            k = self.key(t)
+            if not k or k in seen:
+                continue
+            seen.add(k)
+            if only is not None and k != only:
+                continue
+            info = tags.setdefault(k, TagInfo(t, k))
+            info.count += 1
+            info.count_public += d.privacy != "local"
+            info.docs.append(d.id)
+            info.rels.append(rel)
+            info.user += d.tags_by == "user"
+            info.categories[d.category] = info.categories.get(d.category, 0) + 1
+            f = spell.setdefault(k, {}).setdefault(t, [0, 0])
+            f[0] += 1
+            f[1] += d.tags_by == "user"
+
+    def updated(self, docs: dict[str, DocTags], touched: set[str]) -> "TagIndex":
+        """只有几篇文档变了时，从这一份算出新的一份（T81）。docs 是新的全表，顺序和从头建时一样；
+        touched 是变了、新加、没了的相对路径。只重算这几篇用到的标签，别的 TagInfo 两份共用（都是只读的）。
+        结果和 TagIndex(docs, …) 一模一样，连字典里的先后也一样（tests/test_t81.py 拿随机改动对过）。"""
+        new = TagIndex.__new__(TagIndex)
+        new.docs, new.exact = docs, self.exact
+        new.heads, new.by_id, new.memo = {}, None, {}
+        new.aliases, new.fixed, new.not_dup = self.aliases, self.fixed, self.not_dup
+        keys: list[str] = []
+        for rel in touched:
+            for d in (self.docs.get(rel), docs.get(rel)):
+                for t in d.tags if d is not None else ():
+                    k = self.key(t)
+                    if k and k not in keys:
+                        keys.append(k)
+        pos = {rel: i for i, rel in enumerate(docs)}
+        tags = dict(self.tags)
+        reorder = False
+        for k in keys:
+            old = self.tags.get(k)
+            rels = [r for r in (old.rels if old else ()) if r not in touched]
+            rels += [r for r in touched if r in docs and any(self.key(t) == k for t in docs[r].tags)]
+            rels.sort(key=pos.__getitem__)
+            if not rels:
+                tags.pop(k, None)
+                continue
+            one: dict[str, TagInfo] = {}
+            spell: dict[str, dict[str, list[int]]] = {}
+            for r in rels:
+                self._count(r, docs[r], one, spell, only=k)
+            info = one[k]
+            info.name = sorted(spell[k], key=lambda f: (-spell[k][f][0], -spell[k][f][1], f))[0]
+            info.forms = spell[k]
+            reorder = reorder or old is None or old.rels[0] != info.rels[0] or info.rels[0] in touched
+            tags[k] = info
+        if reorder:
+            # 字典里标签的先后是“第一次出现在哪篇文档、那篇里排第几”：新标签、换了第一篇的标签要排回该在的位置
+            def first(k: str) -> tuple[int, int]:
+                d = docs[tags[k].rels[0]]
+                n = 0
+                for t in d.tags:
+                    if self.key(t) == k:
+                        break
+                    n += 1
+                return pos[tags[k].rels[0]], n
+            tags = {k: tags[k] for k in sorted(tags, key=first)}
+        new.tags = tags
+        return new
 
     def key(self, tag: Any) -> str:
         return norm_key(tag, self.exact)
@@ -246,6 +304,79 @@ class TagIndex:
 
 def _cache_file(cfg: Config) -> Path:
     return cfg.path("state").parent / "tags.json"
+
+
+# 缓存是“基准文件 + 追加的改动”（T81）。两万篇时基准文件十几 MB，以前改一篇就整个重写一遍（序列化加写盘一百多毫秒）；
+# 现在只往 tags.json.log 追加变了的那几项，一行一项：{"rel": 相对路径, "f": 那一项} 或 {"rel": 相对路径, "gone": true}。
+# 攒够了（行数或大小过线）、或者一次变得多，才重写基准文件并清掉 .log。
+# 每一项都带着文件的修改时间、大小、inode，读的时候逐个和文件对：追加丢了、两个进程交错着写，最多是那一篇重读一遍。
+JOURNAL_STEP = 64                 # 一次变的不超过这么多篇才追加
+JOURNAL_LINES = 2000              # .log 超过这么多行就合进基准文件
+JOURNAL_BYTES = 2 * 1024 * 1024
+
+
+def _journal_file(cfg: Config) -> Path:
+    return _cache_file(cfg).with_name("tags.json.log")
+
+
+def _cache_sig(cfg: Config) -> tuple[Any, Any] | None:
+    """缓存现在是哪一份：基准文件和 .log 各自的（修改时间、大小、inode）。基准文件不在时是 None。"""
+    base = _file_sig(_cache_file(cfg))
+    return None if base is None else (base, _file_sig(_journal_file(cfg)))
+
+
+def _read_cache(cfg: Config) -> dict[str, Any]:
+    try:
+        cached = json.loads(_cache_file(cfg).read_text(encoding="utf-8"))
+        files = cached["files"] if cached.get("version") == CACHE_VERSION and isinstance(cached["files"], dict) else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    try:
+        lines = _journal_file(cfg).read_text(encoding="utf-8").split("\n")
+    except (OSError, UnicodeDecodeError):
+        return files
+    for line in lines:
+        try:
+            item = json.loads(line) if line.strip() else None
+        except ValueError:
+            continue                              # 写到一半的最后一行
+        if not isinstance(item, dict) or not isinstance(item.get("rel"), str):
+            continue
+        if item.get("gone"):
+            files.pop(item["rel"], None)
+        elif isinstance(item.get("f"), dict):
+            files[item["rel"]] = item["f"]
+    return files
+
+
+def _write_cache(cfg: Config, now: dict[str, dict[str, Any]], changed: list[str], gone: list[str], had_base: bool) -> None:
+    """把这次的变化记下来。写不了时抛 OSError（只读的目录：镜像客户端）。"""
+    from .pipeline import write_atomic
+    log = _journal_file(cfg)
+    if had_base and len(changed) + len(gone) <= JOURNAL_STEP and _cache_file(cfg).is_file():
+        try:
+            size = log.stat().st_size
+        except OSError:
+            size = 0
+        lines = [json.dumps({"rel": rel, "f": now[rel]}, ensure_ascii=False) for rel in changed]
+        lines += [json.dumps({"rel": rel, "gone": True}, ensure_ascii=False) for rel in gone]
+        if size < JOURNAL_BYTES:
+            n = _journal_lines.get(str(log), (None, 0))
+            count = n[1] if n[0] == size else (log.read_bytes().count(b"\n") if size else 0)
+            if count + len(lines) <= JOURNAL_LINES:
+                with open(log, "a", encoding="utf-8") as f:       # 一次 write：几行一起落盘
+                    f.write("".join(x + "\n" for x in lines))
+                _journal_lines[str(log)] = (log.stat().st_size, count + len(lines))
+                return
+    write_atomic(_cache_file(cfg), json.dumps({"version": CACHE_VERSION, "files": now}, ensure_ascii=False))
+    try:
+        log.unlink()
+    except FileNotFoundError:
+        pass
+    _journal_lines.pop(str(log), None)
+
+
+_journal_lines: dict[str, tuple[int, int]] = {}      # .log 的路径 → (上次看到的大小, 行数)：大小没变就不用再数
 
 
 def _alias_tables(cfg: Config, store: Any) -> tuple[dict[str, str], set[str]]:
@@ -317,7 +448,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
     顺带记下每篇文档的头部字段（index.heads，含清单和网址文档），见 head_index。
     带缓存 .kb/tags.json：文件的修改时间和大小没变就不重新读。缓存是派生数据，读不了就重建，不进备份。
     store=None 时只用配置和内置的别名表（镜像客户端、单元测试）。fresh=True 不用进程里的短时缓存（入库时用）。"""
-    from .pipeline import read_frontmatter, write_atomic
+    from .pipeline import read_frontmatter
     from .search import FRESH_KEYS
     mem_key = str(cfg.root)
     if MEMORY_TTL and not fresh and mem_key in _memory and time.time() - _memory[mem_key][0] < MEMORY_TTL:
@@ -325,7 +456,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
     lib = cfg.path("library")
     heads = cfg.mirror_heads if cfg.mirror else None      # 镜像：标签、星标数这些不在文档里，在 mirror.json 里（T37）
     last = _loaded.get(mem_key)
-    if last is not None and (heads is not None or last["cache"] is None or last["cache"] != _file_sig(_cache_file(cfg))):
+    if last is not None and (heads is not None or last["cache"] is None or last["cache"] != _cache_sig(cfg)):
         last = None                                       # 缓存文件被别的进程换过（或者写不了）：照老办法从头来。镜像不走近路
     walked = None
     if last is not None:
@@ -338,15 +469,11 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
             return _finish(cfg, mem_key, last["files"], inputs, last["cache"])
         walked.sort(key=lambda x: x[0].split("/"))
     if last is not None:
-        files = last["files"]                             # 就是缓存文件里的那一份，不用再读一遍
+        files = last["files"]                             # 就是缓存里的那一份，不用再读一遍
     else:
-        try:
-            cached = json.loads(_cache_file(cfg).read_text(encoding="utf-8"))
-            files = cached["files"] if cached.get("version") == CACHE_VERSION and isinstance(cached["files"], dict) else {}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            files = {}
+        files = _read_cache(cfg)
     now: dict[str, dict[str, Any]] = {}
-    changed = False
+    changed: list[str] = []
     for rel, p, st in walked if walked is not None else _walk_md(lib):
         old = files.get(rel)
         over = (heads.get(rel) or {}) if heads is not None else None
@@ -361,7 +488,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
             continue
         if over is not None:                                  # 文档里旧版本留下的不算
             meta = {**{k: v for k, v in meta.items() if k not in FRESH_KEYS}, **{k: over[k] for k in FRESH_KEYS if k in over}}
-        changed = True
+        changed.append(rel)
         now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "ino": st.st_ino, **({"ov": ov} if ov else {}), "id": str(meta.get("id") or ""),
                     "title": str(meta.get("title") or ""), "category": str(meta.get("category") or rel.split("/", 1)[0]),
                     "privacy": str(meta.get("privacy") or "external"),
@@ -370,15 +497,19 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
                     "tagged": rel.split("/", 1)[0] not in SKIP_DIRS, "stars": _int_or_none(meta.get("stars")),
                     "archived": meta.get("archived") is True, "stale": meta.get("stale") is True,
                     **{k: str(meta.get(k) or "") for k in HEAD_TEXT}}
+    gone = [rel for rel in files if rel not in now] if len(now) != len(files) or changed else []
     wrote = True
-    if changed or set(now) != set(files):
+    if changed or gone:
         try:
-            write_atomic(_cache_file(cfg), json.dumps({"version": CACHE_VERSION, "files": now}, ensure_ascii=False))
+            _write_cache(cfg, now, changed, gone, had_base=bool(files))
         except OSError:
             wrote = False                                     # 只读的目录（镜像客户端）：不缓存也能用
-    # 记下这一份对应的是哪个缓存文件。镜像不记（它的头部还要看 mirror.json），写不了缓存的也不记
-    sig = _file_sig(_cache_file(cfg)) if wrote and heads is None else None
-    return _finish(cfg, mem_key, now, _index_inputs(cfg, store), sig)
+    # 记下这一份对应的是哪份缓存。镜像不记（它的头部还要看 mirror.json），写不了缓存的也不记
+    sig = _cache_sig(cfg) if wrote and heads is None else None
+    inputs = _index_inputs(cfg, store)
+    if last is not None and sig is not None and len(changed) + len(gone) <= JOURNAL_STEP and inputs == last["inputs"]:
+        return _finish(cfg, mem_key, now, inputs, sig, last["index"], {*changed, *gone})     # 只重算变了的那几篇
+    return _finish(cfg, mem_key, now, inputs, sig)
 
 
 def _index_inputs(cfg: Config, store: Any) -> tuple[dict[str, str], set[str], set[frozenset[str]], frozenset[str]]:
@@ -396,19 +527,28 @@ def _index_inputs(cfg: Config, store: Any) -> tuple[dict[str, str], set[str], se
     return aliases, fixed, pairs, exact
 
 
-def _finish(cfg: Config, mem_key: str, now: dict[str, dict[str, Any]], inputs: tuple, sig: tuple[int, int, int] | None) -> TagIndex:
+def _doc_tags(f: dict[str, Any]) -> DocTags:
+    return DocTags(str(f["id"]), str(f["title"]), str(f["category"]), str(f["privacy"]), list(f["tags"]),
+                   str(f.get("tags_by") or ""), str(f.get("tags_at") or ""), int(f.get("mtime_ns") or 0),
+                   str(f.get("captured_at") or ""))
+
+
+def _finish(cfg: Config, mem_key: str, now: dict[str, dict[str, Any]], inputs: tuple, sig: Any,
+            base: TagIndex | None = None, touched: set[str] | None = None) -> TagIndex:
+    """base、touched 给了：从上一份索引改出来（只有 touched 这几篇不一样），不从头数。"""
     aliases, fixed, pairs, exact = inputs
     docs = {}
     for rel, f in now.items():
         if not f.get("tagged"):
             continue
+        if base is not None and rel not in touched and rel in base.docs:
+            docs[rel] = base.docs[rel]
+            continue
         try:
-            docs[rel] = DocTags(str(f["id"]), str(f["title"]), str(f["category"]), str(f["privacy"]), list(f["tags"]),
-                                str(f.get("tags_by") or ""), str(f.get("tags_at") or ""), int(f.get("mtime_ns") or 0),
-                                str(f.get("captured_at") or ""))
+            docs[rel] = _doc_tags(f)
         except (KeyError, TypeError, ValueError):
             continue
-    index = TagIndex(docs, aliases, pairs, exact)
+    index = base.updated(docs, touched) if base is not None else TagIndex(docs, aliases, pairs, exact)
     index.heads = now
     index.fixed = fixed
     _memory[mem_key] = (time.time(), index)

@@ -625,12 +625,11 @@ def near_duplicate(cfg: Config, store: Store, sig: str, item_id: str, key: str =
     limit = int(cfg["pipeline"].get("near_dup_distance", 4))
     if not sig or limit <= 0:
         return None
-    for r in store.list():                     # 老版本入库的文档还没有指纹：第一次用到时补算
-        if r["simhash"] is None and r["doc_path"] and r["status"] in ("archived", "review"):
-            try:
-                store.set_fields(r["id"], simhash=similar.simhash((cfg.root / r["doc_path"]).read_text(encoding="utf-8")))
-            except OSError:
-                store.set_fields(r["id"], simhash="")
+    for r in store.without_simhash():          # 老版本入库的文档还没有指纹：第一次用到时补算
+        try:
+            store.set_fields(r["id"], simhash=similar.simhash((cfg.root / r["doc_path"]).read_text(encoding="utf-8")))
+        except OSError:
+            store.set_fields(r["id"], simhash="")
     hit = similar.nearest(store, sig, item_id, limit, key.split(EXCERPT_MARK)[0])
     return hit[0] if hit else None
 

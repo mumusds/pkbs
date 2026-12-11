@@ -162,6 +162,18 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT * FROM items WHERE id LIKE ?", (prefix + "%",)).fetchall()
 
+    def simhashes(self) -> list[tuple[str, str, str]]:
+        """已入库和待确认、有指纹的条目：(ID, 指纹, 来源标识)。查重只要这三列，不用把整张表每一列都读出来（T81）。"""
+        with self._lock:
+            return [(r[0], r[1], r[2]) for r in self._db.execute(
+                "SELECT id, simhash, source_key FROM items WHERE status IN ('archived','review') AND simhash IS NOT NULL AND simhash != ''")]
+
+    def without_simhash(self) -> list[sqlite3.Row]:
+        """已入库和待确认、有文档、还没算过指纹的条目（老版本入库的）。"""
+        with self._lock:
+            return self._db.execute("SELECT id, doc_path FROM items WHERE simhash IS NULL AND doc_path IS NOT NULL "
+                                    "AND status IN ('archived','review')").fetchall()
+
     def by_sha(self, sha: str) -> sqlite3.Row | None:
         with self._lock:
             return self._db.execute(

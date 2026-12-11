@@ -203,6 +203,41 @@ def measure(lib: dict, samples: int = 50, seed: int = 26) -> list[dict]:
     add("后台标签页连翻三页（体检有缓存）", _timed(lambda: [page(o, True) for o in (0, 100, 200)])[0], "第一页算一次体检，后两页用缓存；含三次头部索引（热）")
     add("标签列表一页 GET /v1/tags", _timed(lambda: tagmod.listing(cfg, index, limit=50, offset=50))[0], "后台“全部标签”翻一页")
 
+    # ---- T81 ----
+    import importlib.util
+
+    from kb import pipeline, quick, search
+    libdir = cfg.path("library")
+    one = next(libdir / rel for rel, d in index.docs.items() if d.tags)
+    pipeline.update_frontmatter(one, {"tags": ["基准测试改的"]})
+    add("改一篇之后的头部索引（同一个进程）", _timed(lambda: tagmod.load_index(cfg, store, fresh=True))[0],
+        "kb serve 里改一次标签、存一条备忘之后下一次查询付的：缓存只追加那一篇，索引只重算它用到的标签（T81）")
+    add("存一条备忘", _timed(lambda: quick.save_memo(cfg, store, "基准测试的一条备忘 #杂记"))[0])
+    tagmod.load_index(cfg, store, fresh=True)
+    sig = similar.simhash("和库里哪一篇都不像的一段话。" * 40)
+    add("入库查重（内容相近）", _timed(lambda: pipeline.near_duplicate(cfg, store, sig, "0000000000"))[0], "每篇入库都要做一次；只读指纹那三列（T81）")
+    index = tagmod.load_index(cfg, store, fresh=True)
+    top = max((t for t in index.tags.values()), key=lambda t: t.count_public)
+    scope = search.tag_scope(cfg, [top.name], store=store)
+    ready = cfg.path("ready")
+    for rel in scope["docs"]:                          # 造出这些文档的检索文件（原样抄一份就够量了）
+        (ready / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(libdir / rel, ready / rel)
+    coll = cfg["qmd"]["collection"]
+    add("只按标签列出 50 篇（只读排在前面的）", _timed(lambda: search._listing(cfg, coll, search.tag_scope(cfg, [top.name], store=store)["docs"], False, 50))[0],
+        f"标签“{top.name}”下 {len(scope['docs'])} 篇；含圈范围")
+    add("只按标签列出 50 篇（每篇都读，T81 之前）", _timed(lambda: search._listing(cfg, coll, search.tag_scope(cfg, [top.name], store=store)["docs"], False))[0], "留着对比")
+    shutil.rmtree(ready, ignore_errors=True)
+    spec = importlib.util.spec_from_file_location("enrich_bench", ROOT / "kb" / "templates" / "tools" / "enrich_md_for_rag.py")
+    enrich = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(enrich)
+    mds = enrich.list_markdown(libdir)
+    seen = {p.relative_to(libdir).as_posix(): [*enrich._sig(p), str(p), *enrich._sig(p)[:2]] for p in mds}   # 输出文件拿源文件自己顶替
+    add("同步时判断全部没变（只比修改时间和大小）",
+        _timed(lambda: sum(enrich.seen_unchanged(seen.get(p.relative_to(libdir).as_posix()), enrich._sig(p)) for p in mds))[0], f"{len(mds)} 篇（T81）")
+    add("同步时判断全部没变（每篇读出来算哈希，T81 之前）",
+        _timed(lambda: [(enrich.sha256_text(enrich.stable_source(enrich.read_text_strict(p))), enrich.read_cache_key(p)) for p in mds])[0], "留着对比")
+
     picks = [d for d in rng.sample(lib["ids"], min(samples, len(lib["ids"]))) if d not in lib["private_ids"]]
     times, found = [], 0
     for doc_id in picks:

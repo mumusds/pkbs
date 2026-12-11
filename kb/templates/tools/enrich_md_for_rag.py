@@ -566,6 +566,50 @@ def summarize(client: OpenAIClient, model: str, args: argparse.Namespace, rel_pa
     return client.chat_json(model, MERGE_SYSTEM_PROMPT, user, args.temperature, args.max_tokens)
 
 
+# ---- 没变的文件不读不算（T81）----
+# 以前每次同步，每个源文件都要整个读出来算哈希、再读输出文件的头部来比；两万篇什么都没变也要一两秒。
+# 现在把上一次“这个源文件长这样时，输出文件长那样”记在输出目录的 .enrich-seen.json 里：
+#   {"version": 流程卡的版本指纹, "files": {相对路径: [源的修改时间, 源的大小, 源的 inode, 输出文件的路径, 输出的修改时间, 输出的大小]}}
+# 下一次两边都对得上就直接算“未变化”，文件一个字节都不读。对不上（改过、输出被删了、换了模型）照老办法读了再比。
+# 这个文件是派生的：删掉、读不了，只是那一次慢回原来的速度。
+SEEN_NAME = ".enrich-seen.json"
+_OUT: dict[str, Path] = {}          # 这一次处理过的源文件 → 它的输出文件（process_one_file 记，main 收）
+
+
+def _sig(path: Path) -> list[int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size, st.st_ino]
+
+
+def load_seen(output_dir: Path, enrich_version: str) -> dict[str, list]:
+    try:
+        data = json.loads((output_dir / SEEN_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    files = data.get("files") if isinstance(data, dict) and data.get("version") == enrich_version else None
+    return files if isinstance(files, dict) else {}
+
+
+def seen_unchanged(entry: Any, src_sig: list[int] | None) -> bool:
+    if not (isinstance(entry, list) and len(entry) == 6 and src_sig is not None and entry[:3] == src_sig):
+        return False
+    out = _sig(Path(str(entry[3])))
+    return out is not None and out[:2] == entry[4:6]
+
+
+def save_seen(output_dir: Path, enrich_version: str, files: dict[str, list]) -> None:
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        tmp = output_dir / (SEEN_NAME + f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"version": enrich_version, "files": files}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, output_dir / SEEN_NAME)
+    except OSError:
+        pass                         # 记不下来不影响同步，只是下次不省这一步
+
+
 def process_one_file(src: Path, input_dir: Path, output_dir: Path, client: OpenAIClient | None,
                      local_client: OpenAIClient | None, args: argparse.Namespace,
                      enrich_version: str) -> dict[str, Any]:
@@ -574,6 +618,7 @@ def process_one_file(src: Path, input_dir: Path, output_dir: Path, client: OpenA
     if not raw_text.strip():
         return {"status": "skipped_empty", "file": rel_path}
     out_path, other_path = output_paths(src, input_dir, output_dir, args, raw_text)
+    _OUT[rel_path] = out_path
     if other_path is not None and other_path.is_file() and read_cache_key(other_path)[0] is not None:
         other_path.unlink()   # 文档的私密属性变了：删掉另一个目录里的旧副本
 
@@ -758,9 +803,24 @@ def main() -> int:
     total = len(md_files)
     print(f"[1/3] 处理 {total} 篇（model={args.model}, workers={args.workers}, enrich_version={enrich_version}）")
 
+    seen = {} if args.force else load_seen(output_dir, enrich_version)
+    now_seen: dict[str, list] = {}
+    sigs: dict[str, list[int] | None] = {}
+    todo: list[Path] = []
+    for p in md_files:                                   # 先只看修改时间和大小：两边都没变的不读不算（T81）
+        rel = p.relative_to(input_dir).as_posix()
+        sigs[rel] = _sig(p)                              # 在读文件之前量：读的时候它又变了的话，记下的是旧的，下次会再比一遍
+        if seen_unchanged(seen.get(rel), sigs[rel]):
+            now_seen[rel] = seen[rel]
+            stats["skipped_unchanged"] += 1
+            results.append({"status": "skipped_unchanged", "file": rel})
+        else:
+            todo.append(p)
+    total = len(todo)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         fut_map = {pool.submit(process_one_file, p, input_dir, output_dir, client, local_client, args, enrich_version): p
-                   for p in md_files}
+                   for p in todo}
         for idx, fut in enumerate(concurrent.futures.as_completed(fut_map), start=1):
             rel = fut_map[fut].relative_to(input_dir).as_posix()
             try:
@@ -773,6 +833,10 @@ def main() -> int:
                 res = {"status": "failed", "file": rel, "error": str(exc)}
             stats[res["status"]] += 1
             results.append(res)
+            out = _OUT.get(rel)
+            out_sig = _sig(out) if out is not None and res["status"] in ("ok", "reused", "skipped_unchanged") else None
+            if out_sig is not None and sigs.get(rel) is not None:
+                now_seen[rel] = [*sigs[rel], str(out), out_sig[0], out_sig[1]]
             if res["status"] == "failed":
                 print(f"  [{idx}/{total}] 失败 {rel}: {res.get('error')}", file=sys.stderr)
             if res["status"] == "ok":
@@ -780,6 +844,7 @@ def main() -> int:
                 tail = f"（{n} 条未核实）" if n else ""
                 print(f"  [{idx}/{total}] 完成 {rel}{tail}")
 
+    save_seen(output_dir, enrich_version, now_seen)
     removed = prune_orphans(input_dir, output_dir, dry_run=False) if args.prune else []
     if args.prune and args.private_output_dir:
         removed += prune_orphans(input_dir, Path(args.private_output_dir).expanduser().resolve(), dry_run=False)

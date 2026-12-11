@@ -154,7 +154,10 @@ def tag_scope(cfg: Config, tags: list[str], any_: list[str] | None = None, not_:
         if len(want) > TAGS_MAX:
             raise KBError(f"一次最多 {TAGS_MAX} 个标签")
     not_names, not_want = resolve(not_ or [])
-    mine = {rel: {index.key(t) for t in h.get("tags") or []} for rel, h in index.heads.items()
+    mine = index.memo.get(("tag_keys", private))           # 每篇文档的标签键：同一份索引只算一次（T81）
+    if mine is None:
+        mine = index.memo[("tag_keys", private)] = {
+            rel: {index.key(t) for t in h.get("tags") or []} for rel, h in index.heads.items()
             if (h.get("privacy") == "local") == private}
     used = lambda ks: any(ks & got for got in mine.values())
     missing = [n for n, ks in zip(names, want) if not used(ks)]
@@ -189,13 +192,30 @@ def _tag_filter(docs: dict[str, dict[str, Any]]) -> dict | None:
     return groups[0] if len(groups) == 1 else {"operator": "or", "operands": groups}
 
 
-def _listing(cfg: Config, coll: str, docs: dict[str, dict[str, Any]], private: bool) -> list[dict]:
+LIST_MARGIN = 10              # 只按标签列出时多读几篇：头部里的日期和检索文件里的偶尔差一点（还没同步）
+
+
+def _head_when(h: dict[str, Any]) -> str:
+    return str(h.get("updated_at") or h.get("captured_at") or "")[:10]
+
+
+def _listing(cfg: Config, coll: str, docs: dict[str, dict[str, Any]], private: bool, want: int = 0,
+             ok: Any = None, keep: Any = None) -> list[dict]:
     """不带查询词、只带标签时：这些文档里已经同步进索引的，做成和 QMD 结果一样的行（没有分数）。
-    metadata 取检索文件头部里 QMD 也会读到的那些字段。"""
+    metadata 取检索文件头部里 QMD 也会读到的那些字段。
+    want 给了（T81）：先用内存里的头部筛（ok）、按日期从新到旧排好，只读排在前面的 want + LIST_MARGIN 篇；
+    一个标签下有几千篇时，以前是每篇的检索文件都读一遍再排。镜像客户端的头部不全，仍然全读。
+    keep(行)：读出来之后按检索文件里的值再筛一遍（头部里没写、检索文件里才有的字段），不合的不占名额。"""
     from .pipeline import read_frontmatter
     base = cfg.path("ready_private" if private else "ready")
+    order = list(docs.items())
+    lazy = bool(want) and not cfg.mirror
+    if lazy:
+        order = sorted((x for x in order if ok is None or ok(x[1])), key=lambda x: _head_when(x[1]), reverse=True)
     rows = []
-    for rel, h in docs.items():
+    for rel, h in order:
+        if lazy and len(rows) >= want + LIST_MARGIN:
+            break
         p = (base / rel).resolve()
         if base not in p.parents or not p.is_file():
             continue
@@ -204,9 +224,14 @@ def _listing(cfg: Config, coll: str, docs: dict[str, dict[str, Any]], private: b
         except (OSError, UnicodeDecodeError):
             continue
         h1 = re.search(r"(?m)^# +(.+?)\s*$", body)                   # 和 QMD 一样取第一个一级标题；镜像的头部里没有 title
-        rows.append({"file": f"qmd://{coll}/{rel}", "title": (h1.group(1) if h1 else "") or h.get("title") or rel, "score": None,
-                     "metadata": {k: v for k, v in meta.items() if k not in ("source_file", "source_sha256", "body_sha256",
-                                                                          "enrich_version", "keywords", "topic")}})
+        row = {"file": f"qmd://{coll}/{rel}", "title": (h1.group(1) if h1 else "") or h.get("title") or rel, "score": None,
+               "metadata": {k: v for k, v in meta.items() if k not in ("source_file", "source_sha256", "body_sha256",
+                                                                    "enrich_version", "keywords", "topic")}}
+        if lazy and keep is not None:
+            _with_fresh(cfg, [row])
+            if not keep(row):
+                continue
+        rows.append(row)
     return rows
 
 
@@ -232,6 +257,17 @@ def _qmd(cfg: Config, mode: str, query: str, coll: str, n: int, flt: dict | None
         return json.loads(out[start:])
     except ValueError:
         return []
+
+
+def _keyword(cfg: Config, q: str, coll: str, n: int, flt: dict | None) -> list[dict]:
+    """关键词检索。[qmd] lex_daemon 开着、后台又有常驻的 QMD 时先问它（T81），不在、出错、5 秒不回应就照旧起一个 qmd 进程。
+    默认关：常驻进程只用关键词时给的分数和排序，没有拿真的 QMD 和命令行对过。"""
+    if cfg["qmd"].get("lex_daemon"):
+        from . import qmdd
+        rows = qmdd.lex(cfg, q, coll, n, flt)
+        if rows is not None:
+            return rows
+    return _qmd(cfg, "search", q, coll, n, flt, 30)
 
 
 def _deep(cfg: Config, q: str, coll: str, n: int, flt: dict | None, rerank: bool | None = None) -> list[dict]:
@@ -337,10 +373,26 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     if docs is not None and not docs:
         mode, rows = ("tag" if not q else "search"), []
     elif scoped and not q:
-        mode, rows = "tag", _listing(cfg, coll, docs, private)
+        since_h = time.strftime("%Y-%m-%d", time.localtime(time.time() - float(days) * 86400)) if days else ""
+        show_hidden = source_type in HIDDEN_TYPES or category == "_memo"
+
+        def head_ok(h: dict[str, Any]) -> bool:       # 拿头部先筛掉肯定不要的。分类、类型、可信度不在这里筛：
+            # 这三样以检索文件里的为准（改了还没同步时两边不一样），留给 row_ok
+            if not show_hidden and h.get("source_type") in HIDDEN_TYPES:
+                return False
+            return not since_h or not _head_when(h) or _head_when(h) >= since_h
+
+        def row_ok(r: dict) -> bool:                  # 读出来之后的那一遍：和下面 mode == "tag" 的筛选是同一个意思
+            m = r.get("metadata") or {}
+            if any(v and m.get(k) != v for v, k in ((category, "category"), (source_type, "source_type"), (trust, "trust"))):
+                return False
+            if not show_hidden and m.get("source_type") in HIDDEN_TYPES:
+                return False
+            return not since_h or _head_when(m) >= since_h
+        mode, rows = "tag", _listing(cfg, coll, docs, private, n, head_ok, row_ok)
     else:
         mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
-            else ("search", _qmd(cfg, "search", q, coll, ask, flt, 30))
+            else ("search", _keyword(cfg, q, coll, ask, flt))
     retry = cfg["qmd"].get("deep_fallback", True) if fallback is None else fallback
     if mode != "tag" and (docs is None or docs) and not rows and not deep and retry:
         try:                               # 关键词没有命中：换语义检索再试一次
@@ -355,7 +407,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         # 关键词检索最多要到 TAG_REFETCH_MAX 条；语义检索慢，最多 TAG_REFETCH_DEEP 条。
         while scoped and tflt is None and len(got) < n and len(rows) >= ask and ask < top:
             ask = min(ask * 4, top)
-            rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _qmd(cfg, "search", q, coll, ask, flt, 30)
+            rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
             got = in_scope(rows)
         rows = got
     _with_fresh(cfg, rows)

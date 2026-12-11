@@ -56,16 +56,19 @@ def nearest(store: Any, sig: str, exclude_id: str, max_distance: int, same_page:
     same_page 是这篇文档所在的网址：同一个网页的整页和节选互相不算重复。"""
     if not sig or max_distance <= 0:
         return None
-    best = None
-    for r in store.list():
-        if r["id"] == exclude_id or not r["simhash"] or r["status"] not in ("archived", "review"):
+    best: tuple[str, int] | None = None
+    mine = int(sig, 16)
+    for item_id, other, key in store.simhashes():             # 只读三列（T81：以前把整张表每一列都读出来，两万篇要 50 毫秒）
+        if item_id == exclude_id or (same_page and key.split("#sel-")[0] == same_page):
             continue
-        if same_page and r["source_key"].split("#sel-")[0] == same_page:
+        try:
+            d = (mine ^ int(other, 16)).bit_count()
+        except ValueError:
             continue
-        d = distance(sig, r["simhash"])
         if d <= max_distance and (best is None or d < best[1]):
-            best = (r, d)
-    return best
+            best = (item_id, d)
+    row = store.get(best[0]) if best else None
+    return (row, best[1]) if row is not None else None
 
 
 def _lines(md: str) -> Counter:

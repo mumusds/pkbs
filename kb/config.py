@@ -29,7 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "trust": {"web": "external", "html": "external", "pdf": "external", "image": "external",
               "docx": "own", "txt": "own", "md": "own", "repo": "external"},
     "qmd": {"collection": "tech-kb", "private_collection": "private-kb", "daemon": True, "daemon_port": 8182,
-            "rerank": "auto", "rerank_max_seconds": 2.0, "deep_fallback": True, "deep_timeout": 90},
+            "rerank": "auto", "rerank_max_seconds": 2.0, "deep_fallback": True, "deep_timeout": 90, "lex_daemon": False},
     "search": {"rescore": True, "own": 1.1, "title": 1.15, "deprecated": 0.5, "repo_archived": 0.7, "stale": 0.9,
                "link_dead": 0.9},
     "serve": {"host": "127.0.0.1", "port": 8765, "rate_per_minute": 240, "max_upload_mb": 30,

@@ -61,7 +61,7 @@ class HeadIndexTest(Library, KBCase):
         link = next(h for h in heads.values() if h["source_type"] == "link")
         self.assertEqual((link["tagged"], link["category"], link["title"]), (False, "_links", "网址：代码评审"))
         data = json.loads((self.cfg.path("state").parent / "tags.json").read_text(encoding="utf-8"))
-        self.assertEqual((data["version"], len(data["files"])), (2, 7))
+        self.assertEqual((data["version"], len(T._read_cache(self.cfg))), (2, 7))     # 基准文件加追加的改动（T81）
 
     def test_tag_counts_ignore_link_documents(self):
         """网址文档的 tags 是主题名和各行的标签，进了头部索引，但不进标签统计：标签页的数字和升级前一样。"""
@@ -85,7 +85,7 @@ class HeadIndexTest(Library, KBCase):
         cache.write_text(json.dumps({"version": 2, "files": old}), encoding="utf-8")
         heads = T.head_index(self.cfg, self.store, fresh=True)
         self.assertEqual((len(heads), heads["aaaaaaaaa1"]["title"], heads["aaaaaaaaa1"]["stars"]), (7, "astral-sh/uv", 74200))
-        self.assertIn("tagged", json.loads(cache.read_text(encoding="utf-8"))["files"]["dev/uv-aaaaaa.md"])
+        self.assertIn("tagged", T._read_cache(self.cfg)["dev/uv-aaaaaa.md"])       # 重读的那几篇记在追加的改动里（T81）
 
 
 class ReposTest(Library, KBCase):

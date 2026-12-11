@@ -124,12 +124,21 @@ def stop(cfg: Config) -> bool:
     return True
 
 
-def query(cfg: Config, text: str, coll: str, n: int, flt: dict | None, *, rerank: bool, timeout: int) -> list[dict] | None:
+LEX_TIMEOUT = 5          # 关键词检索问后台进程最多等这么久；不回应就退回命令行（T81）
+
+
+def lex(cfg: Config, text: str, coll: str, n: int, flt: dict | None, timeout: float = LEX_TIMEOUT) -> list[dict] | None:
+    """只用关键词问后台进程（T81）：省掉每次起一个 qmd 进程的那几百毫秒。后台进程不在、出错、超时都返回 None。"""
+    return query(cfg, text, coll, n, flt, rerank=False, timeout=timeout, kinds=("lex",))
+
+
+def query(cfg: Config, text: str, coll: str, n: int, flt: dict | None, *, rerank: bool, timeout: float,
+          kinds: tuple[str, ...] = ("lex", "vec")) -> list[dict] | None:
     """用后台进程做一次“关键词 + 向量”的混合检索。后台进程不在或出错时返回 None，由调用方退回命令行。"""
     st = info(cfg)
     if not st:
         return None
-    body: dict[str, Any] = {"searches": [{"type": "lex", "query": text}, {"type": "vec", "query": text}],
+    body: dict[str, Any] = {"searches": [{"type": k, "query": text} for k in kinds],
                             "collections": [coll], "limit": n, "rerank": bool(rerank)}
     if flt:
         body["filter"] = flt

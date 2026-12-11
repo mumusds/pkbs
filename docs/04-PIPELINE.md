@@ -473,6 +473,8 @@ python enrich_md_for_rag.py --input-dir raw_mds --output-dir rag_ready_mds \
 环境变量 KB_LOCAL_LLM_JSON、KB_LOCAL_MODEL        # 有本地模型时（不出现在进程列表里）
 ```
 
+**没变的不读〔T81〕**：工具在输出目录里记一份 `.enrich-seen.json`：`{"version": "<模型和提示词的指纹>", "files": {"<源文件相对路径>": [源的修改时间, 大小, inode, "输出文件路径", 输出的修改时间, 大小]}}`。下一次先比这几样：源文件三样都没变、输出文件还在且修改时间和大小没变，就直接算“未变化”，两个文件都不打开；对不上的（改过、输出被删、换了模型或提示词、带 `--force`）照老办法读出来比哈希。这个文件删了无害，只是下一次全部读一遍。镜像只发 `*.md`，不会带上它。
+
 之后依次 `qmd update`、`qmd embed`（工作目录和 `PWD` 都设成知识库目录），写 `meta.last_sync`，`manage.cleanup`，配了 Git 镜像且 `auto_push` 时 `mirror.publish`。
 
 **输入**：`raw_mds/` 下所有 `.md`、`.markdown`（跳过路径里以 `.` 开头的部分）。严格按 UTF-8 读，编码错误算失败。
@@ -1931,6 +1933,8 @@ kb tags remove <标签> [<标签>…] [--dry-run]
 - 文件：`.kb/tags.json`，`{"version": 2, "files": {"<相对路径>": {"mtime_ns": …, "size": …, "id": …, "title": …, "category": …, "privacy": …, "tags": […], "tags_by": …, "tags_at": …, "tagged": …, …}}}`。第 2 版（10.4）每项多记了 `tagged` 和一批头部字段（`tags.HEAD_TEXT`，以及 `stars`、`archived`、`stale`）；镜像客户端的项另有 `ov`（`mirror.json` 里那份头部的指纹）。
 - `load_index` 每次调用都遍历 `raw_mds/**/*.md` 做 `stat`（几千篇是毫秒级）：`(mtime_ns, size)` 和缓存相同的直接用缓存；不同的或新出现的重新读 frontmatter；缓存里有而磁盘上没有的删掉。有变化时原子写回。
 - 缓存文件读不了、版本不对：当作空，全量重建；项里没有 `tagged` 的（0.6 之前写的）重读那个文件。它是纯派生数据，删掉无害；不进备份。
+- **改一篇只记那一篇〔T81〕**：有变化时不再把整份缓存重写一遍（两万篇是 11 MB），而是往 `.kb/tags.json.log` 追加一行（格式见 03）。一次变了超过 `JOURNAL_STEP`（64）篇、`.log` 超过 `JOURNAL_LINES`（2000）行或 `JOURNAL_BYTES`（2 MB）、或者还没有基准文件时，才原子重写 `tags.json` 并删掉 `.log`。同一个进程里判断“缓存文件是不是我上次看到的那一份”时，基准文件和 `.log` 两个的修改时间、大小、inode 都看（`_cache_sig`）。
+- **标签索引只重算涉及的标签〔T81〕**：同一个进程里上一次的索引还在、别名表这些没变、这次变的不超过 64 篇时，`TagIndex.updated(docs, touched)` 只把这几篇以前带的和现在带的标签重新数一遍，其余标签的统计原样接过来；结果和从头建的逐项相同，连字典里的先后也一样（`tests/test_t81.py` 拿随机改动对过）。一个标签下文档很多时，重数它仍要把这些文档过一遍。
 - 缓存里存的是各文件的头部字段，不存键：键（`norm_key`）每次加载时现算。所以改键的算法（T34 的区分大小写的表）不用换缓存版本。
 - 没有内存缓存：每次调用都 `stat` 一遍（模块里留着开关 `tags.MEMORY_TTL`，值是 0，见 6.4 末尾 T7 的细节）。
 - 不加锁：入库在写入锁里调用它；其他读者拿到稍旧的数据无害。
@@ -2802,3 +2806,11 @@ T1 之后复查功能时发现的缺口。口径见 `docs/00-PLAN.md` 7.2。
 - 命令行先检查 PyNaCl 在不在，再问主密码。
 
 恢复演练的清单（人做的那部分）写进 `docs/DEPLOY.md` 第 7 节（日常维护）的备份小节：在另一个目录恢复 → `kb doctor --layers` → 搜一个已知的词 → 打开一篇带图和代码的文档 → `kb backup --verify <包> --vault` → 删掉演练目录。
+
+## 11. 两万篇也顺手〔T81〕
+
+缓存和同步的两处写在上面各自的小节里（“缓存策略”、`cmd_sync` 调流程卡工具那一段）。另外三处：
+
+- **入库查重**：`pipeline.near_duplicate` 以前先把整张表读一遍找没有指纹的、`similar.nearest` 再读一遍比指纹。现在前一步是 `Store.without_simhash()`（只查 `simhash IS NULL` 的），后一步是 `Store.simhashes()`（只取 `id, simhash, source_key` 三列），找到最近的那一条再 `store.get`。结果不变。
+- **只按标签列出**（查找不带词、只带标签）：`search._listing(cfg, coll, docs, private, want, ok, keep)`。先用内存里的头部筛一遍（只筛天数和默认不出现的备忘、网址文档；分类、类型、可信度以检索文件里的为准，改了还没同步时两边不一样，不在这一步筛）、按 `updated_at`/`captured_at` 从新到旧排好，再从前往后读检索文件，读出来的按检索文件里的值再筛一遍（`keep`：分类、类型、可信度、天数），凑够 `want + LIST_MARGIN`（10）篇就停。以前是范围里每篇的检索文件都读一遍再排。带了分类、类型、可信度而合的又很少时，仍然要读到凑够或读完为止。镜像客户端的头部不全，仍然全读。`tag_scope` 里“每篇文档有哪些标签键”那张表按索引记一次（`index.memo`），不再每次查找现算。
+- **关键词检索走常驻进程**：`[qmd] lex_daemon`（默认 `false`）。开了之后 `search._keyword` 先问 `qmdd.lex()`：向常驻的 QMD 发 `{"searches": [{"type": "lex", "query": …}], "collections": […], "limit": n, "rerank": false}`，最多等 `LEX_TIMEOUT`（5 秒）；没有常驻进程、它回了错、或者超时，就照原来的办法起 `qmd search`。默认关的原因：常驻进程的 `lex` 和命令行 `qmd search` 的排序、片段是不是完全一样，要在装了 QMD 的机器上对过才知道（14 的 1.3）。

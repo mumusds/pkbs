@@ -59,6 +59,7 @@
 | `mirror/` | 中心机上镜像仓库的工作副本（`[git] dir`） | `mirror.publish` | 否 |
 | `mirror-state.json` | 镜像客户端：`{pulled_at, tried_at, commit, indexed, embedded}` | `mirror.pull` | — |
 | `tags.json`〔T7〕 | 标签索引（头部索引）的缓存：`{"version": 2, "files": {"<相对路径>": {mtime_ns, size, ino, tagged, id, title, category, privacy, tags, tags_by, tags_at, captured_at, …}}}`，完整形状见 8.3。事实来源是各文档头部，这个文件删了会重建。判断一个文件变没变看修改时间、大小和 inode 三样（`ino` 是 T80 加的：同一秒里改了头部、大小又一样时前两样看不出来；旧缓存没有这一项，第一次全部重读） | `tags.load_index` | 否 |
+| `tags.json.log`〔T81〕 | 上面那个缓存之后追加的改动，一行一条：`{"rel": "<相对路径>", "f": {…同上面的一项…}}` 或 `{"rel": "<相对路径>", "gone": true}`。读缓存时先读基准文件再按顺序套上这些行；读不懂的行（断电留下的半行）跳过，那一篇按修改时间对不上重读。一次变了超过 64 篇、或这个文件超过 2000 行或 2 MB 时，重写基准文件并删掉它。删了无害 | `tags.load_index` | 否 |
 
 日志超过 `[serve] keep_logs_mb` 时只留后一半（`manage.cleanup`）。
 
@@ -825,6 +826,7 @@ CREATE TABLE IF NOT EXISTS category_suggestions (
 ```
 .kb/
 ├─ tags.json            头部索引缓存，升到第 2 版（8.3）。派生数据，不进备份
+├─ tags.json.log        头部索引缓存之后追加的改动（T81）。派生数据，不进备份
 └─ trash/               回收站〔T20〕。进备份；不进 Git 镜像，不进 QMD 索引
    └─ <条目 ID>/
       ├─ info.json      这条是什么、从哪删的、什么时候删的（8.2）

@@ -138,7 +138,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `media.py` | 网页正文里的图片和表格：提取之前换成占位符，提取之后换回 Markdown（T33） | `freeze`、`thaw`、`image_markdown`、`table_markdown`、`image_src`、`Item` | — |
 | `assets.py` | 正文图片存到本地：下载到 `sources/<sha16>.assets/`，对照表 `index.json`；接口按它找文件（T6a） | `localize`、`index`、`image_urls`、`for_text`、`path_for`、`missing_files`、`assets_dir`、`sniff` | `codeblocks config fetch`；延迟 `pipeline` |
 | `similar.py` | simhash 指纹、近似重复、两版正文差多少字 | `simhash`、`distance`、`nearest`、`normalize`、`changed_chars` | — |
-| `tags.py` | 标签治理：标签索引和头部索引（缓存 `.kb/tags.json`）、归一化和别名、给模型的候选、体检（疑似重复、只用过一次）、合并、去掉、别名、分类建议 | `load_index`、`head_index`、`TagIndex`、`norm_key`、`alias_key`、`normalize`、`candidates`、`check`、`fill_suggest`、`listing`、`merge`、`remove`、`alias`、`not_dup`、`monthly_check`、`suggest_category`、`BUILTIN_ALIASES`、`CASE_SENSITIVE` | `config`；延迟 `pipeline search` |
+| `tags.py` | 标签治理：标签索引和头部索引（缓存 `.kb/tags.json`，T81 起加上追加的 `.kb/tags.json.log`，改一篇只重算涉及的标签）、归一化和别名、给模型的候选、体检（疑似重复、只用过一次）、合并、去掉、别名、分类建议 | `load_index`、`head_index`、`TagIndex`、`norm_key`、`alias_key`、`normalize`、`candidates`、`check`、`fill_suggest`、`listing`、`merge`、`remove`、`alias`、`not_dup`、`monthly_check`、`suggest_category`、`BUILTIN_ALIASES`、`CASE_SENSITIVE` | `config`；延迟 `pipeline search` |
 | `browse.py` | 开源项目排行、网址逐条查找：只读头部索引和书签行，不走 QMD | `repos`、`links`、`host_of`、`REPO_SORTS` | `config linklist pipeline quick search tags` |
 | `related.py` | 库里相关的：五种信号（同一页、这篇提到了它、内容相近、同标签、同站 / 同作者）各一个函数，合并、门槛、排序；不走 QMD、不调模型 | `related`、`resolve`、`format_text`，各信号函数和顶部的分数常量 | `config linklist pipeline search similar tags` |
 | `trash.py` | 回收站：删除和丢弃的文档先移到 `.kb/trash/<id>/`，可以原样放回；到期清理；路径检查 | `put`、`restore`、`purge`、`expire`、`entries`、`get`、`stats`、`broken`、`keep_days`、`base` | `config pipeline search` |
@@ -363,7 +363,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[remote]` | `url = ""`、`token_env = "KB_TOKEN"`、`timeout = 120` | 客户端：配了 `url` 就转发 | 否 |
 | `[mirror]` | `url = ""`、`branch = "main"`、`dir = "mirror"`、`embed = true`、`auto_pull_hours = 6` | 镜像客户端 | 否 |
 | `[git]` | `remote = ""`、`branch = "main"`、`auto_push = true`、`dir = ".kb/mirror"`、`exclude_categories = []` | 中心机发布镜像 | 否 |
-| `[qmd]` | `collection = "tech-kb"`、`private_collection = "private-kb"`、`daemon = true`、`daemon_port = 8182`、`rerank = "auto"`、`rerank_max_seconds = 2.0`、`deep_fallback = true`（关键词没命中时自动改用语义检索）、`deep_timeout = 90`（语义检索的超时秒数） | 索引集合、常驻进程、重排序 | 否 |
+| `[qmd]` | `collection = "tech-kb"`、`private_collection = "private-kb"`、`daemon = true`、`daemon_port = 8182`、`rerank = "auto"`、`rerank_max_seconds = 2.0`、`deep_fallback = true`（关键词没命中时自动改用语义检索）、`deep_timeout = 90`（语义检索的超时秒数）、`lex_daemon = false`（开了以后关键词检索也先问常驻进程，5 秒不回应退回起 qmd 进程；T81，没有拿真的 QMD 对过结果，所以默认关） | 索引集合、常驻进程、重排序 | 否 |
 | `[search]` | `rescore = true`、`own = 1.1`、`title = 1.15`、`deprecated = 0.5`、`repo_archived = 0.7`、`stale = 0.9`、`link_dead = 0.9` | 属性微调的系数 | 否 |
 | `[categories.<名称>]` | `description`、`local_only` | 分类表，模型只能从里面选 | **能**：新增分类、改说明和 `local_only`。名字要匹配 `[a-z][a-z0-9_-]{1,30}`。后台不能删分类；`kb.toml` 里写的分类标 `from_file` |
 | `[tags]`、`[tags.aliases]`〔T7〕 | `max_candidates = 40`、`stop = []`、〔T34〕`case_sensitive = []`；`[tags.aliases]` 是“别名 = 规范写法”，左边不分大小写，右边原样使用 | 交给模型的候选标签个数、追加的停用词、追加的“大小写不同就是不同的词”（内置 ReAct、LoRA、LoRa、PaLM）、手工维护的别名表。别名成环时启动报错（`docs/04-PIPELINE.md` 6.4） | 否（后台的合并结果记在状态库 `meta.tag_aliases` 里，不写这里） |
