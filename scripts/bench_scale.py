@@ -185,6 +185,19 @@ def measure(lib: dict, samples: int = 50, seed: int = 26) -> list[dict]:
     add("标签体检 tags check", t, f"{len(index.tags)} 个标签，{len(res['singletons'])} 个只用过一次，{len(res['duplicates'])} 组疑似重复")
     t = _timed(lambda: tagmod.fill_suggest(index, tagmod.check(cfg, index, suggest=False)["singletons"][:100]))[0]
     add("后台标签页一次（体检，建议只算一页）", t, "加上头部索引（热）就是打一个字、翻一页要等的")
+    # T65：后台“标签”页连着翻三页（或打三个字）。以前每次都重算体检；现在库没变就用上一次的，只有头部索引和这一页的建议要算
+    from types import SimpleNamespace
+
+    from kb import webadmin
+    app = SimpleNamespace(cfg=cfg, store=store)
+
+    def page(off: int, cached: bool) -> None:
+        idx = tagmod.load_index(cfg, store, fresh=True)
+        got = webadmin.cached_check(app, idx, True) if cached else tagmod.check(cfg, idx, suggest=False)
+        tagmod.fill_suggest(idx, [dict(x) for x in got["singletons"][off:off + 100]])
+    add("后台标签页连翻三页（每次重算体检）", _timed(lambda: [page(o, False) for o in (0, 100, 200)])[0], "T65 之前的做法，留着对比")
+    webadmin._CHECK_CACHE.clear()
+    add("后台标签页连翻三页（体检有缓存）", _timed(lambda: [page(o, True) for o in (0, 100, 200)])[0], "第一页算一次体检，后两页用缓存；含三次头部索引（热）")
     add("标签列表一页 GET /v1/tags", _timed(lambda: tagmod.listing(cfg, index, limit=50, offset=50))[0], "后台“全部标签”翻一页")
 
     picks = [d for d in rng.sample(lib["ids"], min(samples, len(lib["ids"]))) if d not in lib["private_ids"]]

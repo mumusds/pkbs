@@ -326,6 +326,51 @@ const CASES = {
     return out;
   },
 
+  /* T65：疑似重复翻页；“按建议全部合并”算的是全部页上“确定”的组，做的时候写做到第几组；中途失败停住 */
+  async tags_dupes_pages(page, job) {
+    const out = {};
+    await go(page, job, '/tags', '#tags-dupes .dupe');
+    const D = '#tags-dupes';
+    const pager = () => page.locator(`${D} .pager`).evaluate(el => [...el.childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' '));
+    const first = () => page.locator(`${D} .dupe .pick-tag`).first().textContent();
+    out.page1 = { rows: await page.locator(`${D} .dupe`).count(), pager: await pager(), count: await page.textContent(`${D} .card-head .count`),
+      mergeAll: await page.textContent(`${D} [data-act=merge-all]`), cut: await page.locator(`${D} [data-cut]`).count(), first: await first() };
+    await page.click(`${D} .pager [data-act=next]`);
+    await page.waitForFunction(s => document.querySelector(s + ' .pager').textContent.includes('2 / 2'), D);
+    out.page2 = { rows: await page.locator(`${D} .dupe`).count(), pager: await pager(), first: await first(),
+      conf: await page.locator(`${D} .dupe`).evaluateAll(xs => [...new Set(xs.map(x => x.dataset.conf))]) };
+    // 找标签：回到第 1 页，筛出来的不够一页就没有翻页
+    await tagFind(page, 'dupes', job.word);
+    out.found = { rows: await page.locator(`${D} .dupe`).count(), pager: await page.locator(`${D} .pager`).count() };
+    await tagFind(page, 'dupes', '');
+    out.backTo = await pager();
+    // 体检接口被调了几次、合并接口真改了几次；第 failAt 次真改时让它失败
+    let real = 0;
+    await page.route('**/v1/admin/tags/merge', async route => {
+      const body = route.request().postDataJSON();
+      if (body.dry_run) return route.continue();
+      real++;
+      if (job.failAt && real === job.failAt) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟的失败' }) });
+      await new Promise(r => setTimeout(r, 120));          // 慢一点：看得到进度在变
+      return route.continue();
+    });
+    await page.click(`${D} [data-act=merge-all]`);
+    await page.waitForSelector('.overlay .dialog');
+    out.dialog = { title: await page.textContent('.overlay .dialog h3'), items: await page.locator('.overlay .dialog li').count(),
+      last: await page.locator('.overlay .dialog li').last().textContent() };
+    await page.click('.overlay .dialog .actions .btn.primary');
+    await page.waitForFunction(s => /已合并 [1-9]\d* \/ \d+ 组/.test((document.querySelector(s + ' [data-progress]') || {}).textContent || ''), D);
+    out.progress = { text: (await page.textContent(`${D} [data-progress]`)).replace(/\d+ \//, 'N /'), stop: await page.locator(`${D} [data-act=stop-all]:visible`).count(),
+      button: await page.locator(`${D} [data-act=merge-all]:visible`).count() };
+    await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => /合并了 \d+ 组|停在/.test(t.textContent)), null, { timeout: 60000 });
+    out.toast = await page.locator('.toast', { hasText: /合并了 \d+ 组|停在/ }).last().textContent();
+    await page.waitForFunction(s => !document.querySelector(s + ' [data-progress]:not([hidden])'), D);
+    out.after = { sure: await page.locator(`${D} .dupe[data-conf=sure]`).count(), rows: await page.locator(`${D} .dupe`).count(),
+      tile: await page.textContent('#tags-tiles [data-tab=dupes] .n'), real };
+    await shot(page, job, 'admin-tags-dupes-pages');
+    return out;
+  },
+
   /* “只用过一次”超过 50 个（T45 欠的）：批量去掉分两次调接口，篇数加在一起 */
   async tags_bulk_many(page, job) {
     const out = {};

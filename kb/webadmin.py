@@ -20,10 +20,12 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -519,6 +521,42 @@ def suggestions_route(app: Any, who: dict[str, Any], method: str, q: dict[str, s
     return {"suggestions": out}
 
 
+_CHECK_CACHE: dict[tuple[str, bool], tuple[str, dict[str, Any]]] = {}     # (知识库目录, 看不看得到私密) → (指纹, 体检结果)
+_CHECK_LOCK = threading.Lock()
+
+
+def _check_print(idx: Any, private: bool) -> str:
+    """体检结果只取决于这些：每篇文档的头部（按文件的修改时间和大小）、别名表、“不是重复”表、区分大小写的词、
+    今天是哪天（“只用过一次”按入库满 30 天算）。任何一样变了，指纹就变。"""
+    h = hashlib.sha1()
+    for rel in sorted(idx.heads):
+        f = idx.heads[rel]
+        h.update(f"{rel}\0{f.get('mtime_ns')}\0{f.get('size')}\0{f.get('ov', '')}\n".encode())
+    h.update(json.dumps([sorted(idx.aliases.items()), sorted(sorted(p) for p in idx.not_dup), sorted(idx.exact),
+                         time.strftime("%Y-%m-%d"), private], ensure_ascii=False).encode())
+    return h.hexdigest()
+
+
+def cached_check(app: Any, idx: Any, private: bool, fresh: bool = False) -> dict[str, Any]:
+    """后台“标签”页的体检（T65）：打字找标签、翻页都要它，库没变就用上一次的，不再每次重算。
+    只在 kb serve 的内存里，不落盘；看得到私密的和看不到的各一份。算出新的、而且看的是整个库时，顺手记下数量（T47）。
+    返回的是缓存里那一份：调用方不要改它（要改就先复制）。"""
+    from . import tags as T
+    key, fp = (str(app.cfg.root), private), _check_print(idx, private)
+    with _CHECK_LOCK:
+        hit = _CHECK_CACHE.get(key)
+    if hit and hit[0] == fp and not fresh:
+        return hit[1]
+    res = T.check(app.cfg, idx, suggest=False)              # 建议只给返回的这一页算（T52）
+    res["sure"] = sum(1 for g in res["duplicates"] if g["confidence"] == "sure")
+    res["duplicates_tags"] = len({t["name"] for g in res["duplicates"] for t in g["tags"]})
+    if private:                                             # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
+        T.record_check(app.store, res)
+    with _CHECK_LOCK:
+        _CHECK_CACHE[key] = (fp, res)
+    return res
+
+
 def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
     """标签治理：体检、合并、去掉、别名、“不是重复”。都是 kb/tags.py 里那几个函数的界面。"""
     from . import tags as T
@@ -530,18 +568,19 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         limit = max(1, min(num(q.get("limit"), 50, "limit"), 500))
         s_limit = max(1, min(num(q.get("singletons_limit"), limit, "singletons_limit"), 500))      # 只用过一次的分页（T51）
         s_off = max(0, num(q.get("singletons_offset"), 0, "singletons_offset"))
-        res = T.check(cfg, idx, suggest=False)              # 建议只给返回的这一页算（T52）
-        if who["allow_private"]:                            # 看的是整个库：数量记下来，侧栏、概览、kb doctor 跟着变（T47）
-            T.record_check(store, res)
+        d_off = max(0, num(q.get("duplicates_offset"), 0, "duplicates_offset"))                    # 疑似重复的分页（T65）
+        res = cached_check(app, idx, bool(who["allow_private"]), fresh=q.get("fresh") in ("1", "true"))
         dupes, singles = res["duplicates"], res["singletons"]
         word = T.alias_key(q.get("q") or "")                # 和 GET /v1/tags 的 q 一样比
         if word:                                            # 找标签（T50）：截断前筛，只用过一次的超过 limit 个时后面的也找得到
             dupes = [g for g in dupes if any(word in T.alias_key(t["name"]) for t in g["tags"])]
             singles = [t for t in singles if word in T.alias_key(t["name"])]
-        return {"total": len(idx.tags), "duplicates": dupes[:limit], "singletons": T.fill_suggest(idx, singles[s_off:s_off + s_limit]),
+        return {"total": len(idx.tags), "duplicates": dupes[d_off:d_off + limit],
+                "singletons": T.fill_suggest(idx, [dict(t) for t in singles[s_off:s_off + s_limit]]),      # 复制一份再填：缓存里的不动
+                "duplicates_sure": sum(1 for g in dupes if g["confidence"] == "sure") if word else res["sure"],   # “确定”那一档的组数（筛出来的里面）
                 "duplicates_total": len(res["duplicates"]), "singletons_total": len(res["singletons"]),     # 截断前、筛之前的个数（T49）
                 "duplicates_found": len(dupes), "singletons_found": len(singles),                           # 筛出来的个数（T50）
-                "duplicates_tags": len({t["name"] for g in res["duplicates"] for t in g["tags"]}),
+                "duplicates_tags": res["duplicates_tags"],
                 "docs": len(idx.docs), "uses": sum(t.count for t in idx.tags.values()),
                 "aliases": dict(sorted(idx.aliases.items())), "recorded": sorted(T.recorded_aliases(store))}
     if path == "tags/merge" and method == "POST":

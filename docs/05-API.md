@@ -2476,12 +2476,15 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 权限：admin。列出疑似重复的标签组，和只用过一次的标签。不改文档和别名。
 没有 `allow_private` 的令牌：私密文档不计入（它们的标签、标题都不出现）。
 有 `allow_private` 的令牌读的是整个库：顺手把两类问题的数量（不受 `limit` 截断）记进状态库 `meta.tags_check`，和 `kb tags check`、每月体检一样，`GET /v1/admin/overview` 的 `tags_check`、侧栏的数字、`kb doctor` 跟着变〔T47〕。没有的不记（数量不全）。
+〔T65〕体检结果在 `kb serve` 的内存里缓存（`webadmin.cached_check`）：打字找标签、翻页都读这个接口，库没变就不重算。指纹由每篇文档头部所在文件的修改时间和大小、别名表、“不是重复”表、区分大小写的词、当天的日期算出来，任何一样变了就重算；看得到私密的和看不到的各存一份。只在内存里，不落盘，命令行不用它。上面说的“记下数量”只在重算的那一次做。
 
 | 查询参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `limit` | 整数 | 50 | 每个榜单最多多少项，夹到 1 到 500 |
 | `singletons_limit` | 整数 | 同 `limit` | 只管 `singletons`：这一页最多多少个，夹到 1 到 500〔T51〕 |
-| `singletons_offset` | 整数 | 0 | 只管 `singletons`：跳过前几个，用来翻页（顺序按名字）〔T51〕。负数当 0，超过 `singletons_found` 返回空列表。疑似重复不翻页，照旧按 `limit` 截 |
+| `singletons_offset` | 整数 | 0 | 只管 `singletons`：跳过前几个，用来翻页（顺序按名字）〔T51〕。负数当 0，超过 `singletons_found` 返回空列表。疑似重复用 `duplicates_offset` 翻页 |
+| `duplicates_offset` | 整数 | 0 | 只管 `duplicates`：跳过前几组，用来翻页（顺序是把握大的在前）〔T65〕。负数当 0，超过 `duplicates_found` 返回空列表。这一页最多 `limit` 组 |
+| `fresh` | `1` | | 〔T65〕不用缓存，重新算一遍体检（网页的“重新检查”）。平时不用给：库、别名表、“不是重复”表一变，缓存自己就失效 |
 | `q` | 字符串 | | 找标签〔T50〕：疑似重复只列有一个标签含这个词的组，只用过一次的按名字筛；比法和 `GET /v1/tags` 的 `q` 一样（不分大小写，全角半角算一样）。在截断前筛，所以排在 `limit` 后面的也找得到。不影响下面的 `*_total` 和记下的数量 |
 
 返回：
@@ -2495,6 +2498,7 @@ curl -s "$KB/v1/tags?limit=3" -H "Authorization: Bearer $KB_TOKEN"
 | `duplicates_total` | 整数 | 疑似重复一共多少组，不受 `limit` 截断，也不受 `q` 影响〔T49〕 |
 | `singletons_total` | 整数 | 只用过一次的一共多少个，不受 `limit` 截断，也不受 `q` 影响〔T49〕 |
 | `duplicates_found` | 整数 | 按 `q` 筛出来多少组（截断前）；没给 `q` 时等于 `duplicates_total`〔T50〕 |
+| `duplicates_sure` | 整数 | 〔T65〕`confidence` 是 `sure` 的有多少组（给了 `q` 时是筛出来的里面的；不受翻页影响）。网页的“按建议全部合并（N 组）”用它。旧版本没有这一项 |
 | `singletons_found` | 整数 | 按 `q` 筛出来多少个（截断前）；没给 `q` 时等于 `singletons_total`〔T50〕 |
 | `duplicates_tags` | 整数 | 疑似重复一共涉及多少个不同的标签（全部的组，不受 `q`、`limit` 影响）〔T50〕 |
 | `singletons` | 数组 | 只用过一次的标签。每项 `{name, id, title, suggest}`：`id` 和 `title` 是用它的那篇文档；`suggest` 是最接近的已有标签（`kb/tags.py` 的候选算法算的），没有就是空串，界面不显示建议。只给返回的这一页算，和整库体检时算出来的一样（T52） |

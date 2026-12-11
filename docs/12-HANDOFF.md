@@ -86,6 +86,8 @@
 - 改入库的提示词（`ANALYZE_SYSTEM`）只加一句限制时，模型容易矫枉过正（只说“标题别翻译”会得到“13.1. Introduction”）。改完用真实模型把一批文档重跑一遍看结果，别只看断言。
 - 浏览器测试只要会走到查找（`/v1/find`），就要换掉 `kb.search.shutil.which` 和 `kb.search._qmd`（照 `TagSearchE2E.go`）：这个环境的新会话里没有 `qmd`，装着 `qmd` 时写的测试不换也能过，换个会话就失败（T64 时 `test_ime` 就是这样）。
 - 按标签圈范围只有一处：`search.tag_scope`（T64，带全部、带任何一个、不带）。网页的三种小块是 `findTags`、`findAny`、`findNot`，要清就调 `clearTags()`，别只清 `findTags`。
+- 后台“标签”页的体检走 `webadmin.cached_check`（T65），返回的是缓存里那一份：要往行里填东西（比如建议）先复制。新加一种会影响体检结果的东西（现在是文档头部、别名表、“不是重复”表、区分大小写的词、日期），要加进 `_check_print` 的指纹，不然后台看到的是旧结果。测试里数 `kb.tags.check` 被调了几次（`tests/test_t65.py`）。
+- `make e2e` 在这个环境里一轮约 13 分钟：放后台跑、输出进日志，前台的等待一次最多 10 分钟，要等两次。跑的时候别改 `kb/`、`tests/`、`docs/` 下的文件（测试是现读的）。
 - 标签的键不再只是 `norm_key(tag)`：区分大小写的表（`tags.CASE_SENSITIVE` 加 `[tags] case_sensitive`）里的写法，键是 `(ReAct)` 这样带括号的。比较两个标签是不是同一个，用 `index.key(t)` 或 `norm_key(t, tags.case_sensitive(cfg))`；只写 `norm_key(t)` 时配置里追加的词不算数。`casefold()`、`lower()` 直接比的地方会把 ReAct 和 React 当成一个（T44 把网页和扩展里的几处都改成了 `tagNorm`）。这套规则现在有三份：`kb/tags.py` 的 `norm_key`、网页 `rules.js` 的 `tagNorm`、扩展 `lib.js` 的 `KB.tagNorm`，内置的表也各抄一份。改规则或改内置的表时三处一起改，用例在 `tests/vectors/tag_norm.json`，`tests/test_t44.py` 会拦三份表不一样。
 - 往【已有标签】里加东西之前想一下“常用词”：T32 试用里“性能优化”就是靠“用得最多的标签补名额”和“必须照抄”滚起来的。候选的规则在 04 的 6.3。
 - 重新处理一篇文档（`kb refresh`、`kb reprocess --mode full`）时不要把旧的 `tags` 传成 `Options.tags`：那是“用户给的标签”，会进 `user_tags`，以后永远留着。用户的选择由流水线按 `tags_by`、`user_tags`、清单主题保留（04 的 6.6）。`reprocess` 以前就这么错过，T34 修的。

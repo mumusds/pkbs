@@ -2356,7 +2356,7 @@ async function Tags(page, param) {
   let checkQ = null, findTimer = 0;
   function sync() {
     const w = find.value.trim();
-    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) { singleOffset = 0; picked.clear(); load(); }      // 换了词：回到第 1 页
+    if ((tab === 'dupes' || tab === 'single') && checkQ !== w) { singleOffset = 0; dupOffset = 0; picked.clear(); load(); }      // 换了词：回到第 1 页
     else if (tab === 'all' && (allQ !== w || allStale)) { if (allQ !== w) allOffset = 0; loadAll(); }
     else if (tab === 'alias') drawAlias();
   }
@@ -2476,23 +2476,27 @@ async function Tags(page, param) {
       h('button', { class: 'btn sm', 'data-act': 'next', disabled: cur >= pages, onclick: () => { allOffset += ALL_PAGE; loadAll(); } }, '下一页')] : []));
   }
   let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
-  let checkSeq = 0, chkLast = null, singleOffset = 0;
+  let checkSeq = 0, chkLast = null, singleOffset = 0, dupOffset = 0, mergingAll = false;
+  const DUP_PAGE = 50;                                      // “疑似重复”每页 50 组（T65）：以前只列前 200 组
   const SINGLE_PAGE = 100;                                  // “只用一次”每页 100 个（T51）：批量处理时一页能多选一些
   async function load(recheck) {
+    if (mergingAll) return;                   // “按建议全部合并”正在一组一组做：做完它自己会重新读
     const seq = ++checkSeq, w = find.value.trim();
     let chk;
-    try { chk = await api('GET', `/v1/admin/tags/check?limit=200&singletons_limit=${SINGLE_PAGE}&singletons_offset=${singleOffset}` + (w ? '&q=' + encodeURIComponent(w) : '')); }
+    try { chk = await api('GET', `/v1/admin/tags/check?limit=${DUP_PAGE}&duplicates_offset=${dupOffset}&singletons_limit=${SINGLE_PAGE}&singletons_offset=${singleOffset}` + (w ? '&q=' + encodeURIComponent(w) : '') + (recheck === true ? '&fresh=1' : '')); }
     catch (e) { if (seq === checkSeq) { errBox.hidden = false; fill(errBox, banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => load() }, '重试'))); } return; }
     if (seq !== checkSeq) return;             // 打字时先发的晚回来：丢掉
     const sFound = chk.singletons_found ?? chk.singletons.length;
-    if (sFound && singleOffset >= sFound) { singleOffset = Math.floor((sFound - 1) / SINGLE_PAGE) * SINGLE_PAGE; return load(recheck); }   // 这一页去空了：退到上一页
+    if (sFound && singleOffset >= sFound) { singleOffset = Math.floor((sFound - 1) / SINGLE_PAGE) * SINGLE_PAGE; return load(); }   // 这一页去空了：退到上一页
+    const dFound = chk.duplicates_found ?? chk.duplicates.length;
+    if (dFound && dupOffset >= dFound) { dupOffset = Math.floor((dFound - 1) / DUP_PAGE) * DUP_PAGE; return load(); }
     checkQ = w; chkLast = chk; errBox.hidden = true; errBox.replaceChildren();
     panels.dupes.dataset.q = panels.single.dataset.q = w;
     const dupes = chk.duplicates.slice().sort((a, b) => (ORDER[a.confidence] || 0) - (ORDER[b.confidence] || 0));
-    // 体检结果每样只列前 200 个；数字和提示用截断前的个数（T49），和侧栏、概览、kb doctor 一致。找标签时卡片上是筛出来的个数（T50）
+    // 两样都分页（T51、T65）；数字用全部的个数（T49），和侧栏、概览、kb doctor 一致。找标签时卡片上是筛出来的个数（T50）
     const dupTotal = chk.duplicates_total ?? chk.duplicates.length, singleTotal = chk.singletons_total ?? chk.singletons.length;
     const dupFound = chk.duplicates_found ?? dupTotal, singleFound = chk.singletons_found ?? singleTotal;
-    const cut = (n, all, unit) => all > n ? h('span', { class: 'help', 'data-cut': '' }, `先列出前 ${n} ${unit}；后面的用“找标签”找，或处理完点“重新检查”`) : null;
+    const groupKey = g => g.tags.map(t => t.name).sort().join('\n');
     const dupeRow = (g, gi) => {
       const radios = g.tags.map(t => h('input', { type: 'radio', name: 'keep-' + gi, value: t.name, checked: t.name === g.suggest, onchange: () => { btn.disarm(); keepName.textContent = keep(); } }));
       const keep = () => (radios.find(r => r.checked) || {}).value || '';
@@ -2509,7 +2513,7 @@ async function Tags(page, param) {
         arm: () => { notdup.textContent = '取消'; notdup.dataset.act = 'cancel'; },
         disarm: () => { notdup.textContent = '不是重复'; notdup.dataset.act = 'notdup'; } });
       const [cl, cc] = CONF[g.confidence] || [g.confidence, ''];
-      if (g.confidence === 'sure') sure.push({ from, keep });
+      if (g.confidence === 'sure') sure.push({ from, keep, key: groupKey(g) });
       return h('div', { class: 'dupe', 'data-rule': g.rule, 'data-conf': g.confidence },
         h('div', { class: 'names' }, g.tags.map((t, i) => h('label', { class: 'pick-tag', title: t.user ? `${t.user} 篇上是手动打的` : null }, radios[i], t.name, h('small', {}, t.count))),
           h('span', { class: 'arrow-into' }, '留下 ', keepName, '，其余并进去'),
@@ -2525,23 +2529,56 @@ async function Tags(page, param) {
     const more = maybeRows.length ? h('button', { class: 'linkbtn', 'data-act': 'more-dupes', 'aria-expanded': String(showUnlikely), onclick: () => {
       showUnlikely = !showUnlikely; maybeBox.hidden = !showUnlikely; more.setAttribute('aria-expanded', String(showUnlikely)); more.textContent = moreLabel();
     } }, moreLabel()) : null;
-    const mergeAll = sure.length ? h('button', { class: 'btn sm', 'data-act': 'merge-all', onclick: async () => {
+    /* T65：算的是全部“确定”的组，不只这一页（别的页按建议留）；一组一组做，卡片头上写做到第几组，可以停下。
+       有一组失败就停，前面做完的不回退。一组里的标签在这一轮里刚合并过（比如两个别名指向同一个）就跳过，重新检查后再看 */
+    const sureTotal = chk.duplicates_sure ?? sure.length;
+    const prog = h('span', { class: 'help', 'data-progress': '', role: 'status', hidden: true });
+    const stopBtn = h('button', { class: 'btn sm ghost', 'data-act': 'stop-all', hidden: true }, '停下');
+    const mergeAll = sureTotal ? h('button', { class: 'btn sm', 'data-act': 'merge-all', onclick: async () => {
       mergeAll.disabled = true;
+      const say = t => { prog.hidden = false; prog.textContent = t; };
+      const finish = () => { mergingAll = false; load(); };
       try {
-        const plan = sure.map(x => ({ from: x.from(), to: x.keep() }));
-        let changed = 0;
-        for (const x of plan) changed += (await merge(x.from, x.to, { dry_run: true })).changed;
+        const here = new Map(sure.map(x => [x.key, x]));
+        let groups = null;
+        if (chk.duplicates_sure !== undefined && sureTotal > sure.length) {       // 别的页上还有：把“确定”的都取来（把握大的排在前面）
+          groups = [];
+          for (let off = 0; ; off += 500) {
+            const r = await api('GET', `/v1/admin/tags/check?limit=500&duplicates_offset=${off}&singletons_limit=1` + (w ? '&q=' + encodeURIComponent(w) : ''));
+            const part = r.duplicates.filter(g => g.confidence === 'sure');
+            groups.push(...part);
+            if (part.length < r.duplicates.length || r.duplicates.length < 500) break;
+          }
+        }
+        const plan = groups ? groups.map(g => { const mine = here.get(groupKey(g)); return mine ? { from: mine.from(), to: mine.keep() } : { from: g.tags.map(t => t.name).filter(n => n !== g.suggest), to: g.suggest }; })
+          : sure.map(x => ({ from: x.from(), to: x.keep() }));
+        let changed = 0, n = 0;
+        for (const x of plan) { say(`正在算要改几篇 ${++n} / ${plan.length}`); changed += (await merge(x.from, x.to, { dry_run: true })).changed; }
+        prog.hidden = true;
         const ok = await dialog(`按建议合并 ${plan.length} 组？`, h('div', {},
-          h('ul', { class: 'merge-plan', style: 'margin:0 0 12px;padding-left:18px' }, plan.map(x => h('li', {}, x.from.join('、'), ' → ', h('b', {}, x.to)))),
+          h('ul', { class: 'merge-plan', style: 'margin:0 0 12px;padding-left:18px' }, plan.slice(0, 30).map(x => h('li', {}, x.from.join('、'), ' → ', h('b', {}, x.to))), plan.length > 30 ? h('li', {}, `……还有 ${plan.length - 30} 组`) : null),
           h('p', {}, `会改 ${changed} 篇文档，并记下别名，以后入库自动换成留下的写法。`)),
           [{ label: '取消', value: false }, { label: '全部合并', value: true, cls: 'primary' }]);
         if (!ok) { mergeAll.disabled = false; return; }
-        let done = 0, total = 0;
-        try { for (const x of plan) { total += (await merge(x.from, x.to)).changed; done++; } toast(`合并了 ${done} 组，改了 ${total} 篇。`); }
-        catch (e) { fail(e); }
-        load();
-      } catch (e) { fail(e); mergeAll.disabled = false; }
-    } }, `按建议全部合并（${sure.length} 组）`) : null;
+        let done = 0, total = 0, skipped = 0, stop = false, failed = null;
+        const ex = exactTags(), used = new Set();
+        mergingAll = true; mergeAll.hidden = true; stopBtn.hidden = false; stopBtn.onclick = () => { stop = true; stopBtn.disabled = true; };
+        say(`已合并 0 / ${plan.length} 组`);
+        for (const x of plan) {
+          if (stop) break;
+          const keys = [...x.from, x.to].map(t => tagNorm(t, ex));
+          if (keys.some(k => used.has(k))) { skipped++; continue; }
+          try { total += (await merge(x.from, x.to)).changed; done++; keys.forEach(k => used.add(k)); }
+          catch (e) { failed = { x, e }; break; }
+          say(`已合并 ${done} / ${plan.length} 组`);
+        }
+        const tail = skipped ? ` 跳过 ${skipped} 组（里面的标签刚合并过），重新检查后再看。` : '';
+        if (failed) toast(`停在“${failed.x.from.join('、')} → ${failed.x.to}”这一组：${failed.e.message}。前面 ${done} 组已经合并，改了 ${total} 篇。`, true);
+        else if (stop && done + skipped < plan.length) toast(`停下了：合并了 ${done} / ${plan.length} 组，改了 ${total} 篇。${tail}`);
+        else toast(`合并了 ${done} 组，改了 ${total} 篇。${tail}`);
+        finish();
+      } catch (e) { fail(e); prog.hidden = true; if (mergingAll) finish(); else mergeAll.disabled = false; }
+    } }, `按建议全部合并（${sureTotal} 组）`) : null;
     const singles = chk.singletons;
     [...picked].forEach(n => { if (!singles.some(t => t.name === n)) picked.delete(n); });
     const boxes = [], bulk = h('div', { class: 'bulk', hidden: true });
@@ -2584,9 +2621,13 @@ async function Tags(page, param) {
     drawBulk();
     aliasOf = new Map();                                    // 正名（按认标签的规则）→ 会自动换成它的写法
     for (const [a, t] of Object.entries(chk.aliases || {})) { const k = tagNorm(t, exactTags()); aliasOf.set(k, [...(aliasOf.get(k) || []), a]); }
+    const dPages = Math.ceil(dupFound / DUP_PAGE), dCur = Math.floor(dupOffset / DUP_PAGE) + 1;
+    const dTurn = d => { dupOffset += d * DUP_PAGE; load(); };
+    const dupPager = dPages > 1 ? h('div', { class: 'pager' }, `共 ${dupFound} 组`, h('button', { class: 'btn sm', 'data-act': 'prev', disabled: dCur <= 1, onclick: () => dTurn(-1) }, '上一页'),
+      `${dCur} / ${dPages}`, h('button', { class: 'btn sm', 'data-act': 'next', disabled: dCur >= dPages, onclick: () => dTurn(1) }, '下一页')) : null;
     fill(panels.dupes, h('div', { class: 'card-head' }, h('h3', {}, '疑似重复'), dupFound ? h('span', { class: 'count warn' }, dupFound) : null,
-        cut(chk.duplicates.length, dupFound, '组') || h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), mergeAll),
-      dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox]
+        h('span', { class: 'help' }, '只看字面和使用次数；把握大的排在前面'), h('span', { class: 'spacer' }), prog, stopBtn, mergeAll),
+      dupes.length ? [mainRows, more ? h('div', { style: 'padding:10px 16px' }, more) : null, maybeBox, dupPager]
         : w ? empty('search', `没有含“${w}”的疑似重复`, '', null, 'sm') : empty('okc', '没有疑似重复的标签', '', null, 'sm'));
     /* 分页（T51）：和全部标签一样“共 N 个 · 上一页 · x / y · 下一页”；多选只管这一页，翻页就清掉 */
     const sPages = Math.ceil(singleFound / SINGLE_PAGE), sCur = Math.floor(singleOffset / SINGLE_PAGE) + 1;

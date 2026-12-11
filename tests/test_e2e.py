@@ -1602,6 +1602,53 @@ class AdminE2E(HomeCase):
         self.assertEqual((code, o["tags_check"]["duplicates"], o["tags_check"]["singletons"]), (200, 2, 1))
         self.assertEqual(T.last_check(self.store)["duplicates"], 2)
 
+    def dupes_lib(self):
+        """55 组只差大小写的（“确定”），5 组像单复数的（“疑似”）：一共 60 组，两页。名字用哈希，别的互不接近。"""
+        import hashlib
+
+        def write(rel, id, tags):
+            p = self.cfg.path("library") / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            head = {"id": id, "title": rel, "category": "dev", "source_type": "web", "trust": "external", "privacy": "external",
+                    "status": "active", "captured_at": "2025-01-01", "tags": tags}
+            p.write_text(pipeline.render_doc(head, f"# {rel}\n\n正文。\n"), encoding="utf-8")
+        names = ["q" + hashlib.sha256(str(i).encode()).hexdigest()[:9] for i in range(60)]
+        for i, n in enumerate(names[:55]):
+            write(f"dev/a-{i:02d}.md", f"aaaaaa{i:04d}", [n])
+            write(f"dev/b-{i:02d}.md", f"bbbbbb{i:04d}", [n])
+            write(f"dev/c-{i:02d}.md", f"cccccc{i:04d}", [n.upper()])
+        for i, n in enumerate(names[55:]):
+            write(f"dev/d-{i:02d}.md", f"dddddd{i:04d}", [n])
+            write(f"dev/e-{i:02d}.md", f"eeeeee{i:04d}", [n + "s"])
+        return names
+
+    def test_tags_dupes_pages(self):
+        """T65：疑似重复翻页；“按建议全部合并”管全部页，写做到第几组。"""
+        names = self.dupes_lib()
+        out = self.run_case("tags_dupes_pages", as_="admin", viewport={"width": 1280, "height": 900}, word=names[57])
+        self.assertEqual(out["page1"]["rows"], 50)
+        self.assertEqual((out["page1"]["pager"], out["page1"]["count"]), ("共 60 组 上一页 1 / 2 下一页", "60"))
+        self.assertEqual(out["page1"]["mergeAll"], "按建议全部合并（55 组）")              # 不只这一页的 50 组
+        self.assertEqual(out["page1"]["cut"], 0)                                          # 不再“先列出前 200 组”
+        self.assertEqual((out["page2"]["rows"], out["page2"]["pager"]), (10, "共 60 组 上一页 2 / 2 下一页"))
+        self.assertNotEqual(out["page1"]["first"], out["page2"]["first"])
+        self.assertEqual(out["page2"]["conf"], ["sure", "likely"])
+        self.assertEqual(out["found"], {"rows": 1, "pager": 0})
+        self.assertEqual(out["backTo"], "共 60 组 上一页 1 / 2 下一页")                    # 找标签之后回到第 1 页
+        self.assertEqual(out["dialog"]["title"], "按建议合并 55 组？")
+        self.assertEqual((out["dialog"]["items"], out["dialog"]["last"]), (31, "……还有 25 组"))
+        self.assertEqual(out["progress"], {"text": "已合并 N / 55 组", "stop": 1, "button": 0})
+        self.assertEqual(out["toast"], "合并了 55 组，改了 55 篇。")
+        self.assertEqual(out["after"], {"sure": 0, "rows": 5, "tile": "5 组", "real": 55})
+        self.assertEqual(self.tags_of_path("dev/c-54.md"), [names[54]])
+
+    def test_tags_merge_all_stops_on_failure(self):
+        """T65：中途有一组失败就停，前面做完的不回退。"""
+        names = self.dupes_lib()
+        out = self.run_case("tags_dupes_pages", as_="admin", viewport={"width": 1280, "height": 900}, word=names[57], failAt=4)
+        self.assertRegex(out["toast"], r"^停在“Q[0-9A-F]{9} → q[0-9a-f]{9}”这一组：模拟的失败。前面 3 组已经合并，改了 3 篇。$")
+        self.assertEqual(out["after"], {"sure": 50, "rows": 50, "tile": "57 组", "real": 4})    # 还剩 52 组“确定”的，这一页列 50 组
+
     def test_tags_bulk_many(self):
         """T45 欠的：“只用过一次”超过 50 个时，批量去掉分两次调接口。"""
         for i in range(55):
