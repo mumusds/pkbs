@@ -70,6 +70,12 @@ def is_fence(block: str) -> bool:
     return _open(block.split("\n", 1)[0]) is not None
 
 
+def is_closed(block: str) -> bool:
+    """围栏代码块有没有结束围栏。没有的是“到文末都算代码”的那一种。"""
+    lines = block.split("\n")
+    return any(closed for _, _, _, closed in list(iter_fences(lines))[:1])
+
+
 def fenced(md: str) -> list[CodeBlock]:
     """一篇 Markdown 里的全部围栏代码块，按出现顺序。"""
     lines = md.replace("\r\n", "\n").split("\n")

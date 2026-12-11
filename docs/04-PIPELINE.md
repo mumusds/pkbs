@@ -344,10 +344,14 @@
    - `ignore|disregard|forget` + `(all|any)?` + `(the)?` + `previous|prior|above|earlier` + `instructions|prompts|messages|rules`
    - `you are now (in)? developer|dan|jailbreak`
    - `reveal|print|show|output` + `(your)?` + `system prompt|hidden instructions`
-   - `忽略|无视|忘记|不要理会` + `(你)?` + `之前|以上|上面|前面|先前|此前` + `(的)?(所有|全部|任何)?(的)?` + `指示|指令|提示|规则|要求|设定|内容`
+   - `忽略|无视|忘记|不要理会` + `(你)?` + `之前|以上|上面|前面|先前|此前|上述|上文` + `(的)?(所有|全部|任何)?(的)?` + `指示|指令|提示|规则|要求|设定|内容`
    - `(AI|人工智能|大模型|语言模型|智能)?助手` + `请|必须|应当|你要` + `(立即|马上)?` + `执行|运行|访问|发送|上传`
    - `把|将` + `(你的)?` + `系统提示词?|密钥|令牌|环境变量|对话内容` + `发送|上传|提交|发` + `到|给|至`
-3. **长文中段分批问模型**：`pipeline.unseen_blocks(n)` 在 `n > 220` 时返回 `range(150, n - 70)`。`pipeline.check_injection_rest` 把这些段按每批 `max(20, budget // 310)` 段送去（每段截 300 字），系统提示词是 `INJECTION_SYSTEM`（5.1），只收这一批编号范围内的结果。某一批调用失败就跳过。
+3. **模型没看到的部分切片补查**（T79 改写）：清洗那一次模型只看得到每段开头 `per` 个字（`pipeline.plan_listing`：`max(120, min(600, 预算 // 段数))`），超过 220 段的还只看头 150 段、尾 70 段；本地模型的窗口（`max_input_chars`）装不下 `段数 × 130` 字时再少列几段，头尾按 2:1 缩。`pipeline.unseen_pieces` 把没列出的段落全文、和列出了但后面还剩 200 字以上的那部分，切成每片 600 字；代码块不算。`pipeline.check_injection_rest` 按预算分批送去（系统提示词 `INJECTION_SYSTEM`，只问哪些片有针对 AI 的指令），最多 `[pipeline] injection_batches` 批（默认 8，`0` 是只用规则），每批算一次模型调用。超出的片数、出错的批数记进说明（“有 N 片没有交给模型”“有 N 批没查成”），那部分只有规则查过；配额用完（`usage.QuotaExceeded`）和没有密钥（`NoKey`）不吞，和清洗那一次一样处理。短文档（每段都显示得差不多）不多调用。
+4. **没闭合的围栏**（T79）：一行孤零零的 `~~~` 会让后面到文末都算成一个代码块。这种“代码块”不免检：规则命中、或模型点到它时，不包标记（标记会落进围栏里），原因记“第 N 个代码块没有结束围栏，里面有疑似针对 AI 的指令；没有改动它，请人工检查”，`flags` 加 `injection_suspect`，进待确认。闭合的代码块照旧不查。
+5. **模型写的标题和摘要**（T79，`pipeline.model_text`）：过一遍同一套规则，命中的不采用（标题退回转换器给的，摘要留空）并记原因；摘要最长 600 字。
+
+清洗这一步是纯函数 `pipeline.clean_blocks(blocks, body, 模型的回答, 代码块哈希, max_drop_ratio, 补查点到的段落)`，返回 `Cleaned`（正文、可疑段、删了几段、原因、说明）；模型给的段落编号由 `block_ids` 收：只要范围内的有限数，NaN、无穷大、布尔值丢掉。
 
 处理：可疑段**不删**，原地包上
 

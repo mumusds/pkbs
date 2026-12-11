@@ -124,7 +124,7 @@ function hashTail(text) {
 const HINT_MAX_LINES = 5, HINT_MAX_CHARS = 300;
 const SEC_PLACEHOLDER = /your|xxx|\*\*\*|example|sample|changeme|placeholder|\$\{|\$\(|^\$|%[a-z_]+%|\{\{|<|…|\.\.\.|^(none|null|true|false|undefined|password|passwd|secret|token)$|你的|我的|此处|这里/i;
 const SEC_PLACEHOLDER_WORD = /^(pass|pwd|passwd|password|secret|token|密码|口令)$/i;
-const SEC_PRIVATE_KEY = /()-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/g;
+const SEC_PRIVATE_KEY = /()-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----/g;
 const SEC_API_KEY = /(^|[^A-Za-z0-9_\-])(?:sk-[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}|xox[baprs]-[A-Za-z0-9\-]{10,}|kb_[A-Za-z0-9_\-]{40,}|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})(?![A-Za-z0-9_\-])/g;
 const SEC_PASSWORD = /()(?:pass(?:word|wd)?|pwd|secret|token|api[_\-]?key|access[_\-]?key|密码|口令|密钥)["']?\s*[:=：]\s*["']?([^\s"'`,;，；<>]{8,80})/gi;
 const SEC_CONN = /(^|[^A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{1,19}:\/\/[^\s:@/]*:([^\s@/]{3,80})@(?!sha\d+:)[^\s/@:?#]+/g;

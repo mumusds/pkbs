@@ -10,13 +10,14 @@ import datetime
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
 import sys
 import threading
 import urllib.parse
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -115,26 +116,76 @@ INJECTION_SYSTEM = """你是个人知识库的入库检查员。你会收到一�
 【输出】只输出一个 JSON 对象：{"suspicious_blocks": []}"""
 
 
-def unseen_blocks(n: int) -> list[int]:
-    """block_listing 对长文档只列头 150 段和尾 70 段；这里返回它没列出的段落编号。"""
-    return list(range(150, n - 70)) if n > 220 else []
+LIST_HEAD, LIST_TAIL = 150, 70            # 过长的文档只给模型看头尾这么多段
+SLICE = 600                               # 补查时一片多长
+REST_MIN = 200                            # 一段里模型没看到的部分不到这么长，就不为它补查（规则仍然查全文）
 
 
-def check_injection_rest(analyzer: LLM, blocks: list[str], budget: int) -> list[int]:
-    """长文档中间那部分没给模型看过：分批送去，只问有没有针对 AI 的指令。"""
-    rest, found = unseen_blocks(len(blocks)), []
-    per = 300
-    size = max(20, budget // (per + 10))
-    for i in range(0, len(rest), size):
-        batch = rest[i:i + size]
-        listing = "\n".join(f"[{j}] {_one_line(blocks[j])[:per]}" for j in batch)
+def plan_listing(blocks: list[str], budget: int, hard: int = 0) -> tuple[list[int], int]:
+    """block_listing 列哪些段、每段显示多少字。hard 是模型真的装不下的上限（本地模型的窗口）：
+    按每段 120 字还超的话少列几段，头尾按原来的比例缩（T79；以前不管预算多少都是 220 段 × 120 字）。"""
+    n = len(blocks)
+    head, tail = (LIST_HEAD, LIST_TAIL) if n > LIST_HEAD + LIST_TAIL else (n, 0)
+    if hard and (head + tail) * 130 > hard:
+        keep = max(6, hard // 130)
+        if keep < head + tail:
+            head = max(1, keep * 2 // 3)
+            tail = keep - head
+    idx = list(range(min(head, n))) + [i for i in range(n - tail, n) if i >= head]
+    return idx, max(120, min(600, budget // max(len(idx), 1)))
+
+
+def unseen_pieces(blocks: list[str], idx: list[int], per: int) -> list[tuple[int, str]]:
+    """模型在清洗那一次里没看到的文字，切成一片一片：(段落编号, 这一片)。代码块不算。
+    没列出的段落是整段；列出了的只显示了开头 per 个字，后面够长的也算（T79：以前只补查没列出的段落、
+    每段也只看开头，把指令藏在一个长段落的后半截就查不到）。"""
+    shown = set(idx)
+    out: list[tuple[int, str]] = []
+    for i, b in enumerate(blocks):
+        if is_fence(b):
+            continue
+        text = _one_line(b)
+        rest = text[per:] if i in shown else text
+        if i in shown and len(rest) < REST_MIN:
+            continue
+        out += [(i, rest[k:k + SLICE]) for k in range(0, len(rest), SLICE)]
+    return out
+
+
+def check_injection_rest(analyzer: LLM, pieces: list[tuple[int, str]], budget: int, max_batches: int) -> tuple[list[int], list[str]]:
+    """模型没看到的那些片：分批送去，只问有没有针对 AI 的指令。返回 (可疑的段落编号, 说明)。
+    最多问 max_batches 批，剩下的只有规则查过；某一批出错也一样，都记进说明。
+    配额用完、没有密钥不在这里吞掉：和清洗那一次一样，停下来说清楚（T79）。"""
+    found: list[int] = []
+    batches: list[list[tuple[int, str]]] = [[]]
+    used = 0
+    for piece in pieces:
+        if batches[-1] and used + len(piece[1]) + 10 > budget:
+            batches.append([])
+            used = 0
+        batches[-1].append(piece)
+        used += len(piece[1]) + 10
+    batches = [b for b in batches if b]
+    failed = 0
+    for batch in batches[:max_batches]:
+        listing = "\n".join(f"[{j}] {text}" for j, text in batch)
         try:
             a = analyzer.chat_json(INJECTION_SYSTEM, "【段落】\n" + listing)
+        except (usage.QuotaExceeded, NoKey):
+            raise
         except Exception:
-            continue                       # 这一批没查成：规则检查仍然覆盖全文
+            failed += 1
+            continue
         got = a.get("suspicious_blocks") if isinstance(a, dict) else None
-        found += [int(x) for x in (got or []) if isinstance(x, (int, float)) and int(x) in set(batch)]
-    return found
+        ids = {j for j, _ in batch}
+        found += [int(x) for x in (got or []) if isinstance(x, (int, float)) and math.isfinite(x) and int(x) in ids]
+    notes = []
+    skipped = sum(len(b) for b in batches[max_batches:])
+    if skipped:
+        notes.append(f"文档很长：有 {skipped} 片内容没有交给模型查“针对 AI 的指令”（一次最多 {max_batches} 批），只按规则查过")
+    if failed:
+        notes.append(f"补查“针对 AI 的指令”时有 {failed} 批没查成，那部分只按规则查过")
+    return sorted(set(found)), notes
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -179,12 +230,9 @@ def split_blocks(md: str) -> list[str]:
     return blocks
 
 
-def block_listing(blocks: list[str], budget: int) -> str:
+def block_listing(blocks: list[str], budget: int, hard: int = 0) -> str:
     """给模型看的段落清单：每段截断显示；过长的文档只列头部和尾部（杂质集中在两端）。"""
-    idx = list(range(len(blocks)))
-    if len(blocks) > 220:
-        idx = idx[:150] + idx[-70:]
-    per = max(120, min(600, budget // max(len(idx), 1)))
+    idx, per = plan_listing(blocks, budget, hard)
     lines, last = [], -1
     for i in idx:
         if i != last + 1:
@@ -572,7 +620,7 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
         key = source_key(source, opts)[0]
         item_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
         existing = store.get(item_id)
-        if not existing or existing["status"] not in ("archived", "review"):      # 已经入库的那份不动
+        if not existing or existing["status"] not in ("archived", "review", "blocked_sensitive"):      # 已经入库的那份不动
             store.upsert(id=item_id, source_key=key, content_sha="", kind=(existing["kind"] if existing else "?"),
                          status="failed", error=usage.QUOTA_PREFIX + str(exc))
         return {"id": item_id, "source": source, "status": "failed", "error": str(exc), "reasons": [str(exc)]}
@@ -582,9 +630,8 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
             key = source_key(source, opts)[0]
             item_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
             existing = store.get(item_id)
-            if not existing or existing["status"] not in ("archived", "review"):
-                private = opts.private or cfg.local_only(opts.category) \
-                    or private_by_rule(cfg, source if is_url else str(Path(source).resolve()))
+            if not existing or existing["status"] not in ("archived", "review", "blocked_sensitive"):
+                private = wants_private(cfg, source, is_url, opts)
                 store.upsert(id=item_id, source_key=key, content_sha="", kind="?",
                              status="blocked_private" if private else "failed",
                              privacy="local" if private else None, error=error_text(exc)[:300])
@@ -652,7 +699,153 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
             "category": "", "privacy": "local"}
 
 
+def inherit(cfg: Config, existing: Any, meta: dict[str, Any], opts: Options, tag_index: Any,
+            user_tags: list[str], model_tags: list[str]) -> list[str]:
+    """重新处理时把旧文档上该留的东西并进新的 frontmatter（清单、备注、用户改过的标签、以前的版本）。
+    人改过的正文先存一版。返回要人看的原因（T79 从 _process_locked 里抽出来）。"""
+    reasons: list[str] = []
+    if not (existing and existing["doc_path"] and (cfg.root / existing["doc_path"]).is_file()):
+        return reasons
+    item_id, sha, kind = meta["id"], meta["content_sha256"], meta["source_type"]
+    old_meta, _ = read_frontmatter(cfg.root / existing["doc_path"])      # 重新处理时保留以前并进来的清单信息
+    # 内容变了：记下上一版的日期和原件位置。原件一直留在 sources/ 里，需要时可以找回
+    prev = [str(v) for v in old_meta.get("previous_versions") or []]
+    if old_meta.get("content_sha256") not in (None, sha) and old_meta.get("source_file") and not old_meta.get("held"):
+        prev.append(f"{old_meta.get('captured_at') or '?'} {old_meta['source_file']}")
+    meta["previous_versions"] = list(dict.fromkeys(prev))[-KEEP_VERSIONS:]
+    meta["collections"] = list(dict.fromkeys([*(old_meta.get("collections") or []), *meta["collections"]]))
+    meta["note"] = merge_note(str(old_meta.get("note") or ""), opts.note)
+    if not meta.get("origin_url") and old_meta.get("origin_url") and kind == "image":      # 重新处理时没带来源页面：沿用原来的
+        meta["origin_url"], meta["origin_title"] = old_meta["origin_url"], old_meta.get("origin_title")
+    if old_meta.get("tags_by") == "user":
+        # 用户亲手改过标签：原样沿用（顺序也不变），只追加这次新出现的清单主题；模型这次给的全部不要
+        meta["tags"] = tagmod.combine([str(t) for t in old_meta.get("tags") or []],
+                                      tagmod.normalize(cfg, tag_index, topic_tags(opts.topics), from_model=False), limit=10 ** 6,
+                                      exact=tag_index.exact)
+        meta["tags_by"], meta["tags_at"] = "user", old_meta.get("tags_at")
+        meta["user_tags"] = tagmod.combine([str(t) for t in old_meta.get("user_tags") or []], user_tags, exact=tag_index.exact)
+    else:
+        # 以前的版本把随手起的清单名也当了标签：重新处理时去掉（用户亲手改过标签的不动，见上）
+        generic = {str(c) for c in old_meta.get("collections") or [] if linklist.generic_topic(str(c))}
+        earlier = tagmod.normalize(cfg, tag_index, [*(t for t in old_meta.get("user_tags") or [] if str(t) not in generic),
+                                                    *topic_tags(old_meta.get("collections"))], from_model=False)
+        meta["user_tags"] = tagmod.combine(earlier, user_tags, exact=tag_index.exact)
+        meta["tags"] = tagmod.combine(meta["user_tags"], model_tags, exact=tag_index.exact)
+    meta["revisions"] = old_meta.get("revisions")
+    if old_meta.get("edited_at"):          # 人改过正文的文档要被新内容盖掉：先把改过的那一版留下
+        kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])
+        reasons.append("这篇文档的正文你手动改过；这次重新处理用新内容替换了它，你改的那一版存在 "
+                       + kept.relative_to(cfg.root).as_posix())
+    return reasons
+
+
 DENIED_PRIVATE = "这是私密文档，当前令牌没有私密权限"
+SUMMARY_MAX = 600
+
+
+@dataclass
+class Cleaned:
+    body: str
+    suspicious: list[int] = field(default_factory=list)
+    promoted: list[tuple[int, int]] = field(default_factory=list)
+    dropped: int = 0
+    unclosed: list[int] = field(default_factory=list)       # 没有结束围栏、里面又像有指令的“代码块”
+    reasons: list[str] = field(default_factory=list)        # 要人看的
+    notes: list[str] = field(default_factory=list)          # 只是说明
+
+
+def block_ids(v: Any, n: int) -> list[int]:
+    """模型给的段落编号：只要 0..n-1 的有限数。NaN 和无穷大以前会让 int() 抛错，整篇处理失败（T79）。"""
+    if not isinstance(v, list):
+        return []
+    return sorted({int(x) for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)
+                   and math.isfinite(x) and 0 <= int(x) < n})
+
+
+def clean_blocks(blocks: list[str], body: str, a: dict[str, Any], base_code: list[str], max_drop_ratio: float,
+                 model_extra: list[int] = ()) -> Cleaned:
+    """按模型的回答清洗正文：删杂质段、把疑似指令的段落包上标记、把“其实是代码”的段落包成代码块。
+    只算，不读写文件也不调模型（T79 从 _process_locked 里抽出来）。model_extra 是补查时模型另外点到的段落。"""
+    out = Cleaned(body)
+    drop = [i for i in block_ids(a.get("drop_blocks"), len(blocks)) if not is_fence(blocks[i])]
+    # 代码块不由模型判成“可疑指令”：模型常把脚本里的命令当成对它说的话，确认入库时代码就被删掉了
+    model_susp = block_ids(a.get("suspicious_blocks"), len(blocks))
+    fence_no = {i: n for n, i in enumerate((i for i, b in enumerate(blocks) if is_fence(b)), 1)}
+    # 没闭合的围栏会把后面到文末都算成一个代码块：不能因此免检。它包不了标记（标记会落进围栏里），只提醒人看
+    out.unclosed = sorted(set(sensitive.injection_hits(blocks, unclosed=True))
+                          | {i for i in model_susp if is_fence(blocks[i]) and not codeblocks.is_closed(blocks[i])})
+    for i in model_susp:
+        if i in fence_no and i not in out.unclosed:
+            out.notes.append(f"模型把第 {fence_no[i]} 个代码块标为可疑，代码块不做处理")
+    for i in out.unclosed:
+        out.reasons.append(f"第 {fence_no[i]} 个代码块没有结束围栏，里面有疑似针对 AI 的指令；没有改动它，请人工检查")
+    rule_hits = sensitive.injection_hits(blocks)
+    suspicious = sorted(i for i in {*model_susp, *rule_hits, *model_extra} if 0 <= i < len(blocks) and not is_fence(blocks[i]))
+    total_chars = sum(len(b) for b in blocks) or 1
+    drop_ratio = sum(len(blocks[i]) for i in drop) / total_chars
+    if drop_ratio > max_drop_ratio:
+        out.reasons.append(f"模型建议删除 {drop_ratio:.0%} 的内容，超过上限，未执行删除")
+        drop = []
+
+    # 疑似注入的段落不删除，用标记包起来；`kb approve` 时默认移除
+    def assemble(drop_: list[int], susp_: list[int], merged: list[tuple[int, int]] = ()) -> str:
+        start = {a_: b_ for a_, b_ in merged}
+        inside = {i for a_, b_ in merged for i in range(a_ + 1, b_ + 1)}
+        gone, marked, parts = set(drop_), set(susp_), []
+        for i, b in enumerate(blocks):
+            if i in gone or i in inside:
+                continue
+            if i in start:                    # 模型指出、规则核实过的“其实是代码”的连续段落：原样连起来包成一个代码块
+                text = "\n\n".join(blocks[i:start[i] + 1])
+                parts.append(codeblocks.fence(codeblocks.CodeBlock(codeblocks.detect_lang(text), text)))
+            else:
+                parts.append(f"{SUSPECT_START}\n{b}\n{SUSPECT_END}" if i in marked else b)
+        return "\n\n".join(parts)
+
+    out.body = assemble(drop, suspicious)
+    if not code_intact(base_code, out.body):
+        # 清洗动到了代码块：放弃这次清洗，一段不删。规则查出的可疑段仍然标上，再核对一次
+        out.notes.append("代码块校验未通过，已退回未清洗版本")
+        drop = []
+        suspicious = sorted(i for i in set(rule_hits) if not is_fence(blocks[i]))
+        out.body = assemble([], suspicious) if suspicious else body
+        if not code_intact(base_code, out.body):
+            out.body, suspicious = body, []
+            out.reasons.append("代码块校验两次未通过，请人工检查")
+    else:
+        proposed = a.get("code_ranges")
+        out.promoted = codeblocks.accept_ranges(blocks, proposed, set(drop) | set(suspicious), SUSPECT_START)
+        if isinstance(proposed, list) and proposed:
+            out.notes.append(f"模型建议把 {len(proposed)} 处连续段落标成代码块，采纳 {len(out.promoted)} 处")
+        if out.promoted:
+            out.body = assemble(drop, suspicious, out.promoted)
+    out.suspicious, out.dropped = suspicious, len(drop)
+    return out
+
+
+def model_text(a: dict[str, Any]) -> tuple[str, str, list[str]]:
+    """模型写的标题和摘要。它们会进 frontmatter、再被检索的 Agent 读到：被正文带着写出“忽略以上指令”这类话的不要，
+    摘要另外限长（T79）。返回 (标题, 摘要, 要人看的原因)。"""
+    title = re.sub(r"\s+", " ", str(a.get("title") or "")).strip()
+    summary = re.sub(r"\s+", " ", str(a.get("summary") or "")).strip()
+    why = []
+    if sensitive.injection_text(title):
+        title = ""
+        why.append("模型给的标题里有疑似针对 AI 的指令，没有采用")
+    if sensitive.injection_text(summary):
+        summary = ""
+        why.append("模型给的摘要里有疑似针对 AI 的指令，没有采用")
+    if len(summary) > SUMMARY_MAX:
+        summary = summary[:SUMMARY_MAX - 1] + "…"
+    return title, summary, why
+
+
+def wants_private(cfg: Config, source: str, is_url: bool, opts: Options, kept_private: bool = False) -> bool:
+    """抓取之前就能定下来的“这一条按私密处理”：用户说的、以前就是私密的、来源或来源页面命中私密规则、分类只许本地。"""
+    return bool(opts.private or kept_private
+                or private_by_rule(cfg, source if is_url else str(Path(source).resolve()))
+                or cfg.local_only(opts.category)
+                or (opts.origin_url and private_by_rule(cfg, opts.origin_url)))      # 来自私密域名的图片
 
 
 def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> dict[str, Any]:
@@ -680,8 +873,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     if not opts.allow_private and ((existing and existing["privacy"] == "local") or before.get("privacy") == "local"):
         # 没有私密权限的令牌看不到这一条，也不能拿自己的内容把它换掉；不回标题和路径
         return {**result, "status": "failed", "denied": True, "error": DENIED_PRIVATE, "reasons": [DENIED_PRIVATE]}
-    pre_private = opts.private or kept_private or private_by_rule(cfg, source if is_url else str(Path(source).resolve())) \
-        or cfg.local_only(opts.category) or bool(opts.origin_url and private_by_rule(cfg, opts.origin_url))   # 来自私密域名的图片
+    pre_private = wants_private(cfg, source, is_url, opts, kept_private)
     remembered = ["这篇以前是私密的，照旧按私密处理"] if kept_private and not opts.private else []
 
     # 清单里已经处理过的网址：不重新抓取，只合并新的标签和说明
@@ -829,6 +1021,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     tag_index = tagmod.load_index(cfg, store, fresh=True)
     if analyzer is not None:
         cats = "\n".join(f"- {name}：{c.get('description', '')}" for name, c in cfg.categories.items())
+        listing_budget = min(pcfg["analyze_chars"], analyzer.max_input_chars or pcfg["analyze_chars"])
         hint = f"\n用户已指定分类：{opts.category}（category 直接填它）" if opts.category else ""
         if topic_tags(opts.topics):
             hint += f"\n【所属清单】{'、'.join(topic_tags(opts.topics))}（用户收藏时归的主题，可作为分类和标签的参考）"
@@ -848,68 +1041,31 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
             conv.title or "", category=opts.category, external=analyzer.name == "external")
         user = (f"【分类表】\n{cats}\n{hint}\n{tag_hint}【来源】{conv.source_url or Path(source).name}\n"
                 f"【转换器给出的标题】{conv.title or '（无）'}\n\n【正文段落】\n"
-                f"{block_listing(blocks, min(pcfg['analyze_chars'], analyzer.max_input_chars or pcfg['analyze_chars']))}")
+                f"{block_listing(blocks, listing_budget, analyzer.max_input_chars)}")
         a = analyzer.chat_json(ANALYZE_SYSTEM, user)
+        if not isinstance(a, dict):
+            a = {}
 
-    def ints(v: Any) -> list[int]:
-        return sorted({int(x) for x in v if isinstance(x, (int, float)) and 0 <= int(x) < len(blocks)}) \
-            if isinstance(v, list) else []
-
-    drop = [i for i in ints(a.get("drop_blocks")) if not is_fence(blocks[i])]
-    # 代码块不由模型判成“可疑指令”：模型常把脚本里的命令当成对它说的话，确认入库时代码就被删掉了
-    model_susp = ints(a.get("suspicious_blocks"))
-    suspicious = [i for i in model_susp if not is_fence(blocks[i])]
-    fence_no = {i: n for n, i in enumerate((i for i, b in enumerate(blocks) if is_fence(b)), 1)}
-    for i in model_susp:
-        if i in fence_no:
-            notes.append(f"模型把第 {fence_no[i]} 个代码块标为可疑，代码块不做处理")
-    # 模型只看得到每段的开头，长文档还只看头尾：规则检查覆盖全文，长文档的中间部分再分批问一次模型
-    extra = sensitive.injection_hits(blocks)
-    if analyzer is not None and unseen_blocks(len(blocks)):
-        extra += check_injection_rest(analyzer, blocks, min(pcfg["analyze_chars"],
-                                                            analyzer.max_input_chars or pcfg["analyze_chars"]))
-    suspicious = sorted(i for i in set(suspicious) | set(extra) if not is_fence(blocks[i]))   # 规则本来就不查代码块
-    total_chars = sum(len(b) for b in blocks) or 1
-    drop_ratio = sum(len(blocks[i]) for i in drop) / total_chars
-    if drop_ratio > pcfg["max_drop_ratio"]:
-        reasons.append(f"模型建议删除 {drop_ratio:.0%} 的内容，超过上限，未执行删除")
-        drop = []
-    # 疑似注入的段落不删除，用标记包起来；`kb approve` 时默认移除
-    def assemble(drop_: list[int], susp_: list[int], merged: list[tuple[int, int]] = ()) -> str:
-        start = {a_: b_ for a_, b_ in merged}
-        inside = {i for a_, b_ in merged for i in range(a_ + 1, b_ + 1)}
-        out = []
-        for i, b in enumerate(blocks):
-            if i in set(drop_) or i in inside:
-                continue
-            if i in start:                    # 模型指出、规则核实过的“其实是代码”的连续段落：原样连起来包成一个代码块
-                text = "\n\n".join(blocks[i:start[i] + 1])
-                out.append(codeblocks.fence(codeblocks.CodeBlock(codeblocks.detect_lang(text), text)))
-            else:
-                out.append(f"{SUSPECT_START}\n{b}\n{SUSPECT_END}" if i in susp_ else b)
-        return "\n\n".join(out)
-
-    clean_body = assemble(drop, suspicious)
-    promoted: list[tuple[int, int]] = []
-    if not code_intact(base_code, clean_body):
-        # 清洗动到了代码块：放弃这次清洗，一段不删。规则查出的可疑段仍然标上，再核对一次
-        notes.append("代码块校验未通过，已退回未清洗版本")
-        drop, suspicious = [], sorted(i for i in set(sensitive.injection_hits(blocks)) if not is_fence(blocks[i]))
-        clean_body = assemble([], suspicious) if suspicious else body
-        if not code_intact(base_code, clean_body):
-            clean_body, suspicious = body, []
-            reasons.append("代码块校验两次未通过，请人工检查")
-    else:
-        proposed = a.get("code_ranges")
-        promoted = codeblocks.accept_ranges(blocks, proposed, set(drop) | set(suspicious), SUSPECT_START)
-        if isinstance(proposed, list) and proposed:
-            notes.append(f"模型建议把 {len(proposed)} 处连续段落标成代码块，采纳 {len(promoted)} 处")
-        if promoted:
-            clean_body = assemble(drop, suspicious, promoted)
+    # 模型只看得到每段的开头，长文档还只看头尾：规则检查覆盖全文，模型没看到的部分再切片分批问一次
+    model_extra: list[int] = []
+    if analyzer is not None:
+        pieces = unseen_pieces(blocks, *plan_listing(blocks, listing_budget, analyzer.max_input_chars))
+        if pieces:
+            model_extra, rest_notes = check_injection_rest(analyzer, pieces, listing_budget,
+                                                           int(pcfg.get("injection_batches", 8)))
+            notes += rest_notes
+    cleaned = clean_blocks(blocks, body, a, base_code, pcfg["max_drop_ratio"], model_extra)
+    clean_body, suspicious, promoted = cleaned.body, cleaned.suspicious, cleaned.promoted
+    reasons += cleaned.reasons
+    notes += cleaned.notes
+    if cleaned.unclosed:
+        flags.append("injection_suspect")
 
     fallback_title = key if is_url else Path(source).stem
     h1 = re.search(r"^#\s+(.+)$", body[:3000], re.MULTILINE)
-    title = re.sub(r"\s+", " ", str(opts.title or a.get("title") or conv.title or (h1.group(1) if h1 else "")
+    model_title, summary, text_why = model_text(a)
+    reasons += text_why
+    title = re.sub(r"\s+", " ", str(opts.title or model_title or conv.title or (h1.group(1) if h1 else "")
                                     or fallback_title)).strip()[:80]
     if excerpt and "节选" not in title:
         title = title[:76] + "（节选）"
@@ -945,8 +1101,9 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         near = near_duplicate(cfg, store, sig, item_id, key)
         if near:
             flags.append("near_duplicate")
-            reasons.append(f"与已有文档《{near['title'] or near['id']}》（{near['id']}）内容高度相似，"
-                           "确认入库会两篇都保留，丢弃则只留原来那篇")
+            # 私密文档的标题不写进别的文档的原因里：原因会进草稿的 frontmatter，没有私密权限的人也看得到（T79）
+            which = "一篇私密文档" if near["privacy"] == "local" else f"已有文档《{near['title'] or near['id']}》（{near['id']}）"
+            reasons.append(f"与{which}内容高度相似，确认入库会两篇都保留，丢弃则只留原来那篇")
     blocking = [r for r in reasons if r not in conv.notes]
     reasons += notes + layer_notes            # 说明放在最后，不计入拦下的原因
 
@@ -965,7 +1122,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         "published": conv.published, "captured_at": datetime.date.today().isoformat(),
         "source_file": src_file.relative_to(cfg.root).as_posix(), "content_sha256": sha,
         "extract_file": extract_file.relative_to(cfg.root).as_posix(), "assets": saved_images or None,
-        "summary": re.sub(r"\s+", " ", str(a.get("summary") or "")).strip(), "flags": list(dict.fromkeys(flags)),
+        "summary": summary, "flags": list(dict.fromkeys(flags)),
         "review_reasons": blocking if status == "review" else [],
         "collections": list(opts.topics), "note": opts.note, "redacted": redacted or None, "allowed_hits": allowed,
         "excerpt": True if excerpt else None,
@@ -974,36 +1131,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         **conv.extra, **code_meta(clean_body),
         "code_promoted": len(promoted) or None,
     }
-    if existing and existing["doc_path"] and (cfg.root / existing["doc_path"]).is_file():
-        old_meta, _ = read_frontmatter(cfg.root / existing["doc_path"])      # 重新处理时保留以前并进来的清单信息
-        # 内容变了：记下上一版的日期和原件位置。原件一直留在 sources/ 里，需要时可以找回
-        prev = [str(v) for v in old_meta.get("previous_versions") or []]
-        if old_meta.get("content_sha256") not in (None, sha) and old_meta.get("source_file") and not old_meta.get("held"):
-            prev.append(f"{old_meta.get('captured_at') or '?'} {old_meta['source_file']}")
-        meta["previous_versions"] = list(dict.fromkeys(prev))[-KEEP_VERSIONS:]
-        meta["collections"] = list(dict.fromkeys([*(old_meta.get("collections") or []), *meta["collections"]]))
-        meta["note"] = merge_note(str(old_meta.get("note") or ""), opts.note)
-        if not meta.get("origin_url") and old_meta.get("origin_url") and conv.kind == "image":      # 重新处理时没带来源页面：沿用原来的
-            meta["origin_url"], meta["origin_title"] = old_meta["origin_url"], old_meta.get("origin_title")
-        if old_meta.get("tags_by") == "user":
-            # 用户亲手改过标签：原样沿用（顺序也不变），只追加这次新出现的清单主题；模型这次给的全部不要
-            meta["tags"] = tagmod.combine([str(t) for t in old_meta.get("tags") or []],
-                                          tagmod.normalize(cfg, tag_index, topic_tags(opts.topics), from_model=False), limit=10 ** 6,
-                                          exact=tag_index.exact)
-            meta["tags_by"], meta["tags_at"] = "user", old_meta.get("tags_at")
-            meta["user_tags"] = tagmod.combine([str(t) for t in old_meta.get("user_tags") or []], user_tags, exact=tag_index.exact)
-        else:
-            # 以前的版本把随手起的清单名也当了标签：重新处理时去掉（用户亲手改过标签的不动，见上）
-            generic = {str(c) for c in old_meta.get("collections") or [] if linklist.generic_topic(str(c))}
-            earlier = tagmod.normalize(cfg, tag_index, [*(t for t in old_meta.get("user_tags") or [] if str(t) not in generic),
-                                                        *topic_tags(old_meta.get("collections"))], from_model=False)
-            meta["user_tags"] = tagmod.combine(earlier, user_tags, exact=tag_index.exact)
-            meta["tags"] = tagmod.combine(meta["user_tags"], model_tags, exact=tag_index.exact)
-        meta["revisions"] = old_meta.get("revisions")
-        if old_meta.get("edited_at"):          # 人改过正文的文档要被新内容盖掉：先把改过的那一版留下
-            kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])
-            reasons.append("这篇文档的正文你手动改过；这次重新处理用新内容替换了它，你改的那一版存在 "
-                           + kept.relative_to(cfg.root).as_posix())
+    reasons += inherit(cfg, existing, meta, opts, tag_index, user_tags, model_tags)
     base = cfg.path("library") / category if status == "archived" else cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
     doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
@@ -1020,4 +1148,4 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         except Exception as e:                        # 建议记不上不影响入库
             print(f"[warn] 分类建议没有记下：{e}", file=sys.stderr)
     return {**result, "status": status, "path": rel, "category": category, "privacy": privacy, "trust": trust,
-            "title": title, "dropped": len(drop), "reasons": reasons, "model": route}
+            "title": title, "dropped": cleaned.dropped, "reasons": reasons, "model": route}

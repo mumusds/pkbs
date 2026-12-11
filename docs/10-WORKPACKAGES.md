@@ -3145,6 +3145,26 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 
 - 文档：04、08、README。
 
+- **状态**：做完了（2026-12-11）。
+  - 做了的：
+    1. `sensitive._API_KEYS` 加 Stripe、GitLab、Hugging Face、npm、`ASIA…`、Slack webhook、Telegram；`_BEARER`；`_PRIVATE_KEY` 认 PGP 私钥块，没有结尾行时只算到紧跟的密钥行；`_looks_secret` 认带 `/` 的 base64 值。
+    2. `pipeline.plan_listing`、`unseen_pieces`、`check_injection_rest`（切片、分批、`[pipeline] injection_batches` 默认 8）；`sensitive.injection_hits(unclosed=True)`、`codeblocks.is_closed`；规则补“disregard/forget … prior”“instructions above”“上述、上文”；`pipeline.model_text`（标题、摘要过规则，摘要 600 字）。
+    3. 补查不吞配额用完和没密钥；别的失败、超出批数的记进说明。
+    4. `_process_guarded` 两处守卫加 `blocked_sensitive`。
+    5. 疑似重复的对方是私密文档时原因写“一篇私密文档”。
+    6. `block_ids` 挡 NaN、无穷大、布尔值；`quick._URL` 认成对括号；`block_listing(hard=)` 守住本地模型的窗口。
+    7. 抽出 `clean_blocks`（纯函数）、`inherit`、`wants_private`。
+    - 测试：`tests/test_t79.py` 24 项。
+  - 和规格不同的：
+    - 段落清单只在本地模型的窗口（`max_input_chars`）装不下时才少列段落；外部模型照旧是 220 段 × 至少 120 字，可能超过 `analyze_chars`（改了会让清洗看到的内容变少，没动）。
+    - 没闭合的围栏命中时不包标记、不在确认入库时删除，只写原因进待确认：包标记会落进围栏里，删掉等于删掉后半篇正文。
+    - 短输入提示（`sensitive.hint`）里只贴私钥开头一行仍然提醒，和整篇扫描不一样；网页的 `rules.js` 同步加了 PGP 的开头行。
+    - 删掉了 `pipeline.unseen_blocks`（没有别处用）。
+  - 没验证的：
+    - 新密钥格式用拼出来的假值测的；真模型对补查切片的判断没量过。
+    - 一句指令正好被切在两片之间时，模型可能认不出（规则查整段，不受影响）。
+    - 补查会多花模型调用（长文档每篇最多 8 次）；没有在真实库上量过一天多花多少。
+
 ### T80 文件和状态库对得上；备份和长任务不挡路
 
 1. `kb doctor --layers` 加对账：头部和状态库的 id、标题、分类、私密、状态、路径逐项比；有文件没记录、有记录没文件、状态是“已删除”文件却还在。`kb doctor --fix` 能修的修（以文件头部为准补状态库；私密两边不一样时一律取私密），修不了的列出来。

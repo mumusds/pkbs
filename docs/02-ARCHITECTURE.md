@@ -345,6 +345,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[privacy]` | `rules = []`（`{glob}` 或 `{domain}`）、`scan = true`、`scan_rules = []`（空则用 `sensitive.DEFAULT_RULES`）、`vision = ""`（写 `"local"` 时图片和扫描件只交给本地识图模型，T0） | 哪些来源按私密处理；外发前的敏感信息检查；图片没法在发出去之前检查，所以单设一个开关 | 否（后台只读显示 `rules`） |
 | `[pipeline]` | `min_quality = 3`、`min_confidence = 0.6`、`max_drop_ratio = 0.5` | 把关阈值 | **能**（`THRESHOLDS`：这三个，带取值范围校验） |
 | | `min_chars = 200`、`near_dup_distance = 4` | 过短、近似重复 | 否 |
+| | `injection_batches = 8` | 长文档里模型没看到的部分，最多分几批补查“针对 AI 的指令”；`0` 只用规则查。每批算一次模型调用 | 否 |
 | | `analyze_chars = 12000`、`max_vision_pages = 20`、`fetch_timeout = 30`、`stale_days = 365` | 模板里没写、只在 `DEFAULTS` 里的键 | 否 |
 | `[refresh]` | `older_than_days = 30`、`limit = 50`、`min_change_chars = 80` | `kb refresh --type web` | 否 |
 | `[backup]` | `dir = ""`（即 `backups/`）、`keep = 7`、`every_days = 0`、`warn_days = 30` | 备份 | 否 |

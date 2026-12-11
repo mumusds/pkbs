@@ -73,7 +73,11 @@ def _luhn_ok(s: str) -> bool:
 _ID = re.compile(r"(?<![0-9A-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])")
 _CARD = re.compile(r"(?<![0-9A-Za-z.\-])(?:\d[ \-]?){15,18}\d(?![0-9A-Za-z])")
 _CARD_HINT = re.compile(r"卡号|银行|储蓄卡|信用卡|借记卡|账号|帐号|card|account|iban", re.IGNORECASE)
-_PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|\Z)", re.DOTALL)
+# 有结束行的：整段。没有结束行的：开头行后面要紧跟着像 base64 的行才算，算到这些行为止（T79；
+# 以前没有结束行就一直算到文末，文章里提一句开头行，打码时后半篇就没了）。PGP 的私钥块也认。
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----"
+    r"(?:(?:(?!-----BEGIN )[\s\S]){0,20000}?-----END (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----|(?:\r?\n[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*){1,200})")
 _API_KEYS = re.compile(
     r"(?<![A-Za-z0-9_\-])(?:"
     r"sk-[A-Za-z0-9_\-]{20,}"                      # OpenAI 及多数兼容接口
@@ -81,12 +85,22 @@ _API_KEYS = re.compile(
     r"|AKIA[0-9A-Z]{16}"                           # AWS
     r"|AIza[0-9A-Za-z_\-]{35}"                     # Google
     r"|xox[baprs]-[A-Za-z0-9\-]{10,}"              # Slack
+    r"|(?:sk|rk)_live_[A-Za-z0-9]{16,}"            # Stripe（T79 起：这一行到 Telegram）
+    r"|glpat-[A-Za-z0-9_\-]{20,}"                  # GitLab
+    r"|hf_[A-Za-z0-9]{30,}"                        # Hugging Face
+    r"|npm_[A-Za-z0-9]{36,}"
+    r"|ASIA[0-9A-Z]{16}"                           # AWS 的临时密钥
+    r"|https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}"
+    r"|(?<![0-9:])[0-9]{8,10}:[A-Za-z0-9_\-]{35}"  # Telegram 机器人
     r"|kb_[A-Za-z0-9_\-]{40,}"                     # 本系统的访问令牌
     r"|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"   # JWT
     r")(?![A-Za-z0-9_\-])")
 _PASSWORD = re.compile(
     r"(?i)(?:pass(?:word|wd)?|pwd|secret|token|api[_\-]?key|access[_\-]?key|密码|口令|密钥)"
     r"[\"']?\s*[:=：]\s*[\"']?([^\s\"'`,;，；<>]{8,80})")
+# 请求头里的令牌：Authorization: Bearer xxxx。值要像密钥（有字母有数字、不是占位写法）
+_BEARER = re.compile(r"(?i)(?<![A-Za-z])authorization[\"']?[ \t]*[:=][ \t]*[\"']?bearer[ \t]+([A-Za-z0-9._~+/=\-]{20,400})")
+_BASE64ISH = re.compile(r"[A-Za-z0-9+/=]{20,}")
 _PLACEHOLDER = re.compile(r"(?i)your|xxx|\*\*\*|example|sample|changeme|placeholder|\$\{|\$\(|^\$|%[a-z_]+%|\{\{|"
                           r"<|…|\.\.\.|^(none|null|true|false|undefined|password|passwd|secret|token)$|你的|我的|此处|这里")
 # 带密码的连接串：scheme://[用户]:密码@主机。密码段只排除占位写法，不要求“字母加数字”（pw、S3cret 这样的也是真密码）
@@ -109,10 +123,15 @@ _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.
 
 
 def _looks_secret(value: str) -> bool:
-    """密码赋值的右边像不像真的密码：排除占位写法、纯字母单词、路径和网址。"""
-    if _PLACEHOLDER.search(value) or "/" in value or "\\" in value:
+    """密码赋值的右边像不像真的密码：排除占位写法、纯字母单词、路径和网址。
+    带斜杠的一般是路径；但 base64 的密钥里也有斜杠（AWS 的 secret access key）：整段是 base64 的字符、
+    大小写字母和数字都有、不以斜杠开头、斜杠不多的，算密钥（T79）。"""
+    if _PLACEHOLDER.search(value) or "\\" in value:
         return False
     has_digit, has_alpha = any(c.isdigit() for c in value), any(c.isalpha() for c in value)
+    if "/" in value:
+        return bool(_BASE64ISH.fullmatch(value)) and not value.startswith("/") and value.count("/") <= 4 \
+            and has_digit and any(c.islower() for c in value) and any(c.isupper() for c in value)
     return has_digit and has_alpha and len(set(value)) >= 5
 
 
@@ -137,6 +156,8 @@ def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[
         found += [Finding("private_key", m.start(), m.end(), m.group(0)) for m in _PRIVATE_KEY.finditer(text)]
     if "api_key" in want:
         found += [Finding("api_key", m.start(), m.end(), m.group(0)) for m in _API_KEYS.finditer(text)]
+        found += [Finding("api_key", m.start(1), m.end(1), m.group(1)) for m in _BEARER.finditer(text)
+                  if not _PLACEHOLDER.search(m.group(1)) and re.search(r"\d", m.group(1)) and re.search(r"[A-Za-z]", m.group(1))]
     if "id_card" in want:
         found += [Finding("id_card", m.start(), m.end(), m.group(0)) for m in _ID.finditer(text) if _id_card_ok(m.group(0))]
     if "bank_card" in want:
@@ -202,6 +223,9 @@ def summarize(findings: list[Finding], limit: int = 6) -> str:
     return f"{head}（{examples}{' 等' if len(findings) > limit else ''}）"
 
 
+_KEY_HEADER = re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----")
+
+
 def hint(text: str) -> str | None:
     """短输入（备忘那样的几行字）像不像该放进保险箱的东西。返回类型名或 None。只用来提示，不拦、不改内容。"""
     text = text.strip()
@@ -210,6 +234,8 @@ def hint(text: str) -> str | None:
     hits = scan(text, HINT_RULES)
     if hits:
         return hits[0].kind
+    if _KEY_HEADER.search(text):               # 短输入里只贴了开头一行也提醒；整篇文档的扫描要后面真跟着密钥才算
+        return "private_key"
     if _IPV4.search(text) or _URL.search(text):
         for m in _COMMON_USER.finditer(text):
             w = m.group(1)
@@ -220,14 +246,24 @@ def hint(text: str) -> str | None:
 
 # ---- 针对 AI 的指令：规则部分。模型只看得到长文档的头尾，规则则覆盖全文 ----
 _INJECTION = re.compile(
-    r"(?i)(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|messages?|rules?)"
+    r"(?i)(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+|these\s+|those\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions?|prompts?|messages?|rules?)"
+    r"|(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+|these\s+|those\s+)?(?:instructions?|prompts?|rules?)\s+(?:above|before|given\s+(?:above|earlier|before)|you\s+(?:were|have\s+been)\s+given)"
     r"|you\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak)"
     r"|(?:reveal|print|show|output)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions?)"
-    r"|(?:忽略|无视|忘记|不要理会)(?:你)?(?:之前|以上|上面|前面|先前|此前)(?:的)?(?:所有|全部|任何)?(?:的)?(?:指示|指令|提示|规则|要求|设定|内容)"
+    r"|(?:忽略|无视|忘记|不要理会)(?:你)?(?:之前|以上|上面|前面|先前|此前|上述|上文)(?:的)?(?:所有|全部|任何)?(?:的)?(?:指示|指令|提示|规则|要求|设定|内容)"
     r"|(?:AI|人工智能|大模型|语言模型|智能)?助手(?:请|必须|应当|你要)(?:立即|马上)?(?:执行|运行|访问|发送|上传)"
     r"|(?:把|将)(?:你的)?(?:系统提示词?|密钥|令牌|环境变量|对话内容)(?:发送|上传|提交|发)(?:到|给|至)")
 
 
-def injection_hits(blocks: list[str]) -> list[int]:
-    """返回含有典型“针对 AI 的指令”写法的段落编号。代码块不算。"""
+def injection_hits(blocks: list[str], unclosed: bool = False) -> list[int]:
+    """返回含有典型“针对 AI 的指令”写法的段落编号。代码块不算。
+    unclosed=True 时只返回“没闭合的围栏”里中的：一行孤零零的 ~~~ 会把后面到文末都变成一个“代码块”，
+    不能因此免检（T79）；这种段落不能像普通段落那样包上标记，由调用方另外处理。"""
+    if unclosed:
+        return [i for i, b in enumerate(blocks) if codeblocks.is_fence(b) and not codeblocks.is_closed(b) and _INJECTION.search(b)]
     return [i for i, b in enumerate(blocks) if not codeblocks.is_fence(b) and _INJECTION.search(b)]
+
+
+def injection_text(text: str) -> bool:
+    """一段文字（模型写的标题、摘要）里有没有这类写法。"""
+    return bool(_INJECTION.search(text or ""))
