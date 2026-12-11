@@ -175,8 +175,39 @@ def classify(text: str) -> None:
             raise FetchBlocked(f"页面是验证页或访问限制提示（{m}）")
 
 
+PAGE_MAX_MB, PAGE_MAX_SECONDS = 30, 120     # 一个页面最多读这么大、整次最多这么久；[fetch] max_mb、max_seconds 可以改
+
+
+class PageTooBig(Exception):
+    """页面太大或者一直传不完：不再读了。换线路也一样，所以不重试。"""
+
+
+def _limits(cfg: dict[str, Any]) -> tuple[int, float]:
+    return int(float(cfg.get("max_mb", PAGE_MAX_MB)) * 1024 * 1024), float(cfg.get("max_seconds", PAGE_MAX_SECONDS))
+
+
+def _read_capped(resp: Any, limits: tuple[int, float]) -> bytes:
+    """边读边数：timeout 只管每一次读，对方每隔几秒给一点就能一直拖着；这里管总的大小和总的时间（T78）。"""
+    max_bytes, max_seconds = limits
+    declared = resp.headers.get("Content-Length") or ""
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise PageTooBig(f"页面有 {int(declared) // 1024 // 1024} MB，超过上限 {max_bytes // 1024 // 1024} MB，没有抓")
+    chunks, size, deadline = [], 0, time.monotonic() + max_seconds
+    while True:
+        chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > max_bytes:
+            raise PageTooBig(f"页面超过 {max_bytes // 1024 // 1024} MB，没有抓完")
+        if time.monotonic() > deadline:
+            raise PageTooBig(f"页面 {int(max_seconds)} 秒还没传完，不等了")
+        chunks.append(chunk)
+
+
 def _open(url: str, timeout: int, ua: str, proxy: str | None = None,
-          headers: dict[str, str] | None = None, guard: bool = True, own_host: str = "") -> tuple[bytes, str, str]:
+          headers: dict[str, str] | None = None, guard: bool = True, own_host: str = "",
+          limits: tuple[int, float] = (PAGE_MAX_MB * 1024 * 1024, PAGE_MAX_SECONDS)) -> tuple[bytes, str, str]:
     """own_host：备用抓取接口自己的主机，它可以在内网，不固定；它跳转去的地址照样检查。"""
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
                                                **(headers or {})})
@@ -186,7 +217,7 @@ def _open(url: str, timeout: int, ua: str, proxy: str | None = None,
     opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(req, timeout=timeout) as resp:
-            return resp.read(), resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
+            return _read_capped(resp, limits), resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             raise FetchGone(f"HTTP {e.code}") from None
@@ -252,8 +283,9 @@ def fetch(url: str, cfg: dict[str, Any], timeout: int = 30, allow_third_party: b
     ua = cfg.get("user_agent") or BROWSER_UA
     guard_url(url)
     throttle(host, cfg)
+    limits = _limits(cfg)
     try:
-        data, final, ctype = _open(url, timeout, ua)
+        data, final, ctype = _open(url, timeout, ua, limits=limits)
         _checked(data, ctype)
         return data, final, ctype, "direct"
     except Forbidden:
@@ -272,10 +304,10 @@ def fetch(url: str, cfg: dict[str, Any], timeout: int = 30, allow_third_party: b
         for p in picks:
             label = urllib.parse.urlsplit(p).hostname or "proxy"
             try:
-                data, final, ctype = _open(url, timeout, ua, proxy=p)
+                data, final, ctype = _open(url, timeout, ua, proxy=p, limits=limits)
                 _checked(data, ctype)
                 return data, final, ctype, "proxy"
-            except FetchGone:
+            except (FetchGone, PageTooBig):
                 raise
             except Exception as e:      # 代理本身不通也算这条线路失败
                 tried.append(f"代理 {label}：{e}")
@@ -294,14 +326,14 @@ def fetch(url: str, cfg: dict[str, Any], timeout: int = 30, allow_third_party: b
             headers[hname.strip()] = hval.strip().replace("{key}", key)
         try:
             data, _final, ctype = _open(target, int(fb.get("timeout", max(timeout, 60))), ua, headers=headers, guard=True,
-                                        own_host=urllib.parse.urlsplit(target).hostname or "")      # 备用接口本身可以在内网，但它转去的地址要检查
+                                        own_host=urllib.parse.urlsplit(target).hostname or "", limits=limits)      # 备用接口本身可以在内网，但它转去的地址要检查
             if fb.get("returns", "html") == "markdown":
                 ctype = "text/markdown"
             _checked(data, ctype)
             if len(data.strip()) < 200:
                 raise FetchBlocked("返回内容过短")
             return data, url, ctype, name
-        except FetchGone:
+        except (FetchGone, PageTooBig):
             raise
         except Exception as e:
             tried.append(f"{name}：{e}")

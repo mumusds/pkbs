@@ -207,8 +207,8 @@ def private_by_rule(cfg: Config, source: str) -> bool:
 
 
 def error_text(exc: BaseException) -> str:
-    """失败原因怎么写给人看。自己写的中文说明（没有密钥）原样给；别的带上异常的类名，方便查。"""
-    return str(exc) if isinstance(exc, NoKey) else f"{type(exc).__name__}: {exc}"
+    """失败原因怎么写给人看。自己写的中文说明（没有密钥、页面太大）原样给；别的带上异常的类名，方便查。"""
+    return str(exc) if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig)) else f"{type(exc).__name__}: {exc}"
 
 
 def pick_models(cfg: Config, pre_private: bool, no_llm: bool, category_known: bool = False,

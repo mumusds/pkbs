@@ -54,6 +54,9 @@ def _ymd(y: int, m: int, d: int) -> tuple[int, int, int]:
     return y, m, min(d, _month_end(y, m))
 
 
+PARSE_MAX = 500                     # 存下来的提醒最多这么长（create 里也是这个数）；再长的只认前面这些
+
+
 def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
     """从一句话里取出时间和重复规则。返回 {"due": 时间戳或 None, "recur", "text": 去掉时间词之后的内容, "matched", "in_past"}。
     没写钟点的按 9:00；只写了钟点的，今天还没到就算今天，否则算明天。
@@ -61,7 +64,9 @@ def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
     算出来的时间已经过了、又没有规则能把它顺延时（“今天 8 点”“2026-11-20”），原样返回并把 in_past 置真，由调用方让人改。
     规则的验收用例在 tests/vectors/remind_parse.json。"""
     now = now or datetime.now().astimezone()
-    s, used = text, []
+    # 连着的空白收成一个、只看前 PARSE_MAX 个字：规则里到处是 \s*，一长串空格会让它们反复试（T78）
+    s = re.sub(r"[ \t\r\f\v]+", " ", text[:PARSE_MAX * 4])          # 换行留着：它是内容的一部分
+    s, used = re.sub(r" ?\n[ \n]*", "\n", s)[:PARSE_MAX], []
 
     def take(pattern: str | re.Pattern) -> re.Match | None:
         nonlocal s
@@ -262,10 +267,15 @@ def recur_label(recur: str) -> str:
 
 def client_tz(offset_minutes: Any) -> Any:
     """浏览器给的 getTimezoneOffset()（UTC 减本地，单位分钟）。没给就用这台机器的时区。"""
-    try:
-        return timezone(timedelta(minutes=-int(offset_minutes)))
-    except (TypeError, ValueError):
+    if offset_minutes in (None, ""):
         return None
+    try:
+        minutes = int(float(offset_minutes))
+        if isinstance(offset_minutes, bool) or abs(minutes) > 16 * 60:
+            raise ValueError
+        return timezone(timedelta(minutes=-minutes))
+    except (TypeError, ValueError, OverflowError):
+        raise KBError("tz_offset 要是分钟数（浏览器的 getTimezoneOffset()）") from None
 
 
 def view(r: Any) -> dict[str, Any]:

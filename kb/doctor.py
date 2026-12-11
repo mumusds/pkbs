@@ -88,6 +88,9 @@ def _speed(llm: LLM) -> float:
     return 0.0
 
 
+QUEUE_STUCK_MINUTES = 15
+
+
 def check_model(cfg: Config, which: str, rep: Report, deep: bool = True) -> None:
     c = cfg.llm(which)
     label = "本地模型" if which == "local" else "外部模型"
@@ -341,6 +344,9 @@ def check_library(cfg: Config, rep: Report) -> None:
     q = store.queue_counts()
     if q:
         rep.info(f"后台队列里有 {sum(q.values())} 个任务没有做完；kb serve 运行时会继续处理")
+        waited = (time.time() - store.queue_oldest()) / 60 if q.get("queued") else 0
+        if waited > QUEUE_STUCK_MINUTES:           # 排着却没人做：服务没在跑，或它的后台线程一直出错（T78）
+            rep.warning(f"有任务排了 {int(waited)} 分钟还没开始", "看 kb serve 在不在运行、它的日志里有没有“后台线程出错”；重启它会接着做")
 
     tokens = store.token_list()
     if tokens:
@@ -677,6 +683,9 @@ def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool =
     if cfg.remote:
         from . import client
         print(f"\n这台机器是客户端，中心机 {cfg.remote}")
+        parts = urllib.parse.urlsplit(cfg.remote)
+        if parts.scheme.lower() == "http" and not _plain_ok(parts.hostname or ""):      # T78
+            rep.warning(f"中心机的地址是明文 http（{parts.hostname}）：令牌和内容在网上明文传", "[remote] url 换成 https 开头的地址，或走 Tailscale")
         try:
             t = client.call(cfg, "GET", "/v1/topics")
             rep.ok(f"中心机可用，令牌有效，{len(t['topics'])} 个分类")

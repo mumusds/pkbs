@@ -3110,6 +3110,29 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 
 - 文档：05、08、DEPLOY（新配置项）、02 第 5.2 节。
 
+- 状态：**完成**（2026-12-11）。
+  - 做了的：八条都做了。
+    1. `sensitive._CRED` 三段空白拆开；`remind.parse` 先收空白、只看前 500 字；`server.utf8_html` 只看前 64 KB、标签里的字数有上限；数图片的四处正则（`assets.IMG`、`media.FAKE`、`convert` 里两处）说明文字 1000 字、地址 4096 字为上限，用占有量词。
+    2. `server.Server`（连接上限，满了 503）；`Handler.timeout`；`Handler._read` 整段有期限；登录的请求体 64 KB；带 `Transfer-Encoding` 的回 411 并关连接。
+    3. `fetch._read_capped`、`PageTooBig`、`[fetch] max_mb`、`max_seconds`；太大的不换线路重试。
+    4. `App._loop` 接住一切异常、5 秒后再来；`loop_errors` 进 `/v1/admin/overview` 的 `workers`，概览页多一条提醒；`kb doctor` 在任务排了 15 分钟没开始时提醒。
+    5. `App.hit`；MCP 批里第二次起的 `tools/call` 各记一次；一批最多 50 条。
+    6. `category`、`html`、`memo`、`urls`、`tz_offset` 类型不对回 400；JSON 套太深回 400。
+    7. `convert.zip_read`、`_docx_guard`；扫描 PDF 的大页面降分辨率。
+    8. `client._SameHost` 不跟到别的主机；`kb doctor` 在 `[remote] url` 是公网明文 http 时提醒。
+    - 测试：`tests/test_t78.py` 25 项。
+  - 和规格不同的：
+    - 连接上限默认 128，不是规格里写的 64：一个浏览器标签页会开 6 个连接，几台设备同时用时 64 偏紧。
+    - 规格写“没有 `Content-Length` 的 `chunked` 请求回 411”，做成了带 `Transfer-Encoding` 的一律 411（同时带两个头的本来就该拒）。
+    - 第 8 条的明文 http 提醒放在 `kb doctor` 里，不是每次调用时警告：客户端每条命令都是新进程，“只警告一次”做不到。
+    - `tz_offset` 以前不是数字时被悄悄忽略，现在回 400。
+    - 图片的说明文字超过 1000 字、地址超过 4096 字的不再认成图片（以前没有上限）。
+  - 没验证的：
+    - 连接上限、超时只在本机回环上测过；没有在反向代理后面、真实的慢网络上试。请求头一个字节一个字节喂（每次都在超时以内）仍然能占住一个连接，靠连接上限兜着。
+    - 没有按来源地址限连接数：一个地址能把 128 个位置占满，别人得到 503，到超时才让出来。
+    - 扫描 PDF 降分辨率那几行没有测试（这个环境没有装 pymupdf 的测试样本）；markitdown、pandoc 两条路只有进门前的预检，它们自己解压时不受这里的上限管。
+    - 坏输入的测试按“8 秒以内”断言（改之前是几分钟到几小时）；没有穷举 `kb/` 里所有正则，只查了审核点到的和同一写法的。
+
 ### T79 敏感扫描和注入检查补漏；放行失败不卡死
 
 1. 敏感扫描补格式：`sk_live_`/`rk_live_`、`glpat-`、`hf_`、`npm_`、`ASIA…`、`Authorization: Bearer`、Slack webhook、Telegram bot 令牌、PGP 私钥块；带 `/` `+` `=` 的 base64 值在“像密钥的名字 = 值”里算数。没闭合的 `-----BEGIN … PRIVATE KEY-----` 最多吃 100 行，后面没有 base64 样子的行就不算。

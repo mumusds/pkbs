@@ -19,7 +19,9 @@ from .config import Config
 
 TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}   # SVG 能带脚本，不收
 NAME = re.compile(r"[0-9a-f]{12}\.(?:png|jpg|gif|webp)")
-IMG = re.compile(r"!\[[^\]]*\]\(\s*<?([^\s<>)]+)>?(?:\s+\"[^\"]*\"|\s+'[^']*')?\s*\)")
+# 说明文字最多 1000 个字符、地址最多 4096 个，吃进去就不吐回来（占有量词，3.11 起有）：
+# 一长串没有“]”的“![”、没有空白的“![a](”，每个开头最多看这么远，不会一遍遍扫到文末（T78）。media.FAKE、convert 里数图片的同理
+IMG = re.compile(r"!\[[^\]]{0,1000}+\]\(\s*<?([^\s<>)]{1,4096}+)>?(?:\s+\"[^\"]*\"|\s+'[^']*')?\s*\)")
 TOTAL_BYTES = 30 * 1024 * 1024
 TOTAL_SECONDS = 60
 EACH_SECONDS = 10

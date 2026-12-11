@@ -24,7 +24,7 @@ from typing import Any
 
 TOKEN = re.compile(r"KBMEDIA(\d{4})X")
 FAKE_HOST = "kbmedia.invalid"                       # .invalid 这个后缀永远解析不到，漏出去也不会去访问别人
-FAKE = re.compile(r"!\[[^\]]*\]\(\s*<?https?://kbmedia\.invalid/(\d{4})\.png>?(?:\s+\"[^\"]*\")?\s*\)"
+FAKE = re.compile(r"!\[[^\]]{0,1000}+\]\(\s*<?https?://kbmedia\.invalid/(\d{4})\.png>?(?:\s+\"[^\"]*\")?\s*\)"
                   r"|https?://kbmedia\.invalid/(\d{4})\.png")
 MAX_ITEMS = 2000
 SMALL = 64                     # 宽或高明写着不超过这么多像素的图：头像、小图标，不收

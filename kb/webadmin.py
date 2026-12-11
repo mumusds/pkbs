@@ -146,6 +146,7 @@ def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
             "remind": _remind(app), "vault": _vault(app), "tags_check": _tags_check(store),
             "trash": trash.stats(cfg, private=bool(who and who["allow_private"])),
             "category_suggestions": _open_suggestions(store),
+            "workers": {k: {"errors": n, "last": msg} for k, (n, msg) in dict(getattr(app, "loop_errors", {})).items()},
             "syncing": lock_holder(cfg, "sync"), "syncing_since": app.syncing_since or None,
             "last_backup": {k: prev.get(k) for k in ("at", "file", "size", "verified", "problems") if k in prev or k in ("at", "file", "size")} if prev else None,
             "backup_warn_days": float(cfg["backup"].get("warn_days", 30) or 0),       # 超过这么多天没备份时提醒，和 kb doctor 同一个设置（T57）

@@ -394,6 +394,12 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT * FROM queue ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
+    def queue_oldest(self) -> float:
+        """排着队的任务里最早那个是什么时候排上的；没有排着的返回现在。"""
+        with self._lock:
+            r = self._db.execute("SELECT MIN(created_at) t FROM queue WHERE status = 'queued'").fetchone()
+        return float(r["t"]) if r and r["t"] else time.time()
+
     def queue_counts(self) -> dict[str, int]:
         with self._lock:
             return {r["status"]: r["n"] for r in self._db.execute(

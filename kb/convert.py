@@ -216,8 +216,8 @@ def wechat_to_markdown(text: str, url: str, blocks: list | None = None) -> Conve
         m = re.search(pattern, page)
         return html.unescape(m.group(1)).strip() if m else ""
 
-    images = len(re.findall(r"!\[[^\]]*\]\(", md))
-    plain = len(re.sub(r"!\[[^\]]*\]\([^)]*\)|\s+", "", md))
+    images = len(re.findall(r"!\[[^\]]{0,1000}+\]\(", md))
+    plain = len(re.sub(r"!\[[^\]]{0,1000}+\]\([^)]{0,4096}+\)|\s+", "", md))
     notes = [f"正文以图片为主（{images} 张图，文字 {plain} 字），图片里的内容没有转成文字"] \
         if images >= 3 and plain < 300 else []
     return _with_code(Converted("html", md, title=grab(r'property="og:title" content="([^"]*)"'),
@@ -330,10 +330,35 @@ def html_to_markdown(text: str, url: str = "", normalized: bool = False) -> Conv
 
 # ---------- PDF ----------
 
+class TooBig(Exception):
+    """上传的文档解开之后太大（压缩炸弹，或者页面大得不正常）。"""
+
+
+UNZIP_MAX = 200 * 1024 * 1024               # docx 里一个文件解开最多这么大
+PAGE_PIXELS_MAX = 40_000_000                # 扫描页转成图最多这么多像素（A4 在 150 dpi 下约 220 万）
+
+
+def zip_read(z: zipfile.ZipFile, name: str, limit: int = UNZIP_MAX) -> bytes:
+    """读压缩包里的一个文件，解开超过上限就停：30 MB 的 docx 可以解出几个 GB（T78）。目录里写的大小可以是假的，所以边读边数。"""
+    with z.open(name) as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise TooBig(f"文档解开之后超过 {limit // 1024 // 1024} MB，没有处理")
+    return data
+
+
 def _pdf_pages_as_png(path: Path, max_pages: int) -> list[bytes]:
     import pymupdf
+    out = []
     with pymupdf.open(path) as doc:
-        return [doc[i].get_pixmap(dpi=150).tobytes("png") for i in range(min(len(doc), max_pages))]
+        for i in range(min(len(doc), max_pages)):
+            r = doc[i].rect
+            dpi = 150
+            pixels = (r.width / 72 * dpi) * (r.height / 72 * dpi)
+            if pixels > PAGE_PIXELS_MAX:      # 页面大得不正常：降到装得下的分辨率，不按 150 dpi 硬画
+                dpi = max(20, int(dpi * (PAGE_PIXELS_MAX / pixels) ** 0.5))
+            out.append(doc[i].get_pixmap(dpi=dpi).tobytes("png"))
+    return out
 
 
 def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_vision_pages: int) -> Converted:
@@ -376,7 +401,7 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 def _docx_builtin(path: Path) -> str:
     with zipfile.ZipFile(path) as z:
-        root = ElementTree.fromstring(z.read("word/document.xml"))
+        root = ElementTree.fromstring(zip_read(z, "word/document.xml"))
     lines = []
     for p in root.iter(f"{_W}p"):
         text = "".join(t.text or "" for t in p.iter(f"{_W}t")).strip()
@@ -389,7 +414,20 @@ def _docx_builtin(path: Path) -> str:
     return "\n\n".join(lines)
 
 
+def _docx_guard(path: Path) -> None:
+    """交给哪个转换器之前先看一眼：目录里写的总大小、正文那个文件真解开的大小。"""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if sum(i.file_size for i in z.infolist()) > UNZIP_MAX * 2:
+                raise TooBig(f"文档解开之后超过 {UNZIP_MAX * 2 // 1024 // 1024} MB，没有处理")
+            if "word/document.xml" in z.namelist():
+                zip_read(z, "word/document.xml")
+    except zipfile.BadZipFile:
+        pass                                   # 不是压缩包：让后面的转换器去报
+
+
 def docx_to_markdown(path: Path) -> Converted:
+    _docx_guard(path)
     try:
         from markitdown import MarkItDown
         return Converted("docx", MarkItDown().convert(str(path)).text_content)

@@ -19,6 +19,19 @@ from .search import KBError
 IDEM_PATHS = ("/v1/add", "/v1/reminders", "/v1/vault/items")
 
 
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """只跟着跳到同一台主机。请求头里带着令牌：urllib 跳到别的主机时会把它一起带过去（T78）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if (new.hostname or "").lower() != (old.hostname or "").lower():
+            raise KBError(f"中心机把请求转到了另一台主机（{new.hostname}），没有跟过去，令牌没有发给它。检查 kb.toml 的 [remote] url", 502)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_SameHost())
+
+
 def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None,
          query: dict[str, Any] | None = None) -> dict[str, Any]:
     rc = cfg["remote"]
@@ -37,7 +50,7 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
         for attempt in (0, 1):
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             try:
-                with urllib.request.urlopen(req, timeout=float(rc.get("timeout", 120))) as resp:
+                with _opener.open(req, timeout=float(rc.get("timeout", 120))) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError:
                 raise

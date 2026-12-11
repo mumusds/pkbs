@@ -97,7 +97,7 @@ _ACCT_WORDS = r"账号|帐号|用户名|登录名|用户|(?<![A-Za-z])(?:usernam
 _PASS_WORDS = r"密码|口令|(?<![A-Za-z])(?:password|passwd|pass|pwd)(?![A-Za-z])"
 # 值遇到引号就结束：curl -d'login=emma＆password=123'-X 里的密码是 123，不是 123'-X（T35）。& 和全角＆ 是查询串里的分隔
 _CRED = re.compile(
-    r"(?i)(?:" + _ACCT_WORDS + r")(?:[ \t]*[:：=][ \t]*|[ \t]+)([^\s'\"`]{1,64}?)[ \t]*[,，;；、/|&＆]?[ \t]*\n?[ \t]*"
+    r"(?i)(?:" + _ACCT_WORDS + r")(?:[ \t]*[:：=][ \t]*|[ \t]+)([^\s'\"`]{1,64}?)[ \t]*(?:[,，;；、/|&＆][ \t]*)?(?:\n[ \t]*)?"   # 三段空白各有各的开头：不会在一长串空格上反复试（T78）
     r"(?:" + _PASS_WORDS + r")([ \t]*[:：=][ \t]*|[ \t]+)([^\s'\"`]{4,64}?)(?=$|[\s,，;；。、（）()'\"`&＆])", re.MULTILINE)
 _KEYWORD = re.compile(r"(?i)^(?:账号|帐号|用户名|登录名|用户|username|user|login|account|密码|口令|password|passwd|pass|pwd)[:：=]?$")
 # 短输入提示里松的一条：有 IP 或网址，后面跟着“常见用户名 像密码的词”

@@ -40,7 +40,7 @@
 - **保险箱存入那一刻的恶意中心机**。未解锁时存入用的公钥来自中心机，换过公钥就能读到之后存入的内容（第 7.8 节）。
 - **保险箱的标签**。标签是明文。
 - **Agent 一定听话**。指令注入的防护是“减少机会 + 要求 Agent 遵守规则”，不是强制隔离；Agent 读到的内容还会发给为它提供模型的服务商。
-- **拒绝服务**。有按令牌的限速和上传大小限制，但没有针对未认证请求的系统性防护。
+- **拒绝服务**。有按令牌的限速、上传大小限制、连接数上限和读写超时（T78，3.5）；没有按来源地址限连接数，放在公网上仍然建议前面加反向代理。
 - **备份文件的保密**。备份是未加密的 tar.gz，含私密文档和令牌哈希。
 
 ---
@@ -257,7 +257,11 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 |---|---|---|
 | 所有 JSON 请求体 | `max_upload_mb × 1024 × 1024 × 4/3 + 65536` 字节（Base64 膨胀后的上限），默认约 40 MB；超过 413 | `Handler._body` |
 | `/share` 的 POST | `min(12, max_upload_mb)` MiB，超过 413；另按来源地址限速每分钟 20 次，超过 429（T0） | `Handler._share`、`App.share_ok` |
-| `/mcp` | 1 MB | `Handler._mcp` |
+| `/mcp` | 1 MB；一批最多 50 条消息，批里每次工具调用都算进限速（T78） | `Handler._mcp`、`App.hit` |
+| 登录的请求体（T78） | 64 KB | `Handler._body(SESSION_BODY_MAX)` |
+| 连接（T78） | 同时最多 `[serve] max_connections` 个（默认 128），满了回 503；每次读写最多等 `request_timeout` 秒（默认 30）；请求体整段有期限（最慢 20 KB/s）；带 `Transfer-Encoding` 的回 411 并关连接 | `server.Server`、`Handler.timeout`、`Handler._read` |
+| 服务器去抓的页面（T78） | 最多读 `[fetch] max_mb`（默认 30 MB）、整次最多 `max_seconds`（默认 120 秒）；超了不换线路重试 | `fetch._read_capped` |
+| 上传的 docx（T78） | 正文解开最多 200 MB、目录里写的总大小最多 400 MB；扫描 PDF 的页面大得不正常时降分辨率，不按 150 dpi 硬画 | `convert.zip_read`、`_docx_guard`、`_pdf_pages_as_png` |
 | 上传的文件 | 后缀必须在 `convert.EXT_KIND` 或 `linklist.LIST_EXT` 里；文件名取 `Path(...).name`（去掉目录），字母数字汉字、`._-` 和空格以外的字符换成 `_`，连续的空格并成一个，截到 120 字符，主干再截到 100 字符；文件内容不能为空；`content_b64` 用严格模式解码 | `App._save_upload` |
 | 上传落盘位置 | `.kb/uploads/<令牌名>/<内容哈希前 8 位>/<文件名>`（同名不同内容的各存各的），处理成功后删除，失败和私密未处理的留着供重试，由清理任务按 `keep_uploads_days`（默认 7 天）删。异步提交的页面内容先存成 `.kb/uploads/<令牌名>/page-<哈希>.html`，任务跑完就删 | `_save_upload`、`_drop_upload`、`App.add` |
 | 一次提交的网址 | 最多 200 个；网址收藏最多 5000 条；导入预览最多 5000 个 | `App.add`、`_add_direct`、`import_preview` |

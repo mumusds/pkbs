@@ -2045,6 +2045,8 @@ async function Overview(page) {
     else if (o.last_backup.verified === false) need(`上次备份验证没过（${o.last_backup.problems || 0} 个问题），可能恢复不出完整的库`, '#/admin/system', '重新备份', 'bad');
     else if (o.last_backup.at && o.backup_warn_days > 0 && Date.now() / 1000 - o.last_backup.at > o.backup_warn_days * 86400) need(`上次备份是 ${Math.floor((Date.now() / 1000 - o.last_backup.at) / 86400)} 天前`, '#/admin/system', '去备份');
     if (o.last_sync && o.last_sync.rc) need('上次同步索引有错误', '#/admin/system', '查看', 'bad');
+    /* 后台线程连着出错（状态库被占、盘满）：任务会一直排着，这里说出来（T78） */
+    Object.entries(o.workers || {}).forEach(([k, w]) => need(`${k === 'sync' ? '同步' : '后台任务'}的线程连着出错 ${w.errors} 次，任务没在做：${w.last}`, '#/admin/tasks', '看任务', 'bad'));
     if (o.qmd.enabled && !o.qmd.running) need('常驻 QMD 没有运行，语义检索会很慢', '#/admin/system', '查看');
     const kinds = Object.entries(o.kinds || {}).sort((a, b) => b[1] - a[1]), kmax = Math.max(1, ...kinds.map(k => k[1]));
     page.replaceChildren(h('p', { class: 'sub' }, `pkbs ${o.version} · 已运行 ${o.uptime < 3600 ? Math.max(1, Math.floor(o.uptime / 60)) + ' 分钟' : Math.floor(o.uptime / 3600) + ' 小时'}`),

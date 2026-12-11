@@ -106,6 +106,7 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 
 - 每个令牌（按令牌名）60 秒滑动窗口内最多 `[serve] rate_per_minute` 次，默认 240（`config.DEFAULTS`）。超过 → 429 `请求过于频繁，稍后再试`。用令牌和用它换来的会话算在同一个计数里。
 - 登录（`POST /v1/session`）：同一个来源地址 5 分钟内失败 10 次后，返回 429 `尝试次数过多，请 5 分钟后再试`。每次失败另外延迟 0.4 秒。`[serve] trust_proxy = true` 时来源地址取 `X-Forwarded-For` 的最后一段。
+- `/mcp` 的一个批量请求里，每一次 `tools/call` 各算一次（T78；以前一批算一次，一个请求能调几千次）：超了的那几条各自回 JSON-RPC 错误 `-32000 请求过于频繁，稍后再试`，别的照常。
 - `/share` 不用登录，按来源地址限速：每分钟 20 次，超过 → 429（`App.share_ok`）。
 - `/v1/health`、静态文件不限速。
 - 计数在内存里，重启清零。
@@ -143,8 +144,17 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 | 入口 | 上限 | 超过时 |
 |---|---|---|
 | 一般 JSON 接口 | `max_upload_mb × 1024 × 1024 × 4/3 + 65536` 字节。`[serve] max_upload_mb` 默认 30，即约 40 MB（给 Base64 膨胀留了余量） | 413 `请求体过大（上限 30 MB）` |
-| `/mcp` | 1 MiB | 413 `请求太大` |
+| `/mcp` | 1 MiB；一个请求里最多 50 条消息（T78） | 413 `请求太大`、`一个请求里最多 50 条消息` |
+| `POST /v1/session`（T78） | 64 KiB：登录只收一个令牌，没登录的人不给上传那么大的地方 | 413 `请求体过大` |
 | `POST /share` | `min(12, max_upload_mb)` MiB，默认 12 MiB | 413 `分享的内容太大（上限 12 MB）…` |
+
+连接和传输上的限制（T78）：
+
+- 一个连接上每次读写最多等 `[serve] request_timeout` 秒（默认 30）：请求头发了一半、长连接上一直没有下一个请求，到时服务器关连接。请求体整段有期限：这个秒数加上按 20 KB/s 算的时间，超了 → 408 `请求体没有在限定时间内传完` 并关连接。
+- 同时开着的连接最多 `[serve] max_connections` 个（默认 128）。满了的新连接直接得到 503 `服务器正忙，连接太多，稍后再试`（带 `Retry-After: 2`）并被关掉。
+- 不认分块传输：带 `Transfer-Encoding` 的请求 → 411 `不支持分块传输（Transfer-Encoding），请带 Content-Length`，回完关连接。
+- JSON 套得太深（几万层）→ 400 `请求体里的 JSON 套得太深`。
+- 字段类型不对 → 400 和一句说明，不是 500：`category 要是一个分类名`、`html 要是页面的源码（一段文字）`、`memo 要是一段文字`、`urls 要是一个列表`、`tz_offset 要是分钟数（浏览器的 getTimezoneOffset()）`（以前 `tz_offset` 不是数字时被悄悄当成没给）。
 
 其他数量上限（超过的部分被静默截断，不报错）：
 

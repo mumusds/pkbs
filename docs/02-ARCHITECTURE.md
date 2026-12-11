@@ -352,10 +352,11 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[vault]` | `web_unlock = false` | 是否允许在网页里输主密码 | 否 |
 | `[remind]` | `webhook`、`webhook_env`、`content = "full"`、`title = "kb 提醒"` | 提醒推送 | 否 |
 | `[fetch]` | `min_interval = 1.0`、`proxies = []`、`proxy_attempts = 3`、`user_agent = ""`、`[fetch.per_host]`、`[[fetch.fallback]]`（每项可带 `timeout`，默认取抓取超时和 60 秒里大的那个） | 限速、代理、备用抓取接口 | 否 |
+| | 〔T78〕`max_mb = 30`、`max_seconds = 120` | 抓一个页面最多读多大、整次最多多久（`timeout` 只管每一次读）。超了报“页面超过 … MB”“… 秒还没传完”，不换线路重试 | 否 |
 | | 〔T6a〕`images = true`、`image_max_mb = 5`、`images_per_doc = 40` | 入库网页时把正文图片存到本地；每张和每篇的上限。`images = false` 整步跳过 | 否 |
 | `[github]` | `token_env = "GITHUB_TOKEN"`、`api_base` | GitHub API | 否 |
 | `[trust]` | `web html pdf image repo = "external"`，`docx txt md = "own"` | 没有来源网址的文件按类型给的默认可信度（模板里没写，只在 `DEFAULTS`） | 否 |
-| `[serve]` | `host = "127.0.0.1"`、`port = 8765`、`rate_per_minute = 240`、`max_upload_mb = 30`、`auto_sync_seconds = 60`、`web = true`、`session_days = 30`、`trust_proxy = false`、`keep_uploads_days = 7`、`keep_logs_mb = 20`、`cookie_secure = false`（不经反向代理直接用 HTTPS 时设成真，给会话 Cookie 加 `Secure`） | `kb serve` | 否 |
+| `[serve]` | `host = "127.0.0.1"`、`port = 8765`、`rate_per_minute = 240`、`max_upload_mb = 30`、`auto_sync_seconds = 60`、`web = true`、`session_days = 30`、`trust_proxy = false`、`keep_uploads_days = 7`、`keep_logs_mb = 20`、`cookie_secure = false`（不经反向代理直接用 HTTPS 时设成真，给会话 Cookie 加 `Secure`）、〔T78〕`request_timeout = 30`（一个连接上每次读写最多等几秒：半截的请求、不说话的长连接到时就关）、`max_connections = 128`（同时开着的连接数，满了的新连接回 503） | `kb serve` | 否 |
 | `[remote]` | `url = ""`、`token_env = "KB_TOKEN"`、`timeout = 120` | 客户端：配了 `url` 就转发 | 否 |
 | `[mirror]` | `url = ""`、`branch = "main"`、`dir = "mirror"`、`embed = true`、`auto_pull_hours = 6` | 镜像客户端 | 否 |
 | `[git]` | `remote = ""`、`branch = "main"`、`auto_push = true`、`dir = ".kb/mirror"`、`exclude_categories = []` | 中心机发布镜像 | 否 |

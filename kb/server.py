@@ -126,6 +126,7 @@ class App:
         self._wake = threading.Event()
         self._wake_sync = threading.Event()
         self._cleaned = 0.0
+        self.loop_errors: dict[str, tuple[int, str]] = {}      # 后台线程连着出错的次数和最后一次的原因（T78）
         self._idem_guard = threading.Lock()
         self._idem_locks: dict[str, list[Any]] = {}      # 键 → [锁, 正在用它的请求数]
 
@@ -208,16 +209,20 @@ class App:
         return self.cfg["serve"]
 
     # ---- 认证与限速 ----
-    def _who(self, row: Any) -> dict[str, Any]:
+    def hit(self, name: str) -> None:
+        """记一次调用；这个令牌一分钟里超过上限就 429。一个 MCP 批量请求里的每次工具调用也各记一次（T78）。"""
         limit = int(self.scfg.get("rate_per_minute", 240))
         now = time.monotonic()
         with self._lock:
-            q = self._hits.setdefault(row["name"], collections.deque())
+            q = self._hits.setdefault(name, collections.deque())
             while q and now - q[0] > 60:
                 q.popleft()
             if len(q) >= limit:
                 raise KBError("请求过于频繁，稍后再试", 429)
             q.append(now)
+
+    def _who(self, row: Any) -> dict[str, Any]:
+        self.hit(row["name"])
         return {"name": row["name"], "scope": row["scope"], "allow_private": bool(row["allow_private"])}
 
     def auth(self, header: str | None, session: str | None = None) -> dict[str, Any]:
@@ -519,6 +524,8 @@ class App:
 
     def _base_options(self, body: dict[str, Any]) -> dict[str, Any]:
         cat = body.get("category") or None
+        if cat is not None and not isinstance(cat, str):
+            raise KBError("category 要是一个分类名")
         if cat and cat not in self.cfg.categories:
             raise KBError(f"没有分类 {cat!r}")
         tags = body.get("tags") or []
@@ -609,7 +616,9 @@ class App:
         from . import quick, sensitive
         res: dict[str, Any] | None = None
         if body.get("memo") is not None:
-            text = str(body["memo"])
+            if not isinstance(body["memo"], str):
+                raise KBError("memo 要是一段文字")
+            text = body["memo"]
             with self.writing():
                 r = quick.save_memo(self.cfg, self.store, text, o["tags"], later=o["later"])
             kind = sensitive.hint(text)        # 备忘不外发，所以不拦，只提醒；不回显命中的片段
@@ -685,6 +694,8 @@ class App:
     def import_preview(self, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         from . import quick
         self.need(who, "write")
+        if body.get("urls") is not None and not isinstance(body["urls"], list):
+            raise KBError("urls 要是一个列表")
         urls = [str(u) for u in (body.get("urls") or [])[:5000] if convert.is_url(str(u))]
         return {"total": len(urls), "known": quick.known_urls(self.store, self.cfg, urls)}
 
@@ -703,7 +714,9 @@ class App:
             url = str(body.get("url") or "")
             if not convert.is_url(url):
                 raise KBError("提交页面内容时必须同时给出 url")
-            sources.append((url, url, utf8_html(str(body["html"]))))
+            if not isinstance(body["html"], str):
+                raise KBError("html 要是页面的源码（一段文字）")
+            sources.append((url, url, utf8_html(body["html"])))
         elif body.get("content_b64") is not None:
             dest = self._save_upload(who, body)
             sources.append((str(dest), dest.name, None))
@@ -882,20 +895,34 @@ class App:
 
     def _loop(self, sync: bool) -> None:
         wake = self._wake_sync if sync else self._wake
+        name = "sync" if sync else "queue"
         while True:
-            row = self.store.queue_next(sync=sync)
-            if not row:
-                if not sync and time.time() - self._cleaned > 3600:
-                    self._housekeeping()
-                wake.wait(5)
-                wake.clear()
-                continue
             try:
-                self._run_task(row)
-            except Exception as e:
-                print(f"[queue] 任务 {row['id']} 失败：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
-                self.store.queue_update(row["id"], json.dumps({"error": f"{type(e).__name__}: {e}"},
-                                                              ensure_ascii=False), "failed")
+                self._loop_once(sync, wake)
+                self.loop_errors.pop(name, None)
+            except Exception as e:                    # 取任务、记结果、定时清理出了错（状态库被占、盘满）：等一会儿再来，线程不能退
+                n = self.loop_errors.get(name, (0, ""))[0] + 1
+                self.loop_errors[name] = (n, f"{type(e).__name__}: {e}"[:200])
+                if n in (1, 10) or n % 100 == 0:
+                    print(f"[{name}] 后台线程出错（连着第 {n} 次）：{type(e).__name__}: {e}；{self.LOOP_RETRY} 秒后再试", file=sys.stderr, flush=True)
+                time.sleep(self.LOOP_RETRY)
+
+    LOOP_RETRY = 5
+
+    def _loop_once(self, sync: bool, wake: threading.Event) -> None:
+        row = self.store.queue_next(sync=sync)
+        if not row:
+            if not sync and time.time() - self._cleaned > 3600:
+                self._housekeeping()
+            wake.wait(5)
+            wake.clear()
+            return
+        try:
+            self._run_task(row)
+        except Exception as e:
+            print(f"[queue] 任务 {row['id']} 失败：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            self.store.queue_update(row["id"], json.dumps({"error": f"{type(e).__name__}: {e}"},
+                                                          ensure_ascii=False), "failed")
 
     def _run_task(self, row: Any) -> None:
         from . import __main__ as cli
@@ -976,13 +1003,18 @@ class App:
                 print(f"[sync] 失败：{e}", file=sys.stderr, flush=True)
 
 
+HEAD_PROBE = 65536
+
+
 def utf8_html(html: str) -> bytes:
     """浏览器送来的页面内容是文本，这里统一存成 UTF-8，并把页面里的编码声明改成 UTF-8，
     否则原页面声明 GBK 或没有声明时，后面的转换会按错误的编码去读。"""
-    html = re.sub(r"<meta[^>]+charset[^>]*>", "", html, flags=re.IGNORECASE)
+    # 编码声明只会在开头：只看前 64 KB，标签里的字数也有上限。不然一串没有“>”的“<meta ”会让正则反复扫到文末（T78）
+    head, rest = html[:HEAD_PROBE], html[HEAD_PROBE:]
+    head = re.sub(r"<meta\b[^>]{0,400}?charset[^>]{0,400}>", "", head, flags=re.IGNORECASE)
     tag = '<meta charset="utf-8">'
-    html, n = re.subn(r"(<head[^>]*>)", lambda m: m.group(1) + tag, html, count=1, flags=re.IGNORECASE)
-    return (html if n else tag + html).encode("utf-8")
+    head, n = re.subn(r"(<head\b[^>]{0,2000}>)", lambda m: m.group(1) + tag, head, count=1, flags=re.IGNORECASE)
+    return ((head if n else tag + head) + rest).encode("utf-8")
 
 
 def task_view(r: Any) -> dict[str, Any]:
@@ -992,12 +1024,55 @@ def task_view(r: Any) -> dict[str, Any]:
             "total": res.get("total"), "error": res.get("error"), "rc": res.get("rc"), "message": res.get("message")}
 
 
+UPLOAD_MIN_RATE = 20 * 1024            # 上传最慢也得有这个速度（字节每秒），不然算超时
+SESSION_BODY_MAX = 65536               # 登录的请求体：只有一个令牌
+MCP_BATCH_MAX = 50                     # 一个 MCP 请求里最多几条消息
+BUSY = json.dumps({"error": "服务器正忙，连接太多，稍后再试"}, ensure_ascii=False).encode("utf-8")
+
+
+class Server(ThreadingHTTPServer):
+    """同时开着的连接有上限（[serve] max_connections，默认 128）：到了上限的新连接直接回 503 关掉，
+    不再为它起线程。以前每个连接一个线程、没有上限，开几百个不说话的连接就能把服务占满（T78）。"""
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], max_connections: int = 128) -> None:
+        super().__init__(address, handler)
+        self.max_connections = max(1, int(max_connections))
+        self._slots = threading.BoundedSemaphore(self.max_connections)
+        self.refused = 0
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            self.refused += 1
+            try:
+                request.settimeout(2)
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json; charset=utf-8\r\n"
+                                b"Retry-After: 2\r\nConnection: close\r\nContent-Length: " + str(len(BUSY)).encode() + b"\r\n\r\n" + BUSY)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     from . import webadmin
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"kb/{__version__}"
         protocol_version = "HTTP/1.1"
+        # 套接字上每一次读写最多等这么久：半截的请求头、不说话的长连接到时就关（T78；以前没有超时，线程一直占着）
+        timeout = float(app.scfg.get("request_timeout", 30))
 
         def log_message(self, *a: Any) -> None:      # 默认日志会打印完整请求行，这里自己记
             pass
@@ -1019,8 +1094,25 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             return n
 
         def _read(self, n: int) -> bytes:
+            """读 n 个字节的正文。整段有期限：超时秒数加上按最慢 20 KB/s 算的时间，一个字节一个字节喂的到时就断（T78）。"""
             self._consumed = True
-            return self.rfile.read(n)
+            if n <= 0:
+                return b""
+            deadline = time.monotonic() + self.timeout + n / UPLOAD_MIN_RATE
+            parts, left = [], n
+            try:
+                while left:
+                    chunk = self.rfile.read1(min(left, 65536))
+                    if not chunk:
+                        break
+                    parts.append(chunk)
+                    left -= len(chunk)
+                    if left and time.monotonic() > deadline:
+                        raise TimeoutError
+            except (TimeoutError, OSError):
+                self.close_connection = True
+                raise KBError("请求体没有在限定时间内传完", 408) from None
+            return b"".join(parts)
 
         def _leftover(self) -> bool:
             """请求体还没读（比如还没读就因为没权限被拒绝了）。长连接上不读掉它，剩下的字节会被当成下一个请求；
@@ -1035,7 +1127,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 return True
 
         def _close_if_unread(self) -> None:
-            if self._leftover():
+            if self._leftover() or getattr(self, "_drop", False):
                 self.close_connection = True
                 self.send_header("Connection", "close")
 
@@ -1112,13 +1204,16 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
 
-        def _body(self) -> dict[str, Any]:
-            max_bytes = int(app.scfg.get("max_upload_mb", 30)) * 1024 * 1024 * 4 // 3 + 65536
+        def _body(self, limit: int = 0) -> dict[str, Any]:
+            """limit：这个接口自己的上限（字节）。登录只收一个令牌，不用给它留上传那么大的地方。"""
+            max_bytes = limit or int(app.scfg.get("max_upload_mb", 30)) * 1024 * 1024 * 4 // 3 + 65536
             n = self._length()
             if n > max_bytes:
-                raise KBError(f"请求体过大（上限 {app.scfg.get('max_upload_mb', 30)} MB）", 413)
+                raise KBError("请求体过大" + ("" if limit else f"（上限 {app.scfg.get('max_upload_mb', 30)} MB）"), 413)
             try:
                 obj = json.loads(self._read(n) or b"{}")
+            except RecursionError:
+                raise KBError("请求体里的 JSON 套得太深") from None
             except ValueError:
                 raise KBError("请求体不是合法的 JSON") from None
             if not isinstance(obj, dict):
@@ -1162,10 +1257,26 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 raise KBError("请求太大", 413)
             try:
                 msg = json.loads(self._read(n) or b"null")
-            except ValueError:
+            except (ValueError, RecursionError):
                 return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
             if isinstance(msg, list):
-                reply: Any = [r for r in (mcp.handle(m, backend) for m in msg) if r is not None] or None
+                if len(msg) > MCP_BATCH_MAX:
+                    raise KBError(f"一个请求里最多 {MCP_BATCH_MAX} 条消息", 413)
+                replies, calls = [], 0
+                for m in msg:
+                    if isinstance(m, dict) and m.get("method") == "tools/call":
+                        calls += 1
+                        if calls > 1:                # 第一次已经在认证时记过了；后面的每一次各记一次，超了的那几条各自报错
+                            try:
+                                app.hit(who["name"])
+                            except KBError as e:
+                                if "id" in m:
+                                    replies.append({"jsonrpc": "2.0", "id": m.get("id"), "error": {"code": -32000, "message": str(e)}})
+                                continue
+                    r = mcp.handle(m, backend)
+                    if r is not None:
+                        replies.append(r)
+                reply: Any = replies or None
             else:
                 reply = mcp.handle(msg, backend)
             if reply is None:                        # 只有通知：按协议回 202，没有正文
@@ -1182,7 +1293,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
             who_name, code = "-", 200
             self._consumed = False
+            self._drop = False
             try:
+                if self.headers.get("Transfer-Encoding"):
+                    # 不认分块传输：正文多长要先说。不拒掉的话，分块的那些字节会留在连接上被当成下一个请求（T78）
+                    self._drop = self.close_connection = True
+                    raise KBError("不支持分块传输（Transfer-Encoding），请带 Content-Length", 411)
                 if method == "GET" and self._static(path):
                     return
                 if path == "/share" and method in ("GET", "POST") and app.scfg.get("web", True):
@@ -1192,7 +1308,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 if path == "/v1/session" and method == "POST":
                     if self.headers.get("X-KB-Request") != "1":
                         raise KBError("请求来源不被接受", 403)
-                    sid, who = app.login(str(self._body().get("token") or ""), self._ip())
+                    sid, who = app.login(str(self._body(SESSION_BODY_MAX).get("token") or ""), self._ip())
                     who_name = who["name"]
                     days = float(app.scfg.get("session_days", 30))
                     return self._send(200, who, self._cookie(sid, int(days * 86400)))
@@ -1337,7 +1453,7 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
         print("  警告：分类表里有“仅本地模型处理”的分类，但没有配置本地模型。"
               "提交到这些分类的内容会停在“私密未处理”；未指明分类的内容会先发给外部模型分类。")
     threading.Thread(target=app.worker, daemon=True, name="kb-queue").start()
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    httpd = Server((host, port), make_handler(app), int(app.scfg.get("max_connections", 128)))
     httpd.daemon_threads = True
     own_daemon = False
     if cfg["qmd"].get("daemon", True) and shutil.which("qmd"):
