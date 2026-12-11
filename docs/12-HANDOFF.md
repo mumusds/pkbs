@@ -7,7 +7,7 @@
 ## 1. 现在的状态
 
 - 最近发的版是 **0.8.0**（2026-12-10）；上一版 0.7.0（2026-12-09）。0.6.0 及以前的包名是旧的。标签 `v0.7.0`（`6d159f0`）、`v0.8.0`（`ecaf021`）主人 2026-12-11 建好了，远端看得到。`main` 上是 **0.9.0.dev0**。浏览器扩展 0.3.3（0.7.0 里是 0.3.2）。状态库第 6 版。
-- `main` 上 CI 是绿的。没有进行中的任务。**下一批任务 T64–T72 排在 10 的末尾“0.8.0 之后”（2026-12-11 排的，都还没开工）**：T64 按标签查找的“或”和“不带”；T65 后台疑似重复翻页、体检缓存、合并进度；T66 全部标签多选和跨页多选；T67 `kb doctor --fix`（旧的拦下原因、已有库的权限）；T68 两万篇提速；T69 扩展里只有 `srcset` 的图片；T70 发布到 PyPI 之前要改的；T71 Firefox 上架之前要改的；T72 发版 0.9.0 和给主人的验证清单。主人说“按 T<n> 开工”才开始。
+- `main` 上 CI 是绿的。没有进行中的任务。**T64–T72 排在 10 的末尾“0.8.0 之后”，主人 2026-12-11 说“按 T64–T72 开工”；做完的看各自的状态块，接着做没有状态块的第一个**：T64 按标签查找的“或”和“不带”；T65 后台疑似重复翻页、体检缓存、合并进度；T66 全部标签多选和跨页多选；T67 `kb doctor --fix`（旧的拦下原因、已有库的权限）；T68 两万篇提速；T69 扩展里只有 `srcset` 的图片；T70 发布到 PyPI 之前要改的；T71 Firefox 上架之前要改的；T72 发版 0.9.0 和给主人的验证清单。主人说“按 T<n> 开工”才开始。
 - 主人 2026-12-11 说：功能做完了再去真实环境验证。所以第 6 节那些要主人动手的验证先不催，T72 会把它们收成一页 `docs/14-VERIFY.md`。
 - PyPI 和 Firefox 商店的账号、上传、填表都由主人做；步骤在会话里讲过一遍，T70、T71 会写进 DEPLOY“发布（给维护者）”。主人如果在 T70 之前就把 0.8.0 传上了 PyPI：T70 的“第二半”（文档里改成 `pip install pkbs`）可以直接做。
 - T25（包名改成 pkbs）做完了：命令 `kb`、`kb.toml`、导入名 `kb`、`.kb/`、Firefox 扩展的 ID 都没改，以后也不要顺手改。
@@ -84,6 +84,8 @@
 - `codeblocks._SKIP_NAMES` 是按类名里的词跳过“评论区、侧栏”的：`has-sidebar`（VitePress）、`sidebar-visible`（mdBook，写在 `<html>` 上）、`lg:grid-cols-sidebar-content`（react.dev 的 Tailwind 布局类）都曾经让整页的代码块被跳过，现在都排除了。加词之前想一下它会不会出现在整页的外层容器上。被跳过时不报错，提取器多半还能认出代码块，只是丢空行、丢语言，所以很难发现：怀疑时用 `cb.freeze(html, url)` 看块数是不是 0。
 - 代码容器里空的块元素会被当成一个空行。遇到“代码开头多一个空行”先找这种元素：react.dev 的在线编辑器（CodeMirror 6）最前面有一个给读屏软件用的空 `div[aria-live]`，现在算装饰（T38）。CodeMirror 6 还只画看得见的那几十行，没画的用空的 `div[contenteditable=false]` 占着。手写这类测试时用 `tests/test_codeblocks.py` 的 `cm6_editor`，它照真实页面写的。
 - 改入库的提示词（`ANALYZE_SYSTEM`）只加一句限制时，模型容易矫枉过正（只说“标题别翻译”会得到“13.1. Introduction”）。改完用真实模型把一批文档重跑一遍看结果，别只看断言。
+- 浏览器测试只要会走到查找（`/v1/find`），就要换掉 `kb.search.shutil.which` 和 `kb.search._qmd`（照 `TagSearchE2E.go`）：这个环境的新会话里没有 `qmd`，装着 `qmd` 时写的测试不换也能过，换个会话就失败（T64 时 `test_ime` 就是这样）。
+- 按标签圈范围只有一处：`search.tag_scope`（T64，带全部、带任何一个、不带）。网页的三种小块是 `findTags`、`findAny`、`findNot`，要清就调 `clearTags()`，别只清 `findTags`。
 - 标签的键不再只是 `norm_key(tag)`：区分大小写的表（`tags.CASE_SENSITIVE` 加 `[tags] case_sensitive`）里的写法，键是 `(ReAct)` 这样带括号的。比较两个标签是不是同一个，用 `index.key(t)` 或 `norm_key(t, tags.case_sensitive(cfg))`；只写 `norm_key(t)` 时配置里追加的词不算数。`casefold()`、`lower()` 直接比的地方会把 ReAct 和 React 当成一个（T44 把网页和扩展里的几处都改成了 `tagNorm`）。这套规则现在有三份：`kb/tags.py` 的 `norm_key`、网页 `rules.js` 的 `tagNorm`、扩展 `lib.js` 的 `KB.tagNorm`，内置的表也各抄一份。改规则或改内置的表时三处一起改，用例在 `tests/vectors/tag_norm.json`，`tests/test_t44.py` 会拦三份表不一样。
 - 往【已有标签】里加东西之前想一下“常用词”：T32 试用里“性能优化”就是靠“用得最多的标签补名额”和“必须照抄”滚起来的。候选的规则在 04 的 6.3。
 - 重新处理一篇文档（`kb refresh`、`kb reprocess --mode full`）时不要把旧的 `tags` 传成 `Options.tags`：那是“用户给的标签”，会进 `user_tags`，以后永远留着。用户的选择由流水线按 `tags_by`、`user_tags`、清单主题保留（04 的 6.6）。`reprocess` 以前就这么错过，T34 修的。

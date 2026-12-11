@@ -117,27 +117,66 @@ def tagged_all(cfg: Config, tags: list[str], store: Any = None,
     标签按 kb tags 的规则认（不分大小写，区分大小写的那几个词除外；别名认成它指向的标签），认出来是同一个的只算一次。
     范围是库里全部文档，含网址和清单。private 为假时只要不是私密的，为真时只要私密的：和查找的两个集合一样。
     别名是后来才记的、文档上还是原来的写法（还没有合并）时，原来那个写法的也算（T40：网页的标签菜单里列的是文档上的写法）。"""
+    sc = tag_scope(cfg, tags, store=store, private=private)
+    return sc["names"], sc["docs"], sc["missing"]
+
+
+def tag_scope(cfg: Config, tags: list[str], any_: list[str] | None = None, not_: list[str] | None = None,
+              store: Any = None, private: bool = False) -> dict[str, Any]:
+    """按标签圈出范围（T64）：带全部 tags、并且带 any_ 里至少一个、并且 not_ 里的一个都不带。
+    返回 names、any_names、not_names（认出来的写法）、missing（tags 里一篇都没有的）、any_missing（any_ 里一篇都没有的）、
+    docs（{相对路径: 头部}）。认标签的规则和 tagged_all 一样。any_ 认出来只剩一个时和 tags 里多一个是一回事，并进 names；
+    not_ 里库里没有的标签不算错，直接不要。每一种最多 TAGS_MAX 个。"""
     from . import tags as T
     index = T.load_index(cfg, store)
-    want: list[set[str]] = []
-    names: list[str] = []
-    for tag in tags:
-        name = T.clean(tag)
-        target = index.aliases.get(T.alias_key(name))
-        key = index.key(target or name)
-        keys = {k for k in (key, index.key(name)) if k}
-        if keys and any(keys & w for w in want):
-            continue
-        shown = index.tags[key].name if key in index.tags else (index.tags[index.key(name)].name if index.key(name) in index.tags else (target or name))
-        want.append(keys)
-        names.append(shown)
-    if len(want) > TAGS_MAX:
-        raise KBError(f"一次最多 {TAGS_MAX} 个标签")
+
+    def resolve(given: list[str], skip: list[set[str]] = ()) -> tuple[list[str], list[set[str]]]:
+        names, want = [], []
+        for tag in given:
+            name = T.clean(tag)
+            target = index.aliases.get(T.alias_key(name))
+            key = index.key(target or name)
+            keys = {k for k in (key, index.key(name)) if k}
+            if not keys or any(keys & w for w in (*want, *skip)):
+                continue
+            names.append(index.tags[key].name if key in index.tags
+                         else (index.tags[index.key(name)].name if index.key(name) in index.tags else (target or name)))
+            want.append(keys)
+        if len(want) > TAGS_MAX:
+            raise KBError(f"一次最多 {TAGS_MAX} 个标签")
+        return names, want
+
+    names, want = resolve(tags)
+    any_names, any_want = resolve(any_ or [], want)        # 已经在“都要带”里的，再写进“带任何一个”没有意义
+    if len(any_want) == 1:
+        names, want, any_names, any_want = names + any_names, want + any_want, [], []
+        if len(want) > TAGS_MAX:
+            raise KBError(f"一次最多 {TAGS_MAX} 个标签")
+    not_names, not_want = resolve(not_ or [])
     mine = {rel: {index.key(t) for t in h.get("tags") or []} for rel, h in index.heads.items()
             if (h.get("privacy") == "local") == private}
-    missing = [n for n, ks in zip(names, want) if not any(ks & got for got in mine.values())]
-    docs = {rel: index.heads[rel] for rel, got in mine.items() if want and all(ks & got for ks in want)}
-    return names, docs, missing
+    used = lambda ks: any(ks & got for got in mine.values())
+    missing = [n for n, ks in zip(names, want) if not used(ks)]
+    any_missing = [n for n, ks in zip(any_names, any_want) if not used(ks)]
+    kept = [(n, ks) for n, ks in zip(not_names, not_want) if used(ks)]
+    not_names, not_want = [n for n, _ in kept], [ks for _, ks in kept]
+    docs = {rel: index.heads[rel] for rel, got in mine.items()
+            if (want or any_want or not_want or tag_list(not_)) and all(ks & got for ks in want)
+            and (not any_want or any(ks & got for ks in any_want)) and not any(ks & got for ks in not_want)}
+    return {"names": names, "any_names": any_names, "not_names": not_names, "missing": missing,
+            "any_missing": any_missing, "docs": docs}
+
+
+def scope_text(names: list[str], any_names: list[str] | None = None, not_names: list[str] | None = None) -> str:
+    """这个范围用一句话怎么说：“带标签 A”“同时带标签 A、B”“带标签 A、并且带 B 或 C、不带 D”。"""
+    parts = []
+    if names:
+        parts.append(("同时带标签 " if len(names) > 1 else "带标签 ") + "、".join(names))
+    if any_names:
+        parts.append(("并且带 " if parts else "带标签 ") + " 或 ".join(any_names))
+    if not_names:
+        parts.append(("不带 " if parts else "不带标签 ") + "、".join(not_names))
+    return "、".join(parts)
 
 
 def _tag_filter(docs: dict[str, dict[str, Any]]) -> dict | None:
@@ -252,32 +291,39 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
          trust: str | None = None, n: int = 5, deep: bool = False, private: bool = False,
          device: str = "local", log: bool = True, fallback: bool | None = None,
          rerank: bool | None = None, rescore: bool = True, days: float | None = None,
-         newest: bool = False, tag: str | list[str] | None = None, store: Any = None) -> dict[str, Any]:
+         newest: bool = False, tag: str | list[str] | None = None, store: Any = None,
+         tag_any: str | list[str] | None = None, tag_not: str | list[str] | None = None) -> dict[str, Any]:
     """返回 {"mode", "results": [...]}。deep=True 用语义检索（慢）；否则先用关键词，没结果时再试语义。
     log、fallback、rerank、rescore 给 kb eval 用：不记日志、关掉自动改用语义检索、指定是否重排序、关掉属性微调。
     tag：只在带这个标签的文档里找；query 为空时按日期列出它们（mode 是 tag，没有分数）。store 用来认 kb tags alias 记下的别名。
     tag 也可以是几个标签的列表（T46）：要同时带。结果另带 tag（写法，几个时用“、”连起来）、tag_docs（篇数）、
-    tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。"""
+    tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。
+    tag_any：带其中任何一个；tag_not：不带这些（T64）。三样可以一起用，见 tag_scope。给了这两样时结果另带
+    tag_any_names、tag_any_missing、tag_not_names。只给 tag_not 时要有查询词。"""
     if not shutil.which("qmd"):
         raise KBError("找不到 qmd 命令：先安装 QMD（npm install -g @tobilu/qmd）", 500)
     if category and category not in cfg.categories and category not in BUILTIN_CATEGORIES:
         raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
     # 以 - 开头的词会被 qmd 当成选项或排除条件：去掉前导横线
     q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query or "").strip()
-    tags = tag_list(tag)
-    if not q and not tags:
+    tags, any_tags, not_tags = tag_list(tag), tag_list(tag_any), tag_list(tag_not)
+    scoped = bool(tags or any_tags or not_tags)
+    if not q and not_tags and not tags and not any_tags:
+        raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签")
+    if not q and not scoped:
         raise KBError("查询不能为空")
     coll = cfg["qmd"]["private_collection"] if private else cfg["qmd"]["collection"]
     flt = _filter(category, source_type, trust)
-    n = max(1, min(int(n), TAG_N_MAX if tags and not q else N_MAX))
+    n = max(1, min(int(n), TAG_N_MAX if scoped and not q else N_MAX))
     t0 = time.time()
     use_rescore = rescore and cfg["search"].get("rescore", True)
     ask = min(n + 5, 25) if use_rescore else n        # 多要几条，微调排序后再截
     if days or newest:
         ask = 25                                       # 按时间筛或排：先多要，再在结果里处理
-    shown, docs, ids, names, missing = "", None, set(), [], []
-    if tags:
-        names, docs, missing = tagged_all(cfg, tags, store, private)
+    shown, docs, ids, names, missing, scope = "", None, set(), [], [], {}
+    if scoped:
+        scope = tag_scope(cfg, tags, any_tags, not_tags, store, private)
+        names, docs, missing = scope["names"], scope["docs"], scope["missing"]
         shown = "、".join(names)
         ids = {str(h.get("id")) for h in docs.values() if h.get("id")}
         tflt = _tag_filter(docs)
@@ -288,7 +334,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     fell_back = False
     if docs is not None and not docs:
         mode, rows = ("tag" if not q else "search"), []
-    elif tags and not q:
+    elif scoped and not q:
         mode, rows = "tag", _listing(cfg, coll, docs, private)
     else:
         mode, rows = ("query", _deep(cfg, q, coll, ask, flt, rerank)) if deep \
@@ -339,7 +385,9 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         rec = {"device": device, "query": query, "mode": mode, "category": category, "type": source_type,
                "private": private, "fallback": fell_back, "ms": int((time.time() - t0) * 1000),
                "hits": [x["id"] or x["ref"] for x in results],
-               **({"tag": names[0] if len(names) == 1 else names} if tags else {})}
+               **({"tag": names[0] if len(names) == 1 else names} if names else {}),
+               **({"tag_any": scope["any_names"]} if scope.get("any_names") else {}),
+               **({"tag_not": scope["not_names"]} if scope.get("not_names") else {})}
         if mode == "tag":
             del rec["query"]          # 只按标签列出不是一次查询：不进 kb stats 的“查过的词”，也不进 kb eval suggest
         if private:                   # 私密查找只记次数（T58）：词、分类、标签、命中都不写进日志
@@ -347,26 +395,35 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                    **({"query": ""} if "query" in rec else {})}
         log_query(cfg, rec)
     out: dict[str, Any] = {"mode": mode, "collection": coll, "results": results}
-    if tags:
+    if scoped:
         out.update(tag=shown, tag_docs=len(docs or {}), tag_names=names, tag_missing=missing)
+        if any_tags or not_tags:
+            out.update(tag_any_names=scope["any_names"], tag_any_missing=scope["any_missing"], tag_not_names=scope["not_names"])
     return out
 
 
 def format_results(res: dict[str, Any]) -> str:
     rows = res["results"]
-    both = "同时带标签" if len(res.get("tag_names") or []) > 1 else "带标签"
-    missing = res.get("tag_missing")
-    if not rows and res.get("tag") and not res.get("tag_docs"):
-        if both != "带标签" and missing == []:         # 每个都有文档带，只是没有同时带的（T46）
-            return f"没有文档同时带标签 {res['tag']}。少给一个标签试试。"
-        return f"没有文档带标签 {'、'.join(missing) if missing else res['tag']}。用 kb tags list 查看有哪些标签。"
-    if not rows and res.get("tag"):
-        return (f"{both} {res['tag']} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
+    names, any_names, not_names = res.get("tag_names") or [], res.get("tag_any_names") or [], res.get("tag_not_names") or []
+    if res.get("tag") and not names:                   # 旧的中心机只给 tag
+        names = [res["tag"]]
+    scoped = "tag_docs" in res
+    both = scope_text(names, any_names, not_names)
+    missing, any_missing = res.get("tag_missing"), res.get("tag_any_missing") or []
+    if not rows and scoped and not res.get("tag_docs"):
+        gone = (missing or []) + (any_missing if any_names and len(any_missing) == len(any_names) else [])
+        if gone or (len(names) == 1 and not any_names and not not_names and missing is None):
+            return f"没有文档带标签 {'、'.join(gone or names)}。用 kb tags list 查看有哪些标签。"
+        if not any_names and not not_names:            # 每个都有文档带，只是没有同时带的（T46）
+            return f"没有文档同时带标签 {'、'.join(names)}。少给一个标签试试。"
+        return f"没有文档{both}。少给一个条件试试。"
+    if not rows and scoped:
+        return (f"{both} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
                 + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步，先运行 kb sync。"))
     if not rows:
         return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
                 "只能描述现象时加 --deep 用语义检索。")
-    out = [f"{both} {res['tag']} 的文档，新的在前：", ""] if res.get("mode") == "tag" else []
+    out = [f"{both} 的文档，新的在前：", ""] if res.get("mode") == "tag" else []
     for i, r in enumerate(rows, start=1):
         kind = " · ".join(x for x in (r["category"], r["source_type"], r["trust"]) if x)
         out.append(f"{i}. {r['title']}  （{kind}）")

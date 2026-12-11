@@ -58,6 +58,7 @@ kb watch ~/kb-inbox --sync                 # 监视文件夹；子目录名就�
 kb find "关键词" [--category X] [--type repo] [--deep]   # 查找
 kb find --tag 待读                                     # 列出带这个标签的，新的在前；加查询词就只在它们里面找
 kb find --tag RAG,评测                                 # 同时带这几个标签的（也可以写几次 --tag，最多 5 个）
+kb find --tag-any RAG,检索 --tag-not 教程              # 带其中任何一个、并且不带某个标签的
 kb read <引用>[:起始行:行数]                 # 读流程卡或原文片段
 kb status                                  # 入库状态与待确认队列
 kb approve <id> [--category X] [--reject]  # 处理待确认的文档
@@ -174,7 +175,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（1032 项，其中 73 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（1051 项，其中 74 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -396,6 +397,10 @@ Firefox 的包没有在真实的 Firefox 里试过。
 | `rag_ready_mds/` | 加了流程卡的文档，集合 `tech-kb` |
 | `rag_ready_private/` | 私密文档，集合 `private-kb` |
 | `.kb/state.db` | 入库状态 |
+
+## 0.8.0 之后（还没发版）
+
+- **按标签找多了“或”和“不带”**：`kb find --tag-any RAG,检索` 列出带其中任何一个的，`--tag-not 教程` 去掉带这个标签的，可以和 `--tag`、查询词一起用；只给 `--tag-not` 时要有查询词。网页主页上打 `#rag|检索` 是“或”的小块，打 `-#教程` 是“不带”的小块。接口 `/v1/find` 和 MCP 的 `kb_find` 多了 `tag_any`、`tag_not`。中心机是旧版本时，命令行和网页会说“先升级”，不会给出错的结果。
 
 ## 0.8.0 发版说明（2026-12-10）
 

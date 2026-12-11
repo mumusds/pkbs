@@ -68,6 +68,8 @@ for (const c of norm.ext_split) {
 for (const c of load('find_tag.json').cases) {
   const got = rules.hashTag(c.input), typing = rules.hashTyping(c.input);
   judge('认标签', same([got.tag, got.rest], [c.tag, c.rest]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${JSON.stringify({ tag: c.tag, rest: c.rest })}`);
+  if ('kind' in c) judge('认标签', same([got.kind, got.names], [c.kind, c.names]), c.task, `${JSON.stringify(c.input)} 得到 ${JSON.stringify(got)}，应为 ${c.kind} ${JSON.stringify(c.names)}`);
+  if ('tail' in c) judge('认标签', same(rules.hashTail(c.input), c.tail), c.task, `${JSON.stringify(c.input)} 的末尾是 ${JSON.stringify(rules.hashTail(c.input))}，应为 ${JSON.stringify(c.tail)}`);
   judge('正在打的标签', typing === c.typing, c.task, `${JSON.stringify(c.input)} 正在打的是 ${JSON.stringify(typing)}，应为 ${JSON.stringify(c.typing)}`);
 }
 

@@ -35,6 +35,7 @@
    kb find --tag 待读                            # 用户说“我标了 X 的”：列出带这个标签的，新的在前
    kb find "缓存" --tag Redis                    # 只在带这个标签的文档里找
    kb find --tag RAG,评测                        # 同时带这几个标签的（最多 5 个）
+   kb find --tag-any RAG,检索 --tag-not 教程     # 带 RAG 或检索、并且不带教程的；只给 --tag-not 时还要给查询词
    kb repos rag -n 5                             # 用户收藏的项目按星标数排
    kb related <引用>                             # 库里和这一篇相关的文档，每篇带理由
    ```

@@ -55,7 +55,10 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
 
 
 def find(cfg: Config, query: str, **kw: Any) -> dict[str, Any]:
-    return call(cfg, "POST", "/v1/find", {"query": query, **{k: v for k, v in kw.items() if v}})
+    res = call(cfg, "POST", "/v1/find", {"query": query, **{k: v for k, v in kw.items() if v}})
+    if (kw.get("tag_any") or kw.get("tag_not")) and "tag_any_names" not in res:
+        raise KBError("中心机的版本不认“带任何一个”“不带”的标签条件（0.9.0 起才有）：先升级中心机，或只用 --tag")
+    return res
 
 
 def read(cfg: Config, spec: str, raw: bool, whole: bool, private: bool) -> dict[str, Any]:

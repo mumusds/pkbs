@@ -84,22 +84,37 @@ function splitTags(text, loose, exact) {
 
 /* 查找时输入里的“#词”：按这个标签找（docs/10 的 T40，用例 tests/vectors/find_tag.json）。
    “#”要在开头或空白后面（“C#”不算），词里没有空白、“#”和逗号顿号分号，最长 40 个字符；纯数字的不算（“#123”）。
-   只取第一个；返回 {tag, rest}，rest 是去掉它之后的输入，空白并成一个。没有时 tag 是空字符串、rest 原样 */
-const FIND_TAG = /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{1,40})(?=[\s,，、;；]|$)/gu;
+   只取第一个；返回 {tag, rest, kind, names}，rest 是去掉它之后的输入，空白并成一个。没有时 tag 是空字符串、rest 原样。
+   T64 起多两种写法：“#a|b”是带其中任何一个（kind 是 any），“-#a”是不带（kind 是 not，“-#a|b”是两个都不带）；
+   普通的 kind 是 all。names 是里面的标签（每个最长 40 个字符，最多 5 个），tag 是它们用“|”连起来。 */
+const FIND_TAG = /(^|[\s,，、;；])([-－]?)[#＃]([^\s#＃,，、;；]{1,204})(?=[\s,，、;；]|$)/gu;
+const FIND_TAG_OR = /[|｜]/;
 function hashTag(text) {
   text = String(text || '');
   FIND_TAG.lastIndex = 0;
   for (let m; (m = FIND_TAG.exec(text));) {
-    if (/^\d+$/.test(m[2])) continue;
+    const parts = m[3].split(FIND_TAG_OR).filter(Boolean);
+    if (parts.some(w => w.length > 40) || parts.length > 5) continue;
+    const names = parts.filter(w => !/^\d+$/.test(w));
+    if (!names.length) continue;
     const rest = (text.slice(0, m.index) + m[1] + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').replace(/^[\s,，、;；]+|[\s,，、;；]+$/g, '');
-    return { tag: m[2], rest };
+    return { tag: names.join('|'), rest, kind: m[2] ? 'not' : names.length > 1 ? 'any' : 'all', names };
   }
-  return { tag: '', rest: text };
+  return { tag: '', rest: text, kind: '', names: [] };
 }
-/* 输入框末尾正在打的“#词”（标签菜单用）：返回打了的那几个字（可以是空串，只打了“#”），不是时返回 null */
+/* 输入框末尾正在打的“#词”（标签菜单用）：返回打了的那几个字（可以是空串，只打了“#”），不是时返回 null。
+   “#a|b”里正在打的是最后一段；前面带“-”的一样 */
 function hashTyping(text) {
-  const m = /(^|[\s,，、;；])[#＃]([^\s#＃,，、;；]{0,40})$/u.exec(String(text || ''));
-  return m ? m[2] : null;
+  const m = /(^|[\s,，、;；])[-－]?[#＃]([^\s#＃,，、;；]{0,204})$/u.exec(String(text || ''));
+  if (!m) return null;
+  const last = m[2].split(FIND_TAG_OR).pop();
+  return last.length > 40 ? null : last;
+}
+/* 输入框末尾那个“#词”拆开看（选了菜单里的一项时用）：{not, before}，before 是“|”前面已经打好的那几个；不是时返回 null */
+function hashTail(text) {
+  const m = /(^|[\s,，、;；])([-－]?)[#＃]([^\s#＃,，、;；]{0,204})\s?$/u.exec(String(text || ''));
+  if (!m) return null;
+  return { not: !!m[2], before: m[3].split(FIND_TAG_OR).slice(0, -1).filter(Boolean) };
 }
 
 /* 短输入像不像一条该放进保险箱的东西（docs/04-PIPELINE.md 10.3，用例 tests/vectors/sensitive.json 的 hint）。
@@ -159,4 +174,4 @@ function secretHint(text) {
   return null;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, tagNorm, TAG_EXACT, secretHint, hashTag, hashTyping };
+if (typeof module !== 'undefined' && module.exports) module.exports = { CMDS, matchCommands, commandBlocked, findCmd, fmtStars, splitTags, tagWord, tagNorm, TAG_EXACT, secretHint, hashTag, hashTyping, hashTail };

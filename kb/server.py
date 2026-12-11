@@ -99,13 +99,14 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
 
 
-def _find_tags(body: dict[str, Any]) -> list[str]:
-    """/v1/find 的 tag：一个字符串就是一个标签（不按逗号拆），也可以是字符串数组（T46，要同时带）。"""
-    raw = body.get("tag")
+def _find_tags(body: dict[str, Any], key: str = "tag") -> list[str]:
+    """/v1/find 的 tag：一个字符串就是一个标签（不按逗号拆），也可以是字符串数组（T46，要同时带）。
+    tag_any（带任何一个）、tag_not（不带）同样的写法（T64）。"""
+    raw = body.get(key)
     if raw is None or isinstance(raw, str):
         return search.tag_list(raw)
     if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
-        raise KBError("tag 要是一个字符串，或者字符串的数组")
+        raise KBError(f"{key} 要是一个字符串，或者字符串的数组")
     return search.tag_list(raw)
 
 
@@ -307,7 +308,7 @@ class App:
         self.need(who, "read", private)
         if private and body.get("private") == "both":
             # “含私密”：普通的和私密的各查一次，按相关度合在一起；每条标明是不是私密的
-            only_tag = bool(_find_tags(body)) and not str(body.get("query") or "").strip()
+            only_tag = bool(_find_tags(body) or _find_tags(body, "tag_any")) and not str(body.get("query") or "").strip()
             n = max(1, min(num(body.get("n") or None, 5, "n"), search.TAG_N_MAX if only_tag else search.N_MAX))
             a = self.find(who, {**body, "private": False})
             b = self.find(who, {**body, "private": True})
@@ -323,12 +324,17 @@ class App:
             if "tag" in a:
                 out.update(tag=a["tag"], tag_docs=a["tag_docs"] + b["tag_docs"], tag_names=a["tag_names"],
                            tag_missing=[x for x in a["tag_missing"] if x in b["tag_missing"]])
+            if "tag_any_names" in a:
+                out.update(tag_any_names=a["tag_any_names"],
+                           tag_any_missing=[x for x in a["tag_any_missing"] if x in b["tag_any_missing"]],
+                           tag_not_names=a["tag_not_names"] + [x for x in b["tag_not_names"] if x not in a["tag_not_names"]])
             return out
         return search.find(self.cfg, str(body.get("query") or ""), category=body.get("category") or None,
                            source_type=body.get("type") or None, trust=body.get("trust") or None,
                            n=num(body.get("n") or None, 5, "n"), deep=bool(body.get("deep")), private=private,
                            device=who["name"], days=num(body.get("days") or None, None, "days", float),
-                           newest=body.get("sort") == "new", tag=_find_tags(body) or None, store=self.store)
+                           newest=body.get("sort") == "new", tag=_find_tags(body) or None, store=self.store,
+                           tag_any=_find_tags(body, "tag_any") or None, tag_not=_find_tags(body, "tag_not") or None)
 
     def read(self, who: dict[str, Any], ref: str, q: dict[str, str]) -> dict[str, Any]:
         self.need(who, "read")

@@ -547,14 +547,15 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
 
 def cmd_find(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     tags = search.split_tag_arg(args.tag)                 # --tag 可以写几次，也可以用逗号隔开（T46）
-    if not (args.query or "").strip() and not tags:
-        raise KBError("给出查询词，或者用 --tag 指定标签")
+    tag_any, tag_not = search.split_tag_arg(args.tag_any), search.split_tag_arg(args.tag_not)   # T64：带任何一个、不带
+    if not (args.query or "").strip() and not tags and not tag_any:
+        raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签" if tag_not else "给出查询词，或者用 --tag 指定标签")
     tag = tags[0] if len(tags) == 1 else (tags or None)   # 一个时照旧传字符串：旧的中心机也认
     kw = dict(category=args.category, source_type=args.type, trust=args.trust, n=args.n, deep=args.deep,
-              private=args.private, tag=tag, store=store)
+              private=args.private, tag=tag, store=store, tag_any=tag_any or None, tag_not=tag_not or None)
     if via_hub(cfg, args):
         res = client.find(cfg, args.query or "", category=args.category, type=args.type, trust=args.trust, n=args.n,
-                          deep=args.deep, private=args.private, tag=tag)
+                          deep=args.deep, private=args.private, tag=tag, tag_any=tag_any, tag_not=tag_not)
     else:
         note = ""
         if cfg.mirror:
@@ -1391,6 +1392,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--trust", choices=["own", "external"], help="只找这种可信度的文档")
     f.add_argument("--tag", action="append", help="只在带这个标签的文档里找；不给查询词时按日期列出这些文档。"
                    "几个标签（要同时带）就写几次 --tag，或者用逗号隔开，最多 5 个")
+    f.add_argument("--tag-any", action="append", metavar="TAG", help="带其中任何一个标签就算；可以写几次或用逗号隔开，最多 5 个。可以和 --tag 一起用")
+    f.add_argument("--tag-not", action="append", metavar="TAG", help="不带这些标签；可以写几次或用逗号隔开，最多 5 个。只给它时还要给查询词")
     f.add_argument("-n", type=int, default=5, help="返回条数（默认 5；最多 20，只带 --tag 时最多 50）")
     f.add_argument("--deep", action="store_true", help="用语义检索（慢，适合只能描述现象的情况）")
     f.add_argument("--private", action="store_true", help="查私密文档集合")

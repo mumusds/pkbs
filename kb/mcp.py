@@ -50,6 +50,8 @@ def _tools(allow_private: bool) -> list[dict[str, Any]]:
              "query": {"type": "string", "description": "查询词，例如 “CUDA out of memory”"},
              "tag": {"type": "string", "description": "只在带这个标签的文档里找。用户说“我标了 X 的”时用。"
                                                      "几个标签用逗号隔开（如 “rag,评测”），要同时带，最多 5 个"},
+             "tag_any": {"type": "string", "description": "带其中任何一个标签就算。逗号隔开，最多 5 个。可以和 tag 一起用"},
+             "tag_not": {"type": "string", "description": "不带这些标签。逗号隔开，最多 5 个。只给它时还要给 query"},
              "category": {"type": "string", "description": "只在这个分类里找（分类名来自 kb_topics）。没结果时去掉它再查"},
              "type": {"type": "string", "description": "只找这种来源：repo（用户收藏的 GitHub 项目）、web、pdf、md 等"},
              "deep": {"type": "boolean", "description": "用语义检索。只能描述现象、说不出确切的词时用，较慢"},
@@ -93,11 +95,13 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
                          for t in rows) or "知识库里还没有分类。"
     if name == "kb_find":
         tags = search.split_tag_arg(a.get("tag"))
-        if not str(a.get("query") or "").strip() and not tags:
-            raise KBError("query 和 tag 至少给一个")
+        tag_any, tag_not = search.split_tag_arg(a.get("tag_any")), search.split_tag_arg(a.get("tag_not"))
+        if not str(a.get("query") or "").strip() and not tags and not tag_any:
+            raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签" if tag_not else "query 和 tag 至少给一个")
         res = backend.find(query=str(a.get("query") or ""), category=a.get("category") or None, type=a.get("type") or None,
                            deep=bool(a.get("deep")), n=int(a.get("n") or 5), private=private,
-                           **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}))
+                           **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}),
+                           **({"tag_any": tag_any} if tag_any else {}), **({"tag_not": tag_not} if tag_not else {}))
         text = search.format_results(res)
         return text.replace("读流程卡：kb read <引用>    读原文片段：kb read <引用>:<起始行>:<行数>",
                             "读流程卡：kb_read(ref)    读原文片段：kb_read(ref, start, count)")
@@ -175,15 +179,16 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
         return private
 
     def find(query: str, category: str | None, type: str | None, deep: bool, n: int, private: bool,
-             tag: str | list[str] | None = None) -> dict:
+             tag: str | list[str] | None = None, tag_any: list[str] | None = None, tag_not: list[str] | None = None) -> dict:
         if hub(private):
-            return client.find(cfg, query, category=category, type=type, n=n, deep=deep, private=private, tag=tag)
+            return client.find(cfg, query, category=category, type=type, n=n, deep=deep, private=private, tag=tag,
+                               tag_any=tag_any, tag_not=tag_not)
         if cfg.mirror:
             from . import mirror
             if mirror.maybe_pull(cfg):
                 state["cfg"] = Config(cfg.file)
         return search.find(state["cfg"], query, category=category, source_type=type, n=n, deep=deep, private=private,
-                           device="mcp", tag=tag, store=store)
+                           device="mcp", tag=tag, store=store, tag_any=tag_any, tag_not=tag_not)
 
     def read(ref: str, start: int | None, count: int | None, raw: bool, private: bool) -> dict:
         spec = ref + (f":{start}" + (f":{count}" if count else "") if start else "")

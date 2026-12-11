@@ -238,6 +238,79 @@ const CASES = {
     return out;
   },
 
+  /* T64：“#a|b”带其中任何一个、“-#a”不带 */
+  async tag_scope(page, job) {
+    const out = {};
+    const ta = '.sbox textarea';
+    const chips = () => page.locator('.sbox .cmdchip').allTextContents();
+    const title = async () => ((await page.locator('.out .section-title > span').first().textContent()) || '').trim();
+    const rows = () => page.locator('.results .result-title').allTextContents();
+    const settle = async text => page.waitForFunction(t => (document.querySelector('.out') || {}).textContent.includes(t) && !document.querySelector('.out .skel, .out .spinner'), text).catch(async e => { throw new Error(e.message + '\nOUT=' + await page.locator('.out').textContent() + '\nCHIPS=' + (await chips()).join('|')); });
+    const emptyOf = async () => ({ text: await page.locator('.out .empty b').first().textContent(), buttons: await page.locator('.out .empty button').allTextContents() });
+    const clear = async () => { await page.focus(ta); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.sbox .cmdchip')); };
+
+    // 带其中任何一个：一个小块里写“A 或 B”
+    await page.click(ta);
+    await page.fill(ta, '#Redis|k8s '); await page.press(ta, 'Enter');
+    await settle('带标签“Redis”或“k8s”的 3 篇');
+    out.any = { chips: await chips(), title: await title(), rows: await rows() };
+    // 再加一个不带的
+    await page.fill(ta, '-#缓存 '); await page.press(ta, 'Enter');
+    await settle('不带“缓存”的 2 篇');
+    out.anyNot = { chips: await chips(), title: await title(), rows: await rows() };
+    out.negClass = await page.locator('.sbox .cmdchip.neg').allTextContents();
+    out.colors = await page.locator('.sbox .cmdchip').evaluateAll(els => els.map(e => getComputedStyle(e).color));
+    await shot(page, job, 'tag-scope');
+    // 带词：只在这个范围里找
+    await page.fill(ta, '部署'); await page.press(ta, 'Enter');
+    await settle('只在带标签');
+    out.withWord = await title();
+    // 输入框空着按退格：先去掉不带的那个
+    await page.fill(ta, ''); await page.focus(ta); await page.keyboard.press('Backspace');
+    out.afterBackspace = await chips();
+    // “-#”后面从菜单里选：是不带
+    await page.keyboard.type('-#Py');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === 'Python1 篇');
+    out.menuFoot = await page.locator('.slash .foot').textContent();
+    await page.keyboard.press('Enter');
+    await settle('不带“Python”的 3 篇');
+    out.pickedNot = await chips();
+    // 只有不带的、又没有词：不发请求，说一句
+    await clear();
+    await page.fill(ta, '-#Python '); await page.press(ta, 'Enter');
+    await page.waitForSelector('.toast.bad');
+    out.onlyNot = { toast: await page.locator('.toast.bad span').first().textContent(), chips: await chips() };
+    // 只有不带的，加上词就能找
+    await page.fill(ta, '缓存'); await page.press(ta, 'Enter');
+    await settle('只在不带标签“Python”的文档里');
+    out.onlyNotWord = await title();
+    // “#a|”后面从菜单里选：并成一个“或”的小块
+    await clear();
+    await page.click(ta); await page.keyboard.type('#Redis|k');
+    await page.waitForFunction(() => [...document.querySelectorAll('.slash .opt')].map(o => o.textContent).join('|') === 'k8s1 篇');
+    await page.keyboard.press('Enter');
+    await settle('带标签“Redis”或“k8s”的 3 篇');
+    out.pickedAny = await chips();
+    // 要带的和“或”一起
+    await page.fill(ta, '#部署 '); await page.press(ta, 'Enter');
+    await settle('带标签“部署”、并且带“Redis”或“k8s”的 1 篇');
+    out.allAny = { chips: await chips(), rows: await rows() };
+    // 条件对不上：每个小块一个“去掉”
+    await clear();
+    await page.fill(ta, '#Python -#Python '); await page.press(ta, 'Enter');
+    await settle('没有文档符合这几个标签条件');
+    out.none = await emptyOf();
+    await page.locator('.out .empty button', { hasText: '去掉 -#Python' }).click();
+    await settle('带标签“Python”的 1 篇');
+    out.afterDrop = await chips();
+    // “或”里的标签一个都没有
+    await clear();
+    await page.fill(ta, '#没有甲|没有乙 '); await page.press(ta, 'Enter');
+    await settle('没有文档带标签“没有甲”或“没有乙”');
+    out.anyGone = await emptyOf();
+    out.overflow = await noOverflow(page);
+    return out;
+  },
   async tag_multi(page, job) {
     const out = {};
     const ta = '.sbox textarea';

@@ -426,6 +426,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .caret::after { content: ""; display: inline-block; width: 1.5px; height: 20px; background: var(--accent); vertical-align: -4px; margin-left: 1px; }
 .cmdchip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--radius-xs); background: var(--accent-soft);
   color: var(--accent); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+/* 查找时“不带这个标签”的小块（T64）：提示色，和要带的分开 */
+.cmdchip.neg { background: var(--warn-soft); color: var(--warn); }
 .cmdchip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 50%; opacity: .65; }
 .cmdchip button:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
 .sbox-drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: inherit; color: var(--accent); font-weight: var(--fw-medium); pointer-events: none; }

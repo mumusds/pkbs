@@ -1272,7 +1272,9 @@ class TagSearchE2E(HomeCase):
     def test_ime(self):
         """T48：中文输入法组字时不把“#词”变成小块、回车不查找；上屏后照常。"""
         self.seed()
-        out = self.run_case("tag_ime")
+        fake = HomeFlowE2E.fake_qmd                 # 不靠本机装没装 qmd：以前没有这一行，没装 qmd 的机器上这一项会失败
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)):
+            out = self.run_case("tag_ime")
         self.assertIn("input*", out["events"])                                              # 模拟的确实是组字
         self.assertEqual(out["menuAll"], 6)
         self.assertEqual(out["menuComposing"], ["Redis2 篇"])
@@ -1306,6 +1308,33 @@ class TagSearchE2E(HomeCase):
         self.assertEqual(out["afterDrop"], ["#Redis"])
         self.assertEqual(out["fromReader"], ["#缓存"])                                        # 阅读区里点的：只剩它
         self.assertTrue(out["overflow"])
+
+    def test_any_and_not(self):
+        """T64：“#a|b”带其中任何一个，“-#a”不带。"""
+        self.seed()
+        fake = HomeFlowE2E.fake_qmd
+        for job in ({}, dict(scheme="dark", **PHONE)):                                     # 电脑亮色、手机暗色
+            with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", lambda *x, **k: fake(self, *x, **k)):
+                out = self.run_case("tag_scope", **job)
+            self.assertEqual(out["any"], {"chips": ["#Redis 或 k8s"], "title": "带标签“Redis”或“k8s”的 3 篇 · 新的在前",
+                                          "rows": ["Redis 缓存穿透怎么防", "Redis 持久化：RDB 和 AOF", "Kubernetes 滚动发布"]})
+            self.assertEqual(out["anyNot"], {"chips": ["#Redis 或 k8s", "-#缓存"], "title": "带标签“Redis”或“k8s”、不带“缓存”的 2 篇 · 新的在前",
+                                             "rows": ["Redis 持久化：RDB 和 AOF", "Kubernetes 滚动发布"]})
+            self.assertEqual(out["negClass"], ["-#缓存"])
+            self.assertNotEqual(out["colors"][0], out["colors"][1])                        # 不带的用提示色，和要带的分得开
+            self.assertRegex(out["withWord"], r"^\d 条结果 · [\d.]+ 秒 · 关键词 · 只在带标签“Redis”或“k8s”、不带“缓存”的文档里$")
+            self.assertEqual(out["afterBackspace"], ["#Redis 或 k8s"])
+            if "viewport" not in job:                                                      # 手机上菜单底下的按键说明是藏着的
+                self.assertIn("不带", out["menuFoot"])
+            self.assertEqual(out["pickedNot"], ["#Redis 或 k8s", "-#Python"])
+            self.assertEqual(out["onlyNot"], {"toast": "只有“不带”的标签：再输入一个词，或者加一个要带的标签", "chips": ["-#Python"]})
+            self.assertRegex(out["onlyNotWord"], r"只在不带标签“Python”的文档里$")
+            self.assertEqual(out["pickedAny"], ["#Redis 或 k8s"])
+            self.assertEqual(out["allAny"], {"chips": ["#部署", "#Redis 或 k8s"], "rows": ["Kubernetes 滚动发布"]})
+            self.assertEqual(out["none"], {"text": "没有文档符合这几个标签条件", "buttons": ["去掉 #Python", "去掉 -#Python"]})
+            self.assertEqual(out["afterDrop"], ["#Python"])
+            self.assertEqual(out["anyGone"], {"text": "没有文档带标签“没有甲”或“没有乙”", "buttons": ["去掉 #没有甲 或 没有乙"]})
+            self.assertTrue(out["overflow"])
 
     def test_case_sensitive_tags(self):
         """T44：ReAct 和 React 是两个标签。打 #react 加空格选中的是 React；标签栏里已经有 React，补全里还有 ReAct。"""

@@ -1,5 +1,5 @@
 {
- "note": "查找时输入里的“#词”：按这个标签找（docs/10 的 T40）。网页 kb/web/rules.js 的 hashTag(text) 返回 {tag, rest}；hashTyping(text) 是输入框末尾正在打的那个词（标签菜单用），不是时是 null。",
+ "note": "查找时输入里的“#词”：按这个标签找（docs/10 的 T40）。网页 kb/web/rules.js 的 hashTag(text) 返回 {tag, rest}；hashTyping(text) 是输入框末尾正在打的那个词（标签菜单用），不是时是 null。 T64：“#a|b”是带其中任何一个，“-#a”是不带；有 kind 的用例另外核对 kind（all、any、not）和 names；tail 是 hashTail(text) 的结果。",
  "cases": [
   {
    "input": "#Redis",
@@ -106,6 +106,151 @@
    "rest": "#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
    "typing": null,
    "why": "标签最长 40 个字符"
+  },
+  {
+   "input": "#rag|检索",
+   "tag": "rag|检索",
+   "rest": "",
+   "typing": "检索",
+   "kind": "any",
+   "names": [
+    "rag",
+    "检索"
+   ],
+   "tail": {
+    "not": false,
+    "before": [
+     "rag"
+    ]
+   },
+   "task": "T64",
+   "why": "带其中任何一个；正在打的是最后一段"
+  },
+  {
+   "input": "缓存 #a｜b 过期",
+   "tag": "a|b",
+   "rest": "缓存 过期",
+   "typing": null,
+   "kind": "any",
+   "names": [
+    "a",
+    "b"
+   ],
+   "task": "T64",
+   "why": "全角的竖线也认"
+  },
+  {
+   "input": "缓存 -#教程",
+   "tag": "教程",
+   "rest": "缓存",
+   "typing": "教程",
+   "kind": "not",
+   "names": [
+    "教程"
+   ],
+   "tail": {
+    "not": true,
+    "before": []
+   },
+   "task": "T64",
+   "why": "不带这个标签"
+  },
+  {
+   "input": "－#教程 缓存",
+   "tag": "教程",
+   "rest": "缓存",
+   "typing": null,
+   "kind": "not",
+   "names": [
+    "教程"
+   ],
+   "task": "T64",
+   "why": "全角的减号"
+  },
+  {
+   "input": "-#a|b",
+   "tag": "a|b",
+   "rest": "",
+   "typing": "b",
+   "kind": "not",
+   "names": [
+    "a",
+    "b"
+   ],
+   "tail": {
+    "not": true,
+    "before": [
+     "a"
+    ]
+   },
+   "task": "T64",
+   "why": "两个都不带"
+  },
+  {
+   "input": "#a|",
+   "tag": "a",
+   "rest": "",
+   "typing": "",
+   "kind": "all",
+   "names": [
+    "a"
+   ],
+   "tail": {
+    "not": false,
+    "before": [
+     "a"
+    ]
+   },
+   "task": "T64",
+   "why": "竖线后面还没打字：菜单列出用得最多的；按回车就是一个标签"
+  },
+  {
+   "input": "#Redis",
+   "tag": "Redis",
+   "rest": "",
+   "typing": "Redis",
+   "kind": "all",
+   "names": [
+    "Redis"
+   ],
+   "tail": {
+    "not": false,
+    "before": []
+   },
+   "task": "T64"
+  },
+  {
+   "input": "a-#b",
+   "tag": "",
+   "rest": "a-#b",
+   "typing": null,
+   "kind": "",
+   "names": [],
+   "tail": null,
+   "task": "T64",
+   "why": "减号不在词首"
+  },
+  {
+   "input": "#123|k8s",
+   "tag": "k8s",
+   "rest": "",
+   "typing": "k8s",
+   "kind": "all",
+   "names": [
+    "k8s"
+   ],
+   "task": "T64",
+   "why": "纯数字的那一段不算"
+  },
+  {
+   "input": "#a|b|c|d|e|f",
+   "tag": "",
+   "rest": "#a|b|c|d|e|f",
+   "typing": "f",
+   "kind": "",
+   "names": [],
+   "task": "T64",
+   "why": "一个小块里最多 5 个"
   }
  ]
 }
