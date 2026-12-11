@@ -5,13 +5,16 @@
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import fnmatch
 import hashlib
 import json
 import os
 import re
+import secrets
 import sys
+import threading
 import urllib.parse
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -82,6 +85,7 @@ class Options:
     excerpt: bool = False          # 只是网页上选中的一段：单独成篇，不覆盖同一网址的整页文档
     title: str = ""                # 沿用这个标题（重新抓取已有文档时，保留用户改过的标题）
     code_normalized: bool = False  # 页面是 0.4 的扩展送来的：pre[data-kb-code] 里是在浏览器里归一化好的代码
+    allow_private: bool = True     # 提交的人有没有私密权限。没有的不能重交库里私密的那一条（T77）
     origin_url: str = ""           # 图片所在的页面（扩展“存图片”时带）。只对图片有效；不是 source_url
     origin_title: str = ""
 
@@ -123,7 +127,7 @@ def check_injection_rest(analyzer: LLM, blocks: list[str], budget: int) -> list[
     size = max(20, budget // (per + 10))
     for i in range(0, len(rest), size):
         batch = rest[i:i + size]
-        listing = "\n".join(f"[{j}] {re.sub(r'[ \t\r\n]+', ' ', blocks[j]).strip()[:per]}" for j in batch)
+        listing = "\n".join(f"[{j}] {_one_line(blocks[j])[:per]}" for j in batch)
         try:
             a = analyzer.chat_json(INJECTION_SYSTEM, "【段落】\n" + listing)
         except Exception:
@@ -253,11 +257,37 @@ def fm_line(key: str, value: Any) -> str:
     return f"{key}: {json.dumps(text, ensure_ascii=False)}"
 
 
+def _one_line(text: str) -> str:
+    return re.sub(r"[ \t\r\n]+", " ", text).strip()
+
+
+_KEYED: dict[str, list] = {}                 # 键 -> [锁, 有几个线程在用]
+_KEYED_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def keyed_lock(key: str):
+    """进程里按键互斥：同一个来源、同样内容的两份，一个处理完另一个才开始（kb add 默认 4 个线程，T77）。
+    别的进程由写入锁挡着。同一个线程可以重进。"""
+    with _KEYED_GUARD:
+        slot = _KEYED.setdefault(key, [threading.RLock(), 0])
+        slot[1] += 1
+    try:
+        with slot[0]:
+            yield
+    finally:
+        with _KEYED_GUARD:
+            slot[1] -= 1
+            if not slot[1]:
+                _KEYED.pop(key, None)
+
+
 def write_atomic(path: Path, data: str | bytes) -> None:
     """先写同目录的临时文件、落盘，再改名：同步和别的进程可能正好在读这个目录，不能让它们读到写了一半的文件；
     断电后要么是旧文件，要么是完整的新文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    # 临时文件名每次不一样：两个线程同时写同一个文件（内容相同的两份原件）时各写各的，不互相踩（T77）
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
     try:
         with open(tmp, "wb") as f:
             f.write(data.encode("utf-8") if isinstance(data, str) else data)
@@ -590,6 +620,25 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
             "held": "sensitive", "review_reasons": [why], "collections": list(opts.topics), "note": opts.note,
             "user_category": opts.category, "user_tags": list(opts.tags), "user_trust": opts.trust,
             "allowed_hits": allowed}         # 以前确认过的误报：再放行时合并
+    # 这个来源以前的文档：用户的标签、备注、清单、历史都带进草稿，放行之后主流程照常继承。
+    # 已经入库的那一份整个存进历史版本再换掉：手工改过的正文找得回来（T77；以前直接删了）
+    old_path = cfg.root / existing["doc_path"] if existing and existing["doc_path"] else None
+    if old_path is not None and old_path.is_file():
+        try:
+            old_meta = read_frontmatter(old_path)[0]
+        except (OSError, ValueError):
+            old_meta = {}
+        for k in ("tags", "tags_by", "tags_at", "previous_versions", "revisions", "redacted"):
+            if old_meta.get(k) is not None:
+                meta[k] = old_meta[k]
+        meta["user_tags"] = list(dict.fromkeys([*(str(t) for t in old_meta.get("user_tags") or []), *meta["user_tags"]]))
+        meta["collections"] = list(dict.fromkeys([*(old_meta.get("collections") or []), *meta["collections"]]))
+        meta["note"] = merge_note(str(old_meta.get("note") or ""), opts.note)
+        meta["user_category"] = meta["user_category"] or old_meta.get("user_category")
+        if not old_meta.get("held"):
+            kept = save_version(cfg, item_id, old_path)
+            why += "。库里原来那一版存在 " + kept.relative_to(cfg.root).as_posix()
+            meta["review_reasons"] = [why]
     base = cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
     doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
@@ -603,7 +652,17 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
             "category": "", "privacy": "local"}
 
 
+DENIED_PRIVATE = "这是私密文档，当前令牌没有私密权限"
+
+
 def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> dict[str, Any]:
+    """同一个来源、同样内容的排队做：查重是“先查再写”，中间隔着模型调用，不排队就会两份都入库（T77）。"""
+    with contextlib.ExitStack() as held:
+        held.enter_context(keyed_lock("src:" + source_key(source, opts)[0]))
+        return _process_locked(cfg, store, source, opts, held)
+
+
+def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held: contextlib.ExitStack) -> dict[str, Any]:
     is_url = convert.is_url(source)
     key, source, excerpt = source_key(source, opts)
     repo = github.parse_repo_url(source) if is_url and not excerpt else None
@@ -618,6 +677,9 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     # 选了“不外发”而本地模型不可用的，停在“私密未处理”，还没有文档，看状态库（T35）
     kept_private = (before.get("privacy") == "local" and not before.get("held")) \
         or bool(existing and existing["status"] == "blocked_private" and existing["privacy"] == "local")
+    if not opts.allow_private and ((existing and existing["privacy"] == "local") or before.get("privacy") == "local"):
+        # 没有私密权限的令牌看不到这一条，也不能拿自己的内容把它换掉；不回标题和路径
+        return {**result, "status": "failed", "denied": True, "error": DENIED_PRIVATE, "reasons": [DENIED_PRIVATE]}
     pre_private = opts.private or kept_private or private_by_rule(cfg, source if is_url else str(Path(source).resolve())) \
         or cfg.local_only(opts.category) or bool(opts.origin_url and private_by_rule(cfg, opts.origin_url))   # 来自私密域名的图片
     remembered = ["这篇以前是私密的，照旧按私密处理"] if kept_private and not opts.private else []
@@ -632,6 +694,7 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     fpath = opts.reuse_file or Path(source)
     if not is_url:
         sha = sha256_bytes(fpath.read_bytes())
+        held.enter_context(keyed_lock("sha:" + sha))
         if existing and existing["content_sha"] == sha and existing["status"] in ("archived", "review") and not opts.force:
             return {**result, "status": "unchanged"}
         dup = store.by_sha(sha)
@@ -640,15 +703,19 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     if opts.dry_run:
         return {**result, "status": "would_process", "private": pre_private}
 
-    analyzer, vision_llm, route = pick_models(cfg, pre_private, opts.no_llm, bool(opts.category), store)
-    if pre_private and analyzer is None and not opts.no_llm:
+    def park_private() -> dict[str, Any]:
+        """私密内容而没有本地模型：停下，什么都不外发。"""
         if existing and existing["status"] in ("archived", "review"):
             # 已经入库的私密文档：库里那份不动（不然状态库里就找不到它了），等本地模型可用了再处理
             return {**result, "status": "blocked_private", "private": True,
                     "reasons": [*remembered, "私密内容，但没有配置本地模型；未向任何接口发送，库里保留着以前的版本"]}
         store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status="blocked_private",
-                     privacy="local", reasons="私密内容，但没有配置本地模型；未向任何接口发送")
+                     privacy="local", reasons="；".join([*remembered, "私密内容，但没有配置本地模型；未向任何接口发送"]))
         return {**result, "status": "blocked_private", "private": True, "reasons": remembered}
+
+    analyzer, vision_llm, route = pick_models(cfg, pre_private, opts.no_llm, bool(opts.category), store)
+    if pre_private and analyzer is None and not opts.no_llm:
+        return park_private()
 
     def vision(image: bytes, mime: str) -> str:
         return vision_llm.transcribe_image(image, mime, convert.VISION_PROMPT)
@@ -703,8 +770,18 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
                      privacy="local" if held else None, error=msg)
         return {**result, "status": status, "error": msg}
 
+    # 私密规则再对一遍最后落到的网址（短链接跳到私密域名；本地 Markdown 头部里写的来源）。在任何内容发给模型之前（T77）
+    if not pre_private and conv.source_url and convert.is_url(conv.source_url) and private_by_rule(cfg, conv.source_url):
+        pre_private = True
+        where = urllib.parse.urlsplit(conv.source_url).hostname or conv.source_url
+        remembered.append(f"最后落到的网址（{where}）在私密规则里，按私密处理")
+        analyzer, vision_llm, route = pick_models(cfg, True, opts.no_llm, bool(opts.category), store)
+        if analyzer is None and not opts.no_llm:
+            return park_private()
+
     sha = sha256_bytes(conv.raw)
     if is_url:
+        held.enter_context(keyed_lock("sha:" + sha))
         if existing and existing["content_sha"] == sha and existing["status"] in ("archived", "review") and not opts.force:
             return {**result, "status": "unchanged"}
         dup = store.by_sha(sha)

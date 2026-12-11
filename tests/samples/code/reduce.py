@@ -111,7 +111,8 @@ def reduce(html: str, url: str, keep_text: bool = False, max_scopes: int = 0) ->
     script = ""
     if raw_lines:
         attrs = "".join(f' {k}="{v}"' for k, v in raw_lines[0].items() if k in ("type", "data-target"))
-        script = f"<script{attrs}>{raw_lines[1].replace('</', '<\\/')}</script>\n"
+        safe = raw_lines[1].replace("</", "<\\/")                   # 写在外面：3.11 的 f 字符串里不能有反斜杠
+        script = f"<script{attrs}>{safe}</script>\n"
     return head + "\n".join(parts) + "\n" + script + "</body></html>\n"
 
 

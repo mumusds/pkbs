@@ -260,7 +260,11 @@ def trash_route(app: Any, who: dict[str, Any], method: str, rest: list[str], q: 
         ids = body.get("ids")
         if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
             raise KBError("ids 应该是条目 ID 的列表")
-        rows = [r for r in trash.entries(app.cfg, private=private) if ids is None or r["id"] in ids]
+        if body.get("q") is not None and not isinstance(body["q"], str):
+            raise KBError("q 应该是一段文字")
+        # 带着筛选的词清空：只清筛出来的（T77；以前对话框写的是筛出来的篇数，清的却是整个回收站）
+        rows = [r for r in trash.entries(app.cfg, private=private, q=(body.get("q") or "").strip())
+                if ids is None or r["id"] in ids]
         with app.writing():
             gone = [r for r in rows if trash.purge(app.cfg, r["id"])]
         return {"removed": len(gone), "bytes": sum(int(r.get("bytes") or 0) for r in gone), "message": f"已彻底删除 {len(gone)} 篇"}

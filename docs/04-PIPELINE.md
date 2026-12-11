@@ -243,7 +243,7 @@
 | `phone`（可选） | `1[3-9]` 开头的 11 位数字 |
 | `email`（可选） | 常规邮箱写法 |
 
-命中结果按位置排序，重叠的只留先出现的（起点相同留更长的）。
+命中结果按位置排序。**要打码的那一段**（连接串、账号密码只算密码那一段，别的算整个片段）互相重叠的只留先出现的；只是外面一圈重叠、秘密各是各的，两处都留（T77：`account sk-… password …` 里密钥和密码各算一处，以前只留“账号密码”那一处，打码时密钥就漏了）。外面那一处给人看的片段里，夹着的另一处秘密换成星号。`redact` 按要打码的那一段从前往后换，重叠的并成一处。
 
 三种处理：
 
@@ -253,11 +253,15 @@
 | `"redact"` | `sensitive.redact`：命中片段换成 `[已打码：<类型>]`，`flags` 加 `redacted`，frontmatter 记 `redacted: <处数>`，然后照常处理 |
 | `"allow"` | 原样处理；命中的每一处记成指纹写进 `allowed_hits`（T35） |
 
+**这个来源以前已经有文档时**（T77）：旧文档的 `tags`、`tags_by`、`tags_at`、`previous_versions`、`revisions`、`redacted` 抄进草稿，`user_tags`、`collections`、`note` 合并；旧文档如果是已入库或待确认的（不是另一份草稿），整个文件先存进历史版本（`save_version`），原因里加一句“库里原来那一版存在 versions/…”，再换成草稿。放行之后主流程照 6.6 继承：用户亲手改过的标签原样回来。以前这里直接把旧文档删了，手工改的正文和用户的标签都找不回。
+
 用户的四个选择（`manage.release_item(cfg, store, id, action)`）：`local`（转私密，只给本地模型）、`redact`、`allow`、`reject`（文档移进回收站，10.7；状态 `rejected`）。前三个都从 `sources/` 里的原件重新走一遍 `process_source`（文件来源用 `reuse_file`，网页来源用 `prefetched`，都带 `force=True`）。
 
 **再处理时记得**（T35）。同一个来源再走流水线（`kb add --force`、扩展再存一次、网页提交、`kb refresh`、`kb reprocess --mode full`、`kb release`）时，看这个来源已有的文档的头部（`_existing_meta`：已入库的、待确认的、被拦下的草稿都算）：
 
 - 私密只升不降：已有文档 `privacy: "local"` 且没有 `held`，这次就是 `pre_private`，不管这次的选项。被拦下的草稿除外：它在用户决定之前一律记成私密，不是用户的选择。状态库里是 `blocked_private` 且 `privacy = local` 的（选了“不外发”而本地模型不可用，还没有文档）同样按私密。结果里加一句说明“这篇以前是私密的，照旧按私密处理”（这次本来就带 `private` 时不说）。分到“仅本地”分类而成了私密的同样照旧。要改回可外发：已入库的用 `move_item(make_public=True)`（`kb move <ID> <分类> --public`），停在“私密未处理”的只能删掉重新加。
+- **私密规则再对一遍最后落到的网址**（T77）：转换完、任何内容发给模型之前，拿 `conv.source_url`（跳转之后的网址；本地 Markdown 头部里写的 `source_url`）再过一遍 `private_by_rule`。命中就转成 `pre_private`、重新按私密选模型，说明里加“最后落到的网址（主机名）在私密规则里，按私密处理”；没有本地模型就停在 `blocked_private`。这之后同一个来源一开始就是私密，不再抓。抓的那一次已经发生了：跳转途中如果走了第三方抓取线路，那一次拦不住。
+- **没有私密权限的人不能重交**（T77）：`Options.allow_private = False`（中心机按提交的令牌填）而已有的那一条是私密的（状态库 `privacy = local`，或文档头部 `privacy: "local"`，草稿也算）：直接返回 `status: "failed"`、`error: "这是私密文档，当前令牌没有私密权限"`，状态库和文件都不动。
 - 已入库的私密文档这次没有本地模型可用：返回 `blocked_private`，状态库和库里的文档都不动，说明“库里保留着以前的版本”。以前会把状态库改成 `blocked_private`、去掉 `doc_path`，库里那份就找不到了。
 - 选过“打码”的（已有文档有 `redacted`，不是草稿）：这次 `opts.sensitive` 为空时，命中的一律打码，不拦，说明“按上次的选择打了码 N 处”。新出现的也打码。
 - 选过“是误报”的：`allowed_hits` 是指纹的列表，指纹是 `sensitive.fingerprint(f)` = `"<规则名>:" + sha256(规则名 + 命中的原文)` 的前 16 位十六进制。扫到的先去掉指纹在表里的；剩下的照常拦下或打码，原因里只列剩下的。拦下时草稿带着旧的 `allowed_hits`，再放行时合并（去重，旧的在前）。选“打码”不写新指纹，旧的照留；确认过的误报不打码。

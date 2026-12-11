@@ -24,6 +24,8 @@ _EXAMPLE = re.compile(rf"(?<=[（，]){re.escape(_PW)} ([^\s，（）]+)(?=，|�
 _OLD = re.compile(r"[^\s]{4}\*{3,12}[^\s]{2}")            # 前 4 后 2，中间 min(长度 - 6, 12) 个星号；长度超过 8 才这样写
 _NEW = re.compile(r"[^\s]\*{1,12}")
 
+POSIX = os.name == "posix"          # 测试里换这个名字；直接换 os.name 会让 3.11 的 pathlib 以为真的在 Windows 上
+
 
 def remask(text: str) -> tuple[str, int, int]:
     """把一条原因里旧写法的密码片段换成新写法。返回 (新文字, 换了几处, 认不准的几处)。
@@ -107,7 +109,7 @@ def fix_perms(cfg: Config, backups: Path) -> tuple[list[str], list[str]]:
     """返回 (改了的, 跳过的)。只在 POSIX 上做。"""
     done: list[str] = []
     skipped: list[str] = []
-    if os.name != "posix":
+    if not POSIX:
         return done, skipped
     state_dir = cfg.path("state").parent
     if state_dir != cfg.root and state_dir.is_dir() and not state_dir.is_symlink():
@@ -137,7 +139,7 @@ def run(cfg: Config, store: Any) -> int:
     from . import backup
     print(f"配置文件 {cfg.file}")
     print("\n权限")
-    if os.name != "posix":
+    if not POSIX:
         print("  [说明] 这个系统上不用改：文件权限由系统的账户管")
     else:
         done, skipped = fix_perms(cfg, backup.backup_dir(cfg))

@@ -1448,6 +1448,54 @@ class VaultIdleE2E(HomeCase):
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class T77E2E(HomeCase):
+    """T77 网页上的三条：恢复码的对话框不能误关；登录过期不丢正在写的；回收站筛过之后只清筛出来的。"""
+
+    extra_toml = ServerCase.extra_toml + "[vault]\nweb_unlock = true\n"
+
+    def test_recovery_code_dialog_cannot_be_dismissed(self):
+        self.upload("a.md", self.doc(), no_llm=True, category="dev")
+        out = self.run_case("t77_recovery", as_="admin", password="correct horse battery")
+        self.assertRegex(out["code"], r"\S{20,}")
+        self.assertTrue(out["disabled"])
+        self.assertEqual(out["still"], 1)                    # Esc、点空白处、换页面之后还在
+        self.assertTrue(out["enabled"])
+        self.assertTrue(out["done"])
+        self.assertIsNotNone(self.store.vault_keys())
+
+    def test_expired_session_keeps_what_was_typed(self):
+        iid = self.upload("a.md", self.doc(), no_llm=True, category="dev")[1]["results"][0]["id"]
+        out = self.run_case("t77_expired", as_="admin", id=iid)
+        self.assertTrue(out["unsaved"])
+        self.assertEqual(out["code"], 401)
+        self.assertEqual(out["title"], "登录过期了")
+        self.assertIn("正在写的内容还在", out["hint"])
+        self.assertEqual(out["textarea"], "第一行备忘\n第二行，还没存")
+        self.assertEqual(out["textareaAfter"], out["textarea"])
+        self.assertEqual((out["drawer"], out["drawerAfter"]), ("改过的标题 还没保存",) * 2)
+        self.assertIn("登录好了", out["toast"])
+        self.assertTrue(out["ok"])
+
+    def test_trash_clear_after_filter(self):
+        ids = {}
+        for name in ("发票 2026", "发票 2025", "旅行计划", "读书笔记"):
+            ids[name] = self.upload(name + ".md", self.doc(name) + name, no_llm=True, category="dev")[1]["results"][0]["id"]
+        with mock.patch("kb.manage.reindex", return_value=True):
+            for i in ids.values():
+                self.assertEqual(self.call("DELETE", f"/v1/items/{i}")[0], 200)
+            self.SCRIPT = "admin.js"
+            out = self.run_case("t77_trash", as_="admin")
+        self.assertEqual((out["clearText"], out["clearFiltered"]), ("清空回收站", "彻底删除筛出来的"))
+        self.assertIn("彻底删除筛出来的 2 篇？", out["dialog"])
+        self.assertIn("已彻底删除 2 篇", out["toast"])
+        self.assertEqual(out["left"], 2)
+        self.assertIn("旅行计划", out["leftText"])
+        self.assertIn("读书笔记", out["leftText"])
+        trash = self.cfg.path("state").parent / "trash"
+        self.assertEqual(sorted(p.name for p in trash.iterdir() if p.is_dir()), sorted([ids["旅行计划"], ids["读书笔记"]]))
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
 class WebFixE2E(HomeCase):
     """T56：抽屉里没有正文的说明、图片的来源页面、后台详情的代码段数、“已入库”的标签提示。"""
 

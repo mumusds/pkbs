@@ -26,6 +26,58 @@ async function login(page, job) {
 }
 
 const CASES = {
+  /* T77：恢复码只显示一次——按 Esc、点空白处、换页面都不关；勾了“记下了”才能关 */
+  async t77_recovery(page, job) {
+    const out = {};
+    await page.evaluate(() => { window.__cv = createVault().then(v => { window.__cvDone = v; }); });
+    await page.fill('input[aria-label="主密码"]', job.password);
+    await page.fill('input[aria-label="再输一遍"]', job.password);
+    await page.click('.dialog button:has-text("建立")');
+    await page.waitForSelector('.dialog pre.secret', { timeout: 90000 });
+    out.code = await page.textContent('.dialog pre.secret');
+    out.disabled = await page.isDisabled('.dialog .actions button');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(4, 4);
+    await page.evaluate(() => { location.hash = '#/nowhere'; });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => route());
+    out.still = await page.locator('.dialog pre.secret').count();
+    await shot(page, job, 't77-recovery');
+    await page.check('.dialog label.check input');
+    out.enabled = !await page.isDisabled('.dialog .actions button');
+    await page.click('.dialog .actions button');
+    await page.waitForSelector('.dialog pre.secret', { state: 'detached' });
+    await page.waitForFunction(() => window.__cvDone === true);
+    out.done = true;
+    return out;
+  },
+  /* T77：登录过期时只弹登录框，页面不动；登录好了内容还在 */
+  async t77_expired(page, job) {
+    const out = {};
+    const text = '第一行备忘\n第二行，还没存';
+    await page.fill('.sbox textarea', text);
+    out.unsaved = await page.evaluate(() => [...state.unsaved].some(f => f()));
+    await page.evaluate(id => editDrawer(id, () => {}), job.id);
+    await page.waitForSelector('.drawer input');
+    await page.fill('.drawer input >> nth=0', '改过的标题 还没保存');
+    await page.context().clearCookies();
+    out.code = await page.evaluate(() => api('GET', '/v1/status').then(() => 0, e => e.status));
+    await page.waitForSelector('.overlay.login');
+    out.title = await page.textContent('.overlay.login h3');
+    out.hint = await page.textContent('.overlay.login p');
+    out.textarea = await page.inputValue('.sbox textarea');
+    out.drawer = await page.inputValue('.drawer input >> nth=0');
+    await shot(page, job, 't77-expired');
+    await page.fill('input[aria-label="访问令牌"]', job.token);
+    await page.click('.login-card button[type=submit]');
+    await page.waitForSelector('.overlay.login', { state: 'detached' });
+    await page.waitForSelector('.toast');
+    out.toast = await page.textContent('.toast');
+    out.textareaAfter = await page.inputValue('.sbox textarea');
+    out.drawerAfter = await page.inputValue('.drawer input >> nth=0');
+    out.ok = await page.evaluate(() => api('GET', '/v1/status').then(() => true, () => false));
+    return out;
+  },
   /* T58（08 F2）：网页里解锁保险箱后，5 分钟不用才锁上；每用一次重新计时。用 Playwright 的假时钟快进 */
   async vault_idle(page, job) {
     const out = {};

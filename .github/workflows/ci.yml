@@ -1,6 +1,17 @@
 name: ci
 on: [push, pull_request]
 jobs:
+  py311:
+    name: Python 3.11（声明支持的最低版本）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install trafilatura markdownify lxml pynacl
+      - name: 全部测试（没有浏览器、没有打包）
+        run: python3 -m unittest discover -s tests
   test:
     runs-on: ubuntu-latest
     steps:

@@ -3,7 +3,7 @@
 
 const $app = document.getElementById('app');
 /* mini：扩展调出的小窗口（地址带 ?mini=1）。页面加载时读一次，之后换路由不丢（07 的 4.5，design/SPEC.md 5.5）。 */
-const state = { me: null, cleanup: [], share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
+const state = { me: null, cleanup: [], unsaved: new Set(), share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
 if (state.mini) document.documentElement.classList.add('mini');
 const STATUS = {
   archived: ['已入库', 'ok'], review: ['待确认', 'warn'], failed: ['失败', 'bad'], blocked_private: ['私密未处理', 'private'],
@@ -130,7 +130,8 @@ async function api(method, path, body, idem) {
   } catch (e) { throw new Error('连不上服务器，请检查网络'); }
   let data = {};
   try { data = await r.json(); } catch (e) { /* 空响应 */ }
-  if (r.status === 401 && path !== '/v1/session' && state.me) { state.me = null; route(); loginDialog(); }
+  /* 登录过期：只弹登录框，页面不动——正在写的备忘、开着的编辑抽屉都还在，登录好了再点一次（T77；以前整页重画，内容就丢了） */
+  if (r.status === 401 && path !== '/v1/session' && state.me) loginDialog(true);
   if (!r.ok) throw Object.assign(new Error(data.error || `请求失败（${r.status}）`), { status: r.status });
   return data;
 }
@@ -188,7 +189,7 @@ function fmtTime(ts) {
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
 function can(scope) { return ({ read: 1, write: 2, admin: 3 }[state.me && state.me.scope] || 0) >= { read: 1, write: 2, admin: 3 }[scope]; }
-/* 对话框。opts：autoCloseMs 到时自动关；sticky 点遮罩和按 Esc 不关；wide 宽版；cls 额外的类。
+/* 对话框。opts：autoCloseMs 到时自动关；sticky 点遮罩和按 Esc 不关、换页面时也留着（只显示一次的东西）；wide 宽版；cls 额外的类；onOpen(按钮们) 画好之后调。
    默认焦点：有破坏性按钮时落在“取消”上（误按 Enter 不会执行），否则落在最后一个按钮上。 */
 function dialog(title, body, buttons, opts) {
   const o = typeof opts === 'number' ? { autoCloseMs: opts } : (opts || {});
@@ -199,7 +200,7 @@ function dialog(title, body, buttons, opts) {
     const onKey = e => { if (e.key === 'Escape' && !o.sticky && ov === [...document.querySelectorAll('.overlay')].pop()) close(null); };
     const btns = buttons.map(b => h('button', { class: 'btn ' + (b.cls || ''), onclick: async () => { if (b.keep) return b.keep(btns); close(b.value); } }, b.label));
     const actions = h('div', { class: 'actions' }, btns);
-    const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov && !o.sticky) close(null); } },
+    const ov = h('div', { class: 'overlay' + (o.sticky ? ' keep' : ''), onclick: e => { if (e.target === ov && !o.sticky) close(null); } },
       h('div', { class: 'dialog' + (o.wide ? ' wide' : '') + (o.cls ? ' ' + o.cls : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h3', {}, title), body, actions));
     document.body.append(ov);
     document.addEventListener('keydown', onKey);
@@ -207,6 +208,7 @@ function dialog(title, body, buttons, opts) {
     const first = body && body.querySelector ? body.querySelector('input:not([type=checkbox]):not([hidden]), textarea') : null;
     if (first && !o.noFocus) setTimeout(() => first.focus(), 0);
     else (danger >= 0 ? btns[buttons.findIndex(b => !/danger/.test(b.cls || ''))] || btns[0] : btns[btns.length - 1]).focus();
+    if (o.onOpen) o.onOpen(btns);
     if (o.autoCloseMs) timer = setTimeout(() => close(null), o.autoCloseMs);    // 走同一个关闭函数：等着它的代码才能继续
   });
 }
@@ -293,8 +295,9 @@ function md(text, pics) {
 }
 
 /* ---------- 登录、右上角头像 ---------- */
-function loginDialog() {
+function loginDialog(again) {
   if (document.querySelector('.overlay.login')) return;
+  const was = state.me;
   const input = h('input', { class: 'input lg mono', type: 'password', name: 'password', autocomplete: 'current-password', placeholder: 'kb_…', 'aria-label': '访问令牌', required: true });
   const err = h('div', { class: 'err', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn primary lg block', type: 'submit' }, '登录');
@@ -302,15 +305,21 @@ function loginDialog() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const form = h('form', { class: 'dialog login-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': '登录', onsubmit: async e => {
     e.preventDefault(); err.hidden = true; btn.disabled = true; btn.classList.add('is-loading'); btn.replaceChildren(h('span', { class: 'spinner' }), '正在登录…');
-    try { await api('POST', '/v1/session', { token: input.value.trim() }); close(); await boot(); }
+    try {
+      await api('POST', '/v1/session', { token: input.value.trim() }); close();
+      if (!again) return await boot();
+      const me = await api('GET', '/v1/me');
+      if (was && me.name === was.name && me.scope === was.scope && !!me.allow_private === !!was.allow_private) { state.me = me; toast('登录好了。刚才没做成的那一步，再点一次'); }
+      else { state.me = me; route(); }                 // 换了一个令牌：能看的东西不一样，重画
+    }
     catch (ex) { err.replaceChildren(icon('alert', 's16'), h('span', {}, ex.message)); err.hidden = false; input.setAttribute('aria-invalid', 'true'); btn.disabled = false; btn.classList.remove('is-loading'); btn.replaceChildren('登录'); input.select(); }
   } },
-    h('h3', {}, '登录'), h('p', {}, '输入这台设备的访问令牌。'),
+    h('h3', {}, again ? '登录过期了' : '登录'), h('p', {}, again ? '再输入一次访问令牌。页面上正在写的内容还在。' : '输入这台设备的访问令牌。'),
     h('input', { type: 'text', name: 'username', value: 'kb', autocomplete: 'username', hidden: true }),
     input, btn, err,
     h('details', {}, h('summary', {}, '没有令牌？'),
       h('p', { style: 'margin:8px 0 0' }, '在中心机上运行 ', h('code', {}, 'kb token add 设备名 --scope write'), '，把输出的令牌粘贴到这里。要进管理后台，用 ', h('code', {}, '--scope admin'), '。')));
-  const ov = h('div', { class: 'overlay login', onclick: e => { if (e.target === ov) close(); } }, form);
+  const ov = h('div', { class: 'overlay login keep', onclick: e => { if (e.target === ov) close(); } }, form);
   document.body.append(ov);
   document.addEventListener('keydown', onKey);
   setTimeout(() => input.focus(), 0);
@@ -483,7 +492,9 @@ async function createVault() {
   if (got[0] !== got[1]) throw new Error('两次输入不一样');
   const v = await V.create(got[0]);
   await api('POST', '/v1/vault/init', v.record);
-  await dialog('记下恢复码', h('div', { class: 'stack' }, h('p', {}, '只显示这一次。抄在纸上或存进别的密码管理器；忘了主密码时用它重设。两样都丢了，内容就永远解不开了。'), h('pre', { class: 'secret' }, v.recovery)), [{ label: '我已经记下了', value: true, cls: 'primary' }]);
+  const noted = h('input', { type: 'checkbox' });        /* 只显示这一次：按 Esc、点空白处都不关，勾了才能关（T77） */
+  await dialog('记下恢复码', h('div', { class: 'stack' }, h('p', {}, '只显示这一次。抄在纸上或存进别的密码管理器；忘了主密码时用它重设。两样都丢了，内容就永远解不开了。'), h('pre', { class: 'secret' }, v.recovery), h('label', { class: 'check' }, noted, ' 我已经把恢复码记在别处了')),
+    [{ label: '关闭', value: true, cls: 'primary' }], { sticky: true, onOpen: b => { b[0].disabled = true; noted.onchange = () => { b[0].disabled = !noted.checked; }; noted.focus(); } });
   return true;
 }
 /* 图片的来源页面：“来自 <页面标题>”，链接到那一页。只认 http/https（06 N7） */
@@ -551,6 +562,9 @@ function Home() {
 
   const plus = h('button', { class: 'ic plus', 'aria-pressed': 'false', onclick: () => setMode(!add) }, icon('plus'));
   const ta = h('textarea', { rows: 1, 'aria-label': '搜索或添加', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'slash' });
+  /* 写了几行、或者一长段还没存：关页面前浏览器先问一句（T77）。一个查找的词不算 */
+  const typed = () => ta.isConnected && (ta.value.trim().includes('\n') || ta.value.trim().length >= 120);
+  state.unsaved.add(typed); state.cleanup.push(() => state.unsaved.delete(typed));
   const chipsEl = h('span', { class: 'cmdchips', style: 'display:contents' });
   const goBtn = h('button', { class: 'ic go', onclick: () => { if (add) { setBig(!big); ta.focus(); } else submit(); } });
   const slash = h('div', { class: 'menu slash', id: 'slash', role: 'listbox', 'aria-label': '命令', hidden: true });
@@ -1675,7 +1689,8 @@ async function editDrawer(id, onDone) {
   const body = h('div', { class: 'drawer-body' }, skelRows(6));
   const foot = h('div', { class: 'drawer-foot', hidden: true });
   let dirty = () => false;
-  const shut = () => { dr.remove(); back.remove(); document.removeEventListener('keydown', onKey); };
+  const unsaved = () => dr.isConnected && dirty();
+  const shut = () => { dr.remove(); back.remove(); document.removeEventListener('keydown', onKey); state.unsaved.delete(unsaved); };
   /* 有没保存的修改时，关闭前先问一句 */
   const close = async () => {
     if (dirty() && !await dialog('有没保存的修改', h('p', {}, '关掉之后，刚才改的内容不会保存。'), [{ label: '继续编辑', value: false }, { label: '不保存，关闭', value: true, cls: 'danger' }])) return;
@@ -1687,6 +1702,7 @@ async function editDrawer(id, onDone) {
   const dr = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '编辑' },
     h('div', { class: 'drawer-head' }, head, h('span', { class: 'spacer' }), h('button', { class: 'ic', 'aria-label': '关闭', onclick: close }, icon('x'))), body, foot);
   document.body.append(back, dr);
+  state.unsaved.add(unsaved);
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => dr.classList.add('on'));
   let d;
@@ -1930,10 +1946,11 @@ function Trash(page) {
   const badge2 = n => { const c = document.getElementById('trash-count'); if (c) { c.textContent = n; c.hidden = !n; } };
   let timer = 0;
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
-  const drawClear = () => { clear.textContent = picked.size ? `彻底删除 ${picked.size} 篇` : '清空回收站'; };
+  const drawClear = () => { clear.textContent = picked.size ? `彻底删除 ${picked.size} 篇` : search.value.trim() ? '彻底删除筛出来的' : '清空回收站'; };
   async function load() {
     let d;
-    try { d = await api('GET', '/v1/admin/trash?q=' + encodeURIComponent(search.value.trim())); }
+    const asked = search.value.trim();
+    try { d = await api('GET', '/v1/admin/trash?q=' + encodeURIComponent(asked)); }
     catch (e) { return body.replaceChildren(banner('bad', e.message, h('button', { class: 'btn sm', onclick: load }, '重试'))); }
     if (!search.value.trim()) badge2(d.total);
     [...picked].forEach(id => { if (!d.items.some(i => i.id === id)) picked.delete(id); });
@@ -1943,11 +1960,12 @@ function Trash(page) {
     clear.disabled = !d.total;
     clear.onclick = async () => {
       const n = picked.size || d.total, all = !picked.size;
-      const ok = await dialog(all ? '清空回收站？' : `彻底删除 ${n} 篇？`, h('div', {}, h('p', {}, `${n} 篇文档和它们的历史版本会被彻底删除，不能找回。`),
+      /* 筛过之后点清空：只清筛出来的，把词带给接口（T77；以前这里写的是筛出来的篇数，清的是整个回收站） */
+      const ok = await dialog(!all ? `彻底删除 ${n} 篇？` : asked ? `彻底删除筛出来的 ${n} 篇？` : '清空回收站？', h('div', {}, h('p', {}, `${n} 篇文档和它们的历史版本会被彻底删除，不能找回。`),
         h('p', { class: 'help' }, '留存的原件（sources/ 里的那份）不受影响；要连原件一起删，用 kb remove --purge。')),
         [{ label: '取消', value: false }, { label: `彻底删除 ${n} 篇`, value: true, cls: 'danger solid' }]);
       if (!ok) return;
-      try { const r = await api('DELETE', '/v1/admin/trash', all ? {} : { ids: [...picked] }); toast(r.message); picked.clear(); load(); } catch (e) { fail(e); }
+      try { const r = await api('DELETE', '/v1/admin/trash', all ? (asked ? { q: asked } : {}) : { ids: [...picked] }); toast(r.message); picked.clear(); load(); } catch (e) { fail(e); }
     };
     if (!d.total) {
       return body.replaceChildren(search.value.trim() ? empty('search', '没有找到', '回收站里没有符合的。')
@@ -2923,7 +2941,7 @@ async function System(page) {
 /* ---------- 路由 ---------- */
 function route() {
   state.cleanup.splice(0).forEach(fn => { try { fn(); } catch (e) { /* 忽略 */ } });
-  document.querySelectorAll('.overlay').forEach(x => x.remove());
+  document.querySelectorAll('.overlay:not(.keep)').forEach(x => x.remove());
   document.querySelectorAll('.drawer, .drawer-back').forEach(x => x.remove());
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   if (parts[0] === 'admin') {
@@ -2947,6 +2965,10 @@ async function boot() {
   route();
 }
 window.addEventListener('hashchange', route);
+/* 有没保存的东西时关页面、刷新：浏览器先问一句（T77）。state.unsaved 里是一个个“现在有没有没保存的”函数 */
+window.addEventListener('beforeunload', e => {
+  for (const fn of [...state.unsaved]) { let on = false; try { on = fn(); } catch (x) { state.unsaved.delete(fn); } if (on) { e.preventDefault(); e.returnValue = ''; return; } }
+});
 /* 后台只在够宽时显示：窗口跨过这条线时重画（J4） */
 let wasWide = window.innerWidth >= ADMIN_MIN_WIDTH;
 let resizeTimer = null;

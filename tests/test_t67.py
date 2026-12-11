@@ -216,7 +216,7 @@ class FixPermsTest(KBCase):
 
     def test_windows_does_nothing(self):
         p = self.loosen()
-        with mock.patch("kb.fix.os.name", "nt"):
+        with mock.patch("kb.fix.POSIX", False):
             self.assertEqual(fix.fix_perms(self.cfg, backup.backup_dir(self.cfg)), ([], []))
             _, out = quiet(fix.run, self.cfg, None)
         self.assertEqual(mode(p["dir"]), 0o755)

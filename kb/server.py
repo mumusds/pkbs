@@ -42,7 +42,7 @@ from typing import Any
 from . import __version__, convert, fetch, search, trash
 from . import tags as tagmod
 from .config import Config
-from .pipeline import Options, error_text, process_source
+from .pipeline import DENIED_PRIVATE, Options, error_text, process_source
 from .pipeline import key_missing as llm_key_missing
 from .search import KBError
 from .store import Store
@@ -574,6 +574,7 @@ class App:
         base = Options(category=o.get("category"), tags=tuple(o.get("tags") or ()), private=bool(o.get("private")),
                        force=bool(o.get("force")), note=o.get("note") or "", trust=o.get("trust") or None,
                        no_llm=bool(o.get("no_llm")), dry_run=bool(o.get("dry_run")),
+                       allow_private=bool(o.get("allow_private", True)),
                        origin_url=o.get("origin_url") or "", origin_title=o.get("origin_title") or "")
         if prefetched is not None:
             jobs, lists = [(source, replace(base, prefetched=prefetched, force=True, excerpt=bool(o.get("excerpt")),
@@ -588,7 +589,8 @@ class App:
             except Exception as e:
                 r = {"source": src, "status": "failed", "error": error_text(e)}
             results.append({k: r.get(k) for k in keep if r.get(k) is not None})
-            if o.get("device") and r.get("id") and r.get("status") not in ("would_process", "unchanged", "duplicate"):
+            if o.get("device") and r.get("id") and r.get("status") not in ("would_process", "unchanged", "duplicate") \
+                    and r.get("error") != DENIED_PRIVATE:
                 row = self.store.get(r["id"])
                 if row and not row["device"]:      # 记下是谁提交的：被拦下的内容只有提交者和管理员能处理
                     self.store.set_fields(r["id"], device=o["device"])
@@ -688,7 +690,7 @@ class App:
 
     def add(self, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         self.need(who, "write")
-        o = {**self._base_options(body), "device": who["name"]}
+        o = {**self._base_options(body), "device": who["name"], "allow_private": bool(who["allow_private"])}
         if (o["dry_run"] or o["no_llm"]) and (body.get("memo") is not None or o["bookmark"]):
             raise KBError("备忘和网址是直接保存的，不支持 dry_run 和 no_llm")
         if o["private"] and (body.get("memo") is not None or o["bookmark"]):
@@ -739,6 +741,8 @@ class App:
                     self._drop_upload(src, rs)
                 results += rs
                 touched = touched or lists
+        if len(results) == 1 and results[0].get("error") == DENIED_PRIVATE:      # 只交了这一条：直接回 403
+            raise KBError(results[0]["error"], 403)
         counts: dict[str, int] = {}
         for r in results:
             counts[r["status"]] = counts.get(r["status"], 0) + 1

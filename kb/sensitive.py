@@ -31,6 +31,11 @@ class Finding:
     secret: tuple[int, int] | None = None      # 只有其中一段是秘密时（连接串、账号密码里的密码），它在原文里的位置；打码只换这一段
 
     @property
+    def span(self) -> tuple[int, int]:
+        """要打码的那一段。"""
+        return self.secret or (self.start, self.end)
+
+    @property
     def label(self) -> str:
         return LABELS.get(self.kind, self.kind)
 
@@ -124,7 +129,8 @@ def _cred_ok(m: re.Match) -> bool:
 
 
 def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[Finding]:
-    """返回命中的片段，按位置排序，互相重叠的只留先出现的。"""
+    """返回命中的片段，按位置排序。要打码的那一段互相重叠的只留先出现的；
+    只是外面一圈重叠、秘密各是各的（“账号 sk-… 密码 …”里的密钥和密码），两处都留着（T77：以前只打密码，密钥漏了）。"""
     found: list[Finding] = []
     want = set(rules)
     if "private_key" in want:
@@ -154,21 +160,31 @@ def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[
     found.sort(key=lambda f: (f.start, -(f.end - f.start)))
     out: list[Finding] = []
     for f in found:
-        if not out or f.start >= out[-1].end:
+        a, b = f.span
+        if not any(a < o.span[1] and o.span[0] < b for o in out[-8:]):
             out.append(f)
+    for f in out:                          # 外面那一圈里夹着另一处秘密：给人看的片段里也盖住它
+        if f.secret:
+            for o in out:
+                if o is not f and f.start <= o.span[0] and o.span[1] <= f.end:
+                    i, j = o.span[0] - f.start, o.span[1] - f.start
+                    f.text = f.text[:i] + "*" * (j - i) + f.text[j:]
     return out
 
 
 def redact(text: str, findings: list[Finding] | None = None, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> tuple[str, int]:
     """把命中的片段换成“[已打码：类型]”。连接串和账号密码只换密码那一段。返回 (新文本, 打码处数)。"""
     findings = scan(text, rules) if findings is None else findings
-    parts, last = [], 0
-    for f in findings:
-        a, b = f.secret or (f.start, f.end)
+    parts, last, n = [], 0, 0
+    for f in sorted(findings, key=lambda f: f.span):
+        a, b = f.span
+        if a < last:                       # 和前一段重叠：算进前一段
+            last = max(last, b)
+            continue
         parts += [text[last:a], f"[已打码：{f.label}]"]
-        last = b
+        last, n = b, n + 1
     parts.append(text[last:])
-    return "".join(parts), len(findings)
+    return "".join(parts), n
 
 
 def fingerprint(f: Finding) -> str:

@@ -523,7 +523,8 @@ def render_enriched_markdown(rel_path: str, source_sha: str, enrich_version: str
         for key in PASSTHROUGH_KEYS[1:]:
             if key in extra:
                 raw = extra[key]          # 数字和布尔值不加引号，便于在 QMD 里按数值过滤
-                fm.append(f"    {key}: {raw if re.fullmatch(r'\d+|true|false', raw) else yq(raw)}")
+                plain = re.fullmatch(r"\d+|true|false", raw)          # 写在外面：3.11 的 f 字符串里不能有反斜杠
+                fm.append(f"    {key}: {raw if plain else yq(raw)}")
         fm += [
             f"source_file: {yq(rel_path)}",
             f"source_sha256: {source_sha}",

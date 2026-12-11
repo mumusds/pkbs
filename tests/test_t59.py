@@ -152,6 +152,8 @@ class PinTest(unittest.TestCase):
                 pass
 
         class Ctx:
+            verify_mode, check_hostname = ssl.CERT_REQUIRED, True       # 3.11 的 http.client 建连接时会读这两个
+
             def wrap_socket(self, sock, server_hostname=None):
                 seen["sni"] = server_hostname
                 return sock

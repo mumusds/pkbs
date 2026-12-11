@@ -15,6 +15,28 @@ const tagFind = async (page, k, w) => {
 };
 
 const CASES = {
+  /* T77：回收站筛过之后点清空，只清筛出来的 */
+  async t77_trash(page, job) {
+    const out = {};
+    const titles = () => page.locator('.table.trash tbody tr td:nth-child(2)').evaluateAll(tds => tds.map(td => td.textContent));
+    await go(page, job, '/trash', '.table.trash tbody tr');
+    out.clearText = await page.textContent('.toolbar .btn.danger');
+    await page.fill('input[aria-label="按标题或来源筛选"]', '发票');
+    await page.waitForFunction(() => document.querySelectorAll('.table.trash tbody tr').length === 2);
+    out.clearFiltered = await page.textContent('.toolbar .btn.danger');
+    await page.click('.toolbar .btn.danger');
+    await page.waitForSelector('.dialog');
+    out.dialog = await page.textContent('.dialog');
+    await shot(page, job, 't77-trash-filtered');
+    await page.click('.dialog .btn.danger');
+    await page.waitForSelector('.page .empty');
+    out.toast = await page.textContent('.toast');
+    await page.fill('input[aria-label="按标题或来源筛选"]', '');
+    await page.waitForSelector('.table.trash tbody tr');
+    out.left = (await titles()).length;
+    out.leftText = await page.textContent('.table.trash tbody');
+    return out;
+  },
   /* T56：编辑抽屉没有正文时说清楚为什么；图片的来源页面和代码段数；后台“已入库”的标签框有提示 */
   async t56(page, job) {
     const out = {};
