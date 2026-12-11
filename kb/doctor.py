@@ -374,12 +374,16 @@ def check_library(cfg: Config, rep: Report) -> None:
 def check_private(cfg: Config, rep: Report, backups: Path) -> None:
     """状态目录、备份目录别的用户能不能进（T58，08 第 11.1 节第 19 条）。新建的已经只给自己，旧的只提醒。"""
     from .config import shared_with_others
+    from .fix import HINT
     state_dir = cfg.path("state").parent
+    before = rep.warn
     if state_dir != cfg.root and shared_with_others(state_dir):
         rep.warning(f"状态目录 {state_dir} 别的用户也能进（里面有令牌的哈希、回收站、上传的文件、查询记录）",
                     f"chmod 700 {shlex.quote(str(state_dir))}")
     if backups.is_dir() and backups != cfg.root and shared_with_others(backups):
         rep.warning(f"备份目录 {backups} 别的用户也能进（备份包里是整个库和状态库）", f"chmod 700 {shlex.quote(str(backups))}")
+    if rep.warn > before:                    # T67：目录下面的文件也一起收紧，不用一个个改
+        print(f"         {HINT}")
 
 
 def _plain_ok(host: str) -> bool:

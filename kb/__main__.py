@@ -923,6 +923,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
+    if args.fix:                           # T67：只收紧权限、换掉旧写法的拦下原因，不做别的检查
+        from . import fix
+        return fix.run(cfg, None if cfg.remote or cfg.mirror else store)
     from . import doctor
     return doctor.run(cfg, quick=args.quick, external=args.external, layers=args.layers)
 
@@ -1443,6 +1446,8 @@ def build_parser() -> argparse.ArgumentParser:
     dr.add_argument("--quick", action="store_true", help="只检查连通性，不做调用测试")
     dr.add_argument("--external", action="store_true", help="对外部模型也做一次真实调用")
     dr.add_argument("--layers", action="store_true", help="四层核对查全部文档（默认只查最近更新的 50 篇）")
+    dr.add_argument("--fix", action="store_true",
+                    help="不做检查，只处理两件事：把状态目录和备份包收紧到只有自己能读；把旧的拦下原因里露得太多的密码换成新写法")
     dr.set_defaults(fn=cmd_doctor)
     bk = sub.add_parser("backup", help="备份：把文档、原件、状态库和配置打成一个压缩包")
     bk.add_argument("--out", metavar="目录", help="备份放在哪里（默认 kb.toml 的 [backup] dir，没设就是知识库目录下的 backups/）")

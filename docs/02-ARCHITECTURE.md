@@ -123,7 +123,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 文件 | 职责 | 对外的主要函数 / 常量 | 依赖 |
 |---|---|---|---|
 | `__init__.py` | 版本号 | `__version__` | — |
-| `__main__.py` | 命令行入口：全部子命令的参数解析和分发（`kb --help` 列出）；客户端转发的分流；来源展开；清单索引页；调用同步 | `main`、`build_parser`、`expand_sources`、`run_batch`、`write_collection`、`cmd_sync`、`cmd_refresh`、`cmd_watch`、`cmd_tags`、`via_hub`、`remote_add`、`LABEL`、`WRITE_CMDS`、`SYNC_CMDS` | `client config convert fetch github linklist manage pipeline search store usage`；延迟 `backup browse doctor evalset initkb mcp mirror qmdd quick refresh related remind review server stats tags trash vault` |
+| `__main__.py` | 命令行入口：全部子命令的参数解析和分发（`kb --help` 列出）；客户端转发的分流；来源展开；清单索引页；调用同步 | `main`、`build_parser`、`expand_sources`、`run_batch`、`write_collection`、`cmd_sync`、`cmd_refresh`、`cmd_watch`、`cmd_tags`、`via_hub`、`remote_add`、`LABEL`、`WRITE_CMDS`、`SYNC_CMDS` | `client config convert fetch github linklist manage pipeline search store usage`；延迟 `backup browse doctor evalset fix initkb mcp mirror qmdd quick refresh related remind review server stats tags trash vault` |
 | `config.py` | 读 `kb.toml`，叠加默认值和 `.kb/settings.json`；镜像模式下改写路径和分类表；新建只有自己能读的目录和文件（T58） | `Config`（`path`、`categories`、`local_only`、`has_local_only`、`llm`、`remote`、`mirror`、`overlay_file`、`save_overlay`）、`find_config`、`DEFAULTS`、`private_dir`、`private_file`、`shared_with_others` | 延迟 `tags` |
 | `store.py` | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | `config` |
 | `pipeline.py` | 入库流水线：来源标识、隐私路由、转换、敏感检查、清洗与分类（一次模型调用）、标签归一、把关、归档；四层落盘（原件、抽取层、历史版本、代码块校验）；文档头部的读写 | `process_source`、`Options`、`source_key`、`pick_models`、`private_by_rule`、`split_blocks`、`block_listing`、`save_layers`、`save_version`、`list_versions`、`code_intact`、`render_doc`、`read_frontmatter`、`update_frontmatter`、`write_atomic` | `assets codeblocks config convert fetch github linklist llm sensitive similar store tags usage` |
@@ -158,7 +158,8 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `mcp.py` | MCP（JSON-RPC 2.0）：四个只读工具 | `handle`、`Backend`、`local_backend`、`serve_stdio`、`INSTRUCTIONS`、`PROTOCOLS` | `search`；延迟 `client config mirror related` |
 | `stats.py` | 从 `.kb/queries.jsonl` 算查询统计 | `compute`、`records`、`pairs`、`format_stats` | `config` |
 | `evalset.py` | 检索评测集和评测运行 | `load`、`save`、`add`、`suggest`、`run`、`previous`、`format_report` | `config search stats` |
-| `doctor.py` | 自检：模型、上下文是否被截断、识图、目录和索引、四层落盘、镜像、常驻 QMD、标签体检和备份的提醒、状态目录和备份目录的权限、推送地址（T58） | `run`、`check_model`、`check_library`、`check_layers`、`check_sharing`、`check_mirror`、`check_private`、`check_push` | `config llm pipeline`；延迟 `assets backup client codeblocks convert manage mirror qmdd remind search sensitive store tags trash` |
+| `doctor.py` | 自检：模型、上下文是否被截断、识图、目录和索引、四层落盘、镜像、常驻 QMD、标签体检和备份的提醒、状态目录和备份目录的权限、推送地址（T58） | `run`、`check_model`、`check_library`、`check_layers`、`check_sharing`、`check_mirror`、`check_private`、`check_push` | `config llm pipeline`；延迟 `assets backup client codeblocks convert fix manage mirror qmdd remind search sensitive store tags trash` |
+| `fix.py` | 〔T67〕`kb doctor --fix`：把状态目录和备份包收紧到只给属主；把旧写法的拦下原因（密码露前 4 后 2）换成新写法 | `run`、`fix_perms`、`fix_reasons`、`remask`、`HINT` | `config sensitive`；延迟 `backup pipeline` |
 | `initkb.py` | `kb init`：建目录、复制模板、建 QMD 集合、生成管理令牌；客户端和镜像模式的初始化 | `run`、`DIRS`、`GITIGNORE`、`CLIENT_TOML`、`MIRROR_TOML` | 延迟 `config mirror search server store` |
 
 `kb/templates/`（随安装包发布，`kb init` 从这里复制）：`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`tools/enrich_md_for_rag.py`、`.claude/skills/kb-contribute/SKILL.md`。这里是唯一的一份，直接改（0.6.0 之后仓库根目录不再放同名文件；示例文档和评测样例在 `examples/kb/`）。`cmd_sync` 优先用 `kb/templates/tools/` 里的那份脚本。
