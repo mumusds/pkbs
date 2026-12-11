@@ -627,6 +627,17 @@ def check_layers(cfg: Config, rep: Report, full: bool = False, sample: int = 50)
         rep.info(f"{legacy_code} 篇有代码块但没有记代码块指纹（旧版本入库的），不影响使用")
     if unsynced:
         rep.info(f"{unsynced} 篇入库或修改后还没有同步，检索版不是最新的（kb sync 之后就一致了）")
+    if full:                                                                   # 9：文件和状态库逐项对账（T80）
+        from . import fix
+        issues, files = fix.audit(cfg, store, missing_archived=False)
+        for i in issues[:20]:
+            rep.bad(f"{i.where}：{i.msg}", fix.HINT if i.fix else i.advice)
+        rep.fail += max(0, len(issues) - 20)
+        if issues:
+            rep.info(f"对账：查了 {files} 个文档文件，{len(issues)} 处和状态库对不上" + ("（只列出前 20 处）" if len(issues) > 20 else "")
+                     + f"；其中 {sum(1 for i in issues if i.fix)} 处 kb doctor --fix 能修")
+        else:
+            rep.ok(f"对账：{files} 个文档文件和状态库对得上")
     vdir = cfg.path("versions")                                                # 7
     if vdir.is_dir():
         odd = [d.name for d in vdir.iterdir() if d.is_dir() and (

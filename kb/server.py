@@ -174,7 +174,11 @@ class App:
     def writing(self) -> Any:
         """改动文档或索引前先拿两把锁：进程内的（各个请求线程之间），和跨进程的（与命令行、kb watch 之间）。"""
         from .manage import write_lock
-        with self._add_lock, write_lock(self.cfg, "kb serve", wait=900):
+        from .pipeline import lock_hooks
+        # 抓网页、调模型时两把都让出去（pipeline.outside_lock，T80）：先放跨进程的，再放进程内的；拿回来时反过来。
+        # 这样队列里一篇文章在等模型的时候，网页上的确认、删除不用跟着等
+        with self._add_lock, lock_hooks(self._add_lock.release, self._add_lock.acquire), \
+                write_lock(self.cfg, "kb serve", wait=900):
             yield
 
     @contextlib.contextmanager
@@ -352,13 +356,21 @@ class App:
         return search.read(self.cfg, self.store, spec, raw=q.get("raw") in ("1", "true"),
                            whole=q.get("all") in ("1", "true"), allow_private=allow, device=who["name"])
 
+    def _heads(self) -> dict[str, dict[str, Any]]:
+        """文档 ID → 头部字段，给循环里判断私密用（tags.private_doc）。索引读不了时给空表：只凭状态库。"""
+        try:
+            return tagmod.head_index(self.cfg, self.store)
+        except Exception:
+            return {}
+
     def my_counts(self, who: dict[str, Any]) -> dict[str, int]:
         """主页用的两个数：这个令牌看得到的已入库文档有几篇（0 时显示空库引导）、待看里还没读的有几条。"""
         writer = RANK.get(who["scope"], 0) >= RANK["write"]
         items = later = week = 0
         since = time.time() - 7 * 86400
+        heads = self._heads()
         for r in self.store.list():
-            if r["status"] == "removed" or (r["privacy"] == "local" and not who["allow_private"]):
+            if r["status"] == "removed" or (tagmod.private_doc(self.cfg, self.store, row=r, heads=heads) and not who["allow_private"]):
                 continue
             items += r["status"] == "archived"
             week += r["status"] == "archived" and r["added_at"] >= since
@@ -382,12 +394,13 @@ class App:
         writer = RANK.get(who["scope"], 0) >= RANK["write"]
         later = q.get("later") or ""              # "1" 未读（先存的在前）；"all" 未读和已读
         rows = []
+        heads = self._heads()
         for r in sorted(self.store.list(), key=lambda r: r["added_at"], reverse=later != "1"):
             if later and not (r["later"] == 1 or (later == "all" and r["later"])):
                 continue
             if r["status"] == "removed" or (not writer and r["status"] != "archived"):
                 continue
-            if (r["privacy"] == "local" and not who["allow_private"]) or r["added_at"] < since:
+            if (tagmod.private_doc(self.cfg, self.store, row=r, heads=heads) and not who["allow_private"]) or r["added_at"] < since:
                 continue
             if (kinds and r["kind"] not in kinds) or (cat and r["category"] != cat):
                 continue
@@ -409,7 +422,7 @@ class App:
         r = self.store.get(item_id)
         if not r or r["status"] == "removed" or (RANK.get(who["scope"], 0) < RANK["write"] and r["status"] != "archived"):
             raise KBError("没有这篇文档", 404)
-        if r["privacy"] == "local" and not who["allow_private"]:
+        if tagmod.private_doc(self.cfg, self.store, row=r) and not who["allow_private"]:
             raise KBError("这是私密文档，当前令牌没有私密权限", 403)
         found = assets.path_for(self.cfg, r, name)
         if not found:
@@ -446,7 +459,7 @@ class App:
         r = self.store.get(item_id)
         if not r or r["status"] == "removed":
             raise KBError("没有这篇文档", 404)
-        if r["privacy"] == "local" and not who["allow_private"]:
+        if tagmod.private_doc(self.cfg, self.store, row=r) and not who["allow_private"]:
             raise KBError("这是私密文档，当前令牌没有私密权限", 403)
         return manage.item_version(self.cfg, self.store, r["id"], ts) if ts else manage.item_versions(self.cfg, self.store, r["id"])
 
@@ -458,7 +471,7 @@ class App:
         r = self.store.get(item_id)
         if not r or r["status"] == "removed":
             raise KBError("没有这篇文档", 404)
-        if r["privacy"] == "local" and not who["allow_private"]:
+        if tagmod.private_doc(self.cfg, self.store, row=r) and not who["allow_private"]:
             raise KBError("这是私密文档，当前令牌没有私密权限", 403)
         if method == "GET":
             return webadmin.item_detail(self, who, r["id"])
@@ -859,7 +872,7 @@ class App:
         try:
             from . import backup
             if backup.due(self.cfg, self.store):
-                print(f"[backup] {backup.create(self.cfg, self.store)['message']}", file=sys.stderr, flush=True)
+                print(f"[backup] {backup.create(self.cfg, self.store, lock=self.writing)['message']}", file=sys.stderr, flush=True)
         except Exception as e:
             print(f"[backup] 自动备份失败：{e}", file=sys.stderr, flush=True)
         try:
@@ -942,6 +955,13 @@ class App:
                 res = mirror.publish(self.cfg, self.store)
             self.store.queue_update(qid, json.dumps({"rc": 0, "message": res["message"]}, ensure_ascii=False), "done")
             return
+        if kind == "backup":                       # 写入锁只在拍快照、列清单时拿一下，打包不挡别的写入（T80）
+            from . import backup
+            res = backup.create(self.cfg, self.store, lock=self.writing)
+            bad = res.get("verified") is False              # 验证没过：任务记为失败，包留着
+            self.store.queue_update(qid, json.dumps({"rc": 1 if bad else 0, "message": res["message"]}, ensure_ascii=False),
+                                    "failed" if bad else "done")
+            return
         with self.writing():
             if kind == "add":
                 pre, pf = None, o.get("prefetched_file")
@@ -973,12 +993,6 @@ class App:
                 self.store.queue_update(qid, json.dumps({"rc": rc}), "done" if rc == 0 else "failed")
                 if ns.touched:
                     self.schedule_sync()
-            elif kind == "backup":
-                from . import backup
-                res = backup.create(self.cfg, self.store)
-                bad = res.get("verified") is False              # 验证没过：任务记为失败，包留着
-                self.store.queue_update(qid, json.dumps({"rc": 1 if bad else 0, "message": res["message"]}, ensure_ascii=False),
-                                        "failed" if bad else "done")
             else:
                 self.store.queue_update(qid, json.dumps({"error": f"未知的任务类型 {kind}"}), "failed")
 

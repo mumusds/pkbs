@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from . import convert, fetch, similar
 from .config import Config
-from .pipeline import EXCERPT_MARK, Options, process_source, read_frontmatter, update_frontmatter
+from .pipeline import EXCERPT_MARK, Options, outside_lock, process_source, read_frontmatter, update_frontmatter
 from .store import Store
 
 CTYPE = {".html": "text/html; charset=utf-8", ".pdf": "application/pdf", ".md": "text/markdown", ".txt": "text/plain"}
@@ -49,9 +49,19 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
     meta, _ = read_frontmatter(doc)
     private = r["privacy"] == "local"
     today = datetime.date.today().isoformat()
+    got: Any = None
+    err: Exception | None = None
     try:
-        data, final, ctype, via = fetch.fetch(url, cfg["fetch"], cfg["pipeline"]["fetch_timeout"],
-                                              allow_third_party=not private)
+        with outside_lock():                     # 抓网页时不拿着写入锁（T80）
+            got = fetch.fetch(url, cfg["fetch"], cfg["pipeline"]["fetch_timeout"], allow_third_party=not private)
+    except Exception as e:
+        err = e
+    if not doc.is_file():                        # 让出锁的那一会儿被删了、挪走了
+        return {"result": "skipped", "message": "文档文件不在了"}
+    try:
+        if err is not None:
+            raise err
+        data, final, ctype, via = got
     except fetch.FetchGone as e:
         store.set_fields(r["id"], checked_at=time.time())
         if not meta.get("link_dead"):

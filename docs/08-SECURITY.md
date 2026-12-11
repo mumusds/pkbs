@@ -382,6 +382,8 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 ---
 
+**私密的判断只有一处**（T80，`tags.private_doc`）：文档头部和状态库任何一边写着私密，就按私密对待。两边会不一样（手改了头部、恢复了旧备份、处理到一半断了）；以前读文档只看文件在哪个检索目录、列表只看状态库、排行只看头部，另一边的“私密”就漏了。现在读取（`search.read`）、图片、旧版本、条目详情、最近存的、项目和网址排行、相关文档都走它。`kb doctor --layers` 会报两边不一样的，`kb doctor --fix` 一律改成私密。镜像客户端没有状态库，只看头部。
+
 ## 5. 敏感信息扫描
 
 `kb/sensitive.py`。全部是本机的正则规则，不调用模型。

@@ -470,6 +470,7 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
     """把文档 ID、相对路径或 qmd:// 路径解析成索引目录里的文件。返回 (文件, 是否私密)。"""
     ready, ready_private = cfg.path("ready"), cfg.path("ready_private")
     rel: str | None = None
+    row = None
     if re.fullmatch(r"[0-9a-f]{4,10}", ref) and cfg.mirror:
         hits = [v for k, v in cfg.mirror_ids.items() if k.startswith(ref)]
         if len(hits) > 1:
@@ -490,6 +491,10 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
     for base, private in ((ready, False), (ready_private, True)):
         p = (base / rel).resolve()
         if base in p.parents and p.is_file():
+            if not private and not cfg.mirror and store is not None:
+                # 文件在不带私密的那个目录里，但头部或状态库说它是私密的（还没同步、手改过）：按私密算（T80）
+                from . import tags as tagmod
+                private = tagmod.private_doc(cfg, store, row=row, rel=rel)
             return p, private
     raise KBError(f"找不到文档 {ref}。" + ("镜像里没有它：先运行 kb pull；私密文档不在镜像里" if cfg.mirror
                                        else "如果刚入库，先运行 kb sync"), 404)
@@ -521,7 +526,8 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
         count = card_end - start + 1
     count = max(1, count if whole else min(count, 2000))      # 读全文时不截断
     end = min(total, start + count - 1)
-    rel = path.relative_to(cfg.path("ready_private") if private else cfg.path("ready")).as_posix()
+    in_private = cfg.path("ready_private") in path.parents      # 私密不只看文件在哪个目录（T80），所以这里按实际所在的目录算
+    rel = path.relative_to(cfg.path("ready_private") if in_private else cfg.path("ready")).as_posix()
     log_query(cfg, {"device": device, "read": "", "private": True} if private else     # 私密文档不记路径（T58）
               {"device": device, "read": rel, "lines": [start, end]})
     out = {"ref": rel, "private": private, "start": start, "end": end, "total": total, "card_lines": card_end,

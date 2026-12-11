@@ -58,7 +58,7 @@
 | `eval-last.json` | 上一次评测的结果 | `kb/evalset.py` | 否 |
 | `mirror/` | 中心机上镜像仓库的工作副本（`[git] dir`） | `mirror.publish` | 否 |
 | `mirror-state.json` | 镜像客户端：`{pulled_at, tried_at, commit, indexed, embedded}` | `mirror.pull` | — |
-| `tags.json`〔T7〕 | 标签索引（头部索引）的缓存：`{"version": 2, "files": {"<相对路径>": {mtime_ns, size, tagged, id, title, category, privacy, tags, tags_by, tags_at, captured_at, …}}}`，完整形状见 8.3。事实来源是各文档头部，这个文件删了会重建 | `tags.load_index` | 否 |
+| `tags.json`〔T7〕 | 标签索引（头部索引）的缓存：`{"version": 2, "files": {"<相对路径>": {mtime_ns, size, ino, tagged, id, title, category, privacy, tags, tags_by, tags_at, captured_at, …}}}`，完整形状见 8.3。事实来源是各文档头部，这个文件删了会重建。判断一个文件变没变看修改时间、大小和 inode 三样（`ino` 是 T80 加的：同一秒里改了头部、大小又一样时前两样看不出来；旧缓存没有这一项，第一次全部重读） | `tags.load_index` | 否 |
 
 日志超过 `[serve] keep_logs_mb` 时只留后一半（`manage.cleanup`）。
 
@@ -623,7 +623,7 @@ CREATE TABLE vault_items (
 | `later` | 待看标记（4.3） |
 | `device` | 提交它的令牌名；命令行入库的是 `NULL`。被拦下的内容只有提交者和管理员能处理（`server.App.release`） |
 
-注意 `upsert` 是 `INSERT OR REPLACE` 整行替换：调用方没给的列会被置成 `NULL`（`added_at` `simhash` `checked_at` `later` `device` 例外，会沿用旧值）。所以管理操作都写成 `store.upsert(**{**dict(r), …})`。
+注意 `upsert` 是 `INSERT OR REPLACE` 整行替换：调用方没给的列会被置成 `NULL`（`added_at` `simhash` `checked_at` `later` `device` 例外，会沿用旧值）。〔T80〕“读旧值、写新行”在一个 `BEGIN IMMEDIATE` 事务里。只改几列的用 `Store.patch(id, **列)`：别的列不动，`updated_at` 记成现在，没有这一行时返回 `False`；能改的列是 `status category privacy title doc_path reasons error content_sha kind simhash checked_at later device`。管理操作（丢弃、删除、挪分类、改标题、确认入库、从回收站放回、仓库失效）都用它——以前写成 `store.upsert(**{**dict(r), …})`，读出这一行和写回去之间别处改的列（比如 `kb recent --done` 标的已读）会被旧值盖掉。
 
 **`meta`**：键值对，值是字符串（多为 JSON）。
 

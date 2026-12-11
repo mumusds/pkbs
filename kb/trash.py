@@ -164,8 +164,8 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
             vdir.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(d / "versions"), str(vdir))
     rel = dest.relative_to(cfg.root.resolve()).as_posix()
-    store.upsert(**{**dict(row), "status": status, "doc_path": rel, "category": category or None,
-                    "privacy": info.get("privacy") or row["privacy"], "reasons": reasons, "error": None})
+    store.patch(item_id, status=status, doc_path=rel, category=category or None,
+                privacy=info.get("privacy") or row["privacy"], reasons=reasons, error=None)
     store.set_fields(item_id, later=int(info.get("later") or 0))
     shutil.rmtree(d, ignore_errors=True)
     message = (f"已放回 {category} 分类。索引约 60 秒后更新，之后就能搜到" if status == "archived" and category[:1] != "_"

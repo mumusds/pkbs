@@ -19,6 +19,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from . import assets, codeblocks, convert, fetch, github, linklist, sensitive, similar, usage
@@ -313,16 +314,81 @@ _KEYED: dict[str, list] = {}                 # 键 -> [锁, 有几个线程在�
 _KEYED_GUARD = threading.Lock()
 
 
+# ---- 写入锁在慢的那几步让出去（T80）----
+# 抓网页、调模型一次要几秒到几分钟。整段拿着写入锁的话，这期间网页上点“确认”“删除”、另一个终端里的命令都得等。
+# 拿锁的人（manage.write_lock、kb serve 的 writing）把“放开 / 再拿回来”登记在这里，慢的那几步包在 outside_lock() 里。
+# 只对拿锁的那个线程有效：kb add 的工作线程没有登记，行为和以前一样。
+_LOCKS = threading.local()
+
+
+@contextlib.contextmanager
+def lock_hooks(release: Callable[[], None], acquire: Callable[[], None]) -> Iterator[None]:
+    hooks = getattr(_LOCKS, "hooks", None)
+    if hooks is None:
+        hooks = _LOCKS.hooks = []
+    hooks.append((release, acquire))
+    try:
+        yield
+    finally:
+        hooks.remove((release, acquire))
+
+
+@contextlib.contextmanager
+def outside_lock() -> Iterator[None]:
+    """里面的代码不拿写入锁跑；出来时锁已经拿回来了。没人登记、或者已经在锁外面时什么都不做。
+    回来之后，进去之前从状态库读到的东西可能已经过时：要写之前先核对（见 _process_locked 里的 settle）。"""
+    hooks = list(getattr(_LOCKS, "hooks", ()))
+    if not hooks or getattr(_LOCKS, "out", False):
+        yield
+        return
+    _LOCKS.out = True
+    try:
+        for release, _ in reversed(hooks):
+            release()
+        _LOCKS.yielded = True
+        try:
+            yield
+        finally:
+            for _, acquire in hooks:
+                acquire()
+    finally:
+        _LOCKS.out = False
+
+
+@contextlib.contextmanager
+def holding_lock() -> Iterator[None]:
+    """里面的 outside_lock() 都不让锁（重做一遍时用：这一遍从头到尾拿着）。"""
+    was = getattr(_LOCKS, "out", False)
+    _LOCKS.out = True
+    try:
+        yield
+    finally:
+        _LOCKS.out = was
+
+
+class _Stale(Exception):
+    """让出锁的那一会儿，这一条被别人改了：从头再做一遍。"""
+
+
+def _stamp(row: Any) -> tuple[Any, ...] | None:
+    return (row["status"], row["doc_path"], row["updated_at"], row["content_sha"], row["privacy"]) if row else None
+
+
 @contextlib.contextmanager
 def keyed_lock(key: str):
     """进程里按键互斥：同一个来源、同样内容的两份，一个处理完另一个才开始（kb add 默认 4 个线程，T77）。
-    别的进程由写入锁挡着。同一个线程可以重进。"""
+    同一个线程可以重进。要等别人时先把写入锁让出去（T80）：对方可能正等着拿回写入锁，拿着写入锁等它就卡死了。"""
     with _KEYED_GUARD:
         slot = _KEYED.setdefault(key, [threading.RLock(), 0])
         slot[1] += 1
     try:
-        with slot[0]:
+        if not slot[0].acquire(blocking=False):
+            with outside_lock():
+                slot[0].acquire()
+        try:
             yield
+        finally:
+            slot[0].release()
     finally:
         with _KEYED_GUARD:
             slot[1] -= 1
@@ -511,6 +577,20 @@ def topic_tags(topics: Any) -> list[str]:
     return [str(t) for t in topics or () if not linklist.generic_topic(str(t))]
 
 
+def doc_file(base: Path, title: str, item_id: str) -> Path:
+    """文档的文件名：标题-ID 前 6 位.md。这个名字已经被另一篇文档占着时（标题一样、ID 前 6 位也一样）用完整的 ID，
+    不把人家的文件盖掉（T80）。"""
+    path = base / f"{slugify(title)}-{item_id[:6]}.md"
+    if path.is_file():
+        try:
+            owner = str(read_frontmatter(path)[0].get("id") or "")
+        except (OSError, UnicodeDecodeError, ValueError):
+            owner = ""
+        if owner and owner != item_id:
+            return base / f"{slugify(title)}-{item_id}.md"
+    return path
+
+
 def _drop_old_doc(cfg: Config, existing: Any, doc_path: Path) -> None:
     """文档换了路径（标题或分类变了）：新文件写好、状态库改好之后才删旧的（T55）。
     中间断了，最多多出一个旧文件；不会出现状态库指着一个已经删掉的文件。"""
@@ -688,7 +768,7 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
             meta["review_reasons"] = [why]
     base = cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
-    doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
+    doc_path = doc_file(base, title, item_id)
     write_atomic(doc_path, render_doc(meta, body))
     rel = doc_path.relative_to(cfg.root).as_posix()
     # 在用户决定之前按私密对待：没有私密权限的令牌看不到它的正文
@@ -852,7 +932,14 @@ def _process_source(cfg: Config, store: Store, source: str, opts: Options) -> di
     """同一个来源、同样内容的排队做：查重是“先查再写”，中间隔着模型调用，不排队就会两份都入库（T77）。"""
     with contextlib.ExitStack() as held:
         held.enter_context(keyed_lock("src:" + source_key(source, opts)[0]))
-        return _process_locked(cfg, store, source, opts, held)
+        _LOCKS.yielded = False
+        try:
+            return _process_locked(cfg, store, source, opts, held)
+        except _Stale:
+            # 抓取、调模型时让出了写入锁，回来发现这一条被别人动过（删了、改了、另一个进程也处理了它）：
+            # 手里那份“以前是什么样”已经不对，从头再做一遍，这一遍不让锁（T80）
+            with holding_lock():
+                return _process_locked(cfg, store, source, opts, held)
 
 
 def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held: contextlib.ExitStack) -> dict[str, Any]:
@@ -863,6 +950,12 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     result: dict[str, Any] = {"id": item_id, "source": source}
     existing = store.get(item_id)
     before = _existing_meta(cfg, existing)
+    stamp = _stamp(existing)
+
+    def settle() -> None:
+        """要写之前：中途让出过写入锁的话，核对这一条还是不是开始时读到的样子。"""
+        if getattr(_LOCKS, "yielded", False) and _stamp(store.get(item_id)) != stamp:
+            raise _Stale()
 
     if opts.category and opts.category not in cfg.categories:
         raise RuntimeError(f"分类 {opts.category!r} 不在 kb.toml 的分类表里")
@@ -897,6 +990,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
 
     def park_private() -> dict[str, Any]:
         """私密内容而没有本地模型：停下，什么都不外发。"""
+        settle()
         if existing and existing["status"] in ("archived", "review"):
             # 已经入库的私密文档：库里那份不动（不然状态库里就找不到它了），等本地模型可用了再处理
             return {**result, "status": "blocked_private", "private": True,
@@ -915,33 +1009,35 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     vfn = vision if vision_llm else None
     pcfg = cfg["pipeline"]
     try:
-        if repo:
-            owner, name, ref, sub = repo
-            facts = github.repo_facts(cfg["github"], cfg["fetch"], owner, name, pcfg["stale_days"])
-            text = github.readme(cfg["github"], cfg["fetch"], owner, name, ref, sub)
-            notes = [] if text.strip() else ["仓库没有 README，正文只有仓库简介"]
-            body = text.strip() or (facts["repo_description"] or f"{facts['repo']}（没有简介）")
-            conv = convert.Converted(
-                "repo", body, title=facts["repo"] + (f"/{sub}" if sub else ""), source_url=key, site="GitHub",
-                raw=(json.dumps(facts, ensure_ascii=False, indent=1) + "\n\n" + text).encode("utf-8"),
-                raw_ext=".md", notes=notes,
-                extra={k: facts[k] for k in ("repo", "repo_description", "stars", "language", "license",
-                                              "pushed_at", "archived", "stale", "homepage", "refreshed_at")})
-            conv.extra["repo_topics"] = facts["topics"]
-            if sub:
-                conv.extra["repo_path"] = sub
-        elif is_url:
-            def fetcher(u: str) -> tuple[bytes, str, str, str]:
-                if opts.prefetched is not None:
-                    return opts.prefetched, u, "text/html; charset=utf-8", "direct"
-                return fetch.fetch(u, cfg["fetch"], pcfg["fetch_timeout"], allow_third_party=not pre_private)
-            conv = convert.convert_url(source, cfg.path("state").parent / f"tmp-{item_id}", pcfg["fetch_timeout"],
-                                       vfn, pcfg["max_vision_pages"], fetcher=fetcher,
-                                       normalized=opts.code_normalized and opts.prefetched is not None)
-        else:
-            conv = (None if opts.force else cached_image(cfg, fpath)) or convert.convert_file(fpath, vfn, pcfg["max_vision_pages"])
+        with outside_lock():               # 抓取、转换（可能要识图）不拿着写入锁做
+            if repo:
+                owner, name, ref, sub = repo
+                facts = github.repo_facts(cfg["github"], cfg["fetch"], owner, name, pcfg["stale_days"])
+                text = github.readme(cfg["github"], cfg["fetch"], owner, name, ref, sub)
+                notes = [] if text.strip() else ["仓库没有 README，正文只有仓库简介"]
+                body = text.strip() or (facts["repo_description"] or f"{facts['repo']}（没有简介）")
+                conv = convert.Converted(
+                    "repo", body, title=facts["repo"] + (f"/{sub}" if sub else ""), source_url=key, site="GitHub",
+                    raw=(json.dumps(facts, ensure_ascii=False, indent=1) + "\n\n" + text).encode("utf-8"),
+                    raw_ext=".md", notes=notes,
+                    extra={k: facts[k] for k in ("repo", "repo_description", "stars", "language", "license",
+                                                  "pushed_at", "archived", "stale", "homepage", "refreshed_at")})
+                conv.extra["repo_topics"] = facts["topics"]
+                if sub:
+                    conv.extra["repo_path"] = sub
+            elif is_url:
+                def fetcher(u: str) -> tuple[bytes, str, str, str]:
+                    if opts.prefetched is not None:
+                        return opts.prefetched, u, "text/html; charset=utf-8", "direct"
+                    return fetch.fetch(u, cfg["fetch"], pcfg["fetch_timeout"], allow_third_party=not pre_private)
+                conv = convert.convert_url(source, cfg.path("state").parent / f"tmp-{item_id}", pcfg["fetch_timeout"],
+                                           vfn, pcfg["max_vision_pages"], fetcher=fetcher,
+                                           normalized=opts.code_normalized and opts.prefetched is not None)
+            else:
+                conv = (None if opts.force else cached_image(cfg, fpath)) or convert.convert_file(fpath, vfn, pcfg["max_vision_pages"])
     except (fetch.FetchGone, fetch.FetchBlocked) as e:
         gone = isinstance(e, fetch.FetchGone)
+        settle()
         if existing and existing["status"] in ("archived", "review"):
             # 以前抓到过：保留已有的文档，不让一次失败的重抓覆盖它（原文被删除时，库里这份更有价值）
             return {**result, "status": "gone" if gone else "failed",
@@ -955,6 +1051,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         return {**result, "status": "gone", "error": str(e)}
     except convert.NeedsVision as e:
         # 只许本地识图而本地没有识图模型：搁置，不发给外部模型
+        settle()
         held = pre_private or (vision_llm is None and (route == "local" or vision_local_only(cfg)))
         status = "blocked_private" if held else "failed"
         msg = str(e) + ("；图片只允许交给本地模型，而本地模型没有配置 vision_model，没有发给任何外部接口" if held and not pre_private else "")
@@ -986,7 +1083,8 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     src_file, extract_file, layer_notes = save_layers(cfg, conv, sha, opts.force)
     saved_images = 0
     if conv.kind in ("web", "html") and conv.raw_ext == ".html":           # 正文图片存到本地；失败不影响入库
-        saved_images, _, image_notes = assets.localize(cfg, conv.markdown, conv.source_url, src_file, pre_private)
+        with outside_lock():                                              # 要下载图片
+            saved_images, _, image_notes = assets.localize(cfg, conv.markdown, conv.source_url, src_file, pre_private)
         layer_notes += image_notes
     body = conv.markdown.strip()
     reasons: list[str] = list(conv.notes)
@@ -1010,6 +1108,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
             if again:
                 remembered.append(f"按上次的选择打了码 {redacted} 处")
         elif hits:
+            settle()
             return _hold_sensitive(cfg, store, result, key, existing, conv, sha, body, hits, opts,
                                    key if is_url else Path(source).stem, allowed)
     base_code = codeblocks.hashes(body)       # 清洗前每个代码块的哈希。取在打码之后：打码可能改到代码里的密钥
@@ -1042,7 +1141,8 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         user = (f"【分类表】\n{cats}\n{hint}\n{tag_hint}【来源】{conv.source_url or Path(source).name}\n"
                 f"【转换器给出的标题】{conv.title or '（无）'}\n\n【正文段落】\n"
                 f"{block_listing(blocks, listing_budget, analyzer.max_input_chars)}")
-        a = analyzer.chat_json(ANALYZE_SYSTEM, user)
+        with outside_lock():
+            a = analyzer.chat_json(ANALYZE_SYSTEM, user)
         if not isinstance(a, dict):
             a = {}
 
@@ -1051,8 +1151,9 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     if analyzer is not None:
         pieces = unseen_pieces(blocks, *plan_listing(blocks, listing_budget, analyzer.max_input_chars))
         if pieces:
-            model_extra, rest_notes = check_injection_rest(analyzer, pieces, listing_budget,
-                                                           int(pcfg.get("injection_batches", 8)))
+            with outside_lock():
+                model_extra, rest_notes = check_injection_rest(analyzer, pieces, listing_budget,
+                                                               int(pcfg.get("injection_batches", 8)))
             notes += rest_notes
     cleaned = clean_blocks(blocks, body, a, base_code, pcfg["max_drop_ratio"], model_extra)
     clean_body, suspicious, promoted = cleaned.body, cleaned.suspicious, cleaned.promoted
@@ -1112,6 +1213,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         reasons.append("注意：该分类设为仅本地处理，但分类这一步已使用外部模型（未配置本地模型）")
 
     # ---- 归档 ----
+    settle()
     status = "review" if blocking else "archived"
     kind = conv.kind
     trust = opts.trust or ("external" if conv.source_url else cfg["trust"].get(kind, "external"))
@@ -1134,7 +1236,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     reasons += inherit(cfg, existing, meta, opts, tag_index, user_tags, model_tags)
     base = cfg.path("library") / category if status == "archived" else cfg.path("review")
     base.mkdir(parents=True, exist_ok=True)
-    doc_path = base / f"{slugify(title)}-{item_id[:6]}.md"
+    doc_path = doc_file(base, title, item_id)
     write_atomic(doc_path, render_doc(meta, clean_body))
 
     rel = doc_path.relative_to(cfg.root).as_posix()

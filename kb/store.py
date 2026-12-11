@@ -76,6 +76,9 @@ SCHEMA_VERSION = MIGRATIONS[-1][0]
 # 状态：archived 已入库 | review 待人工确认 | blocked_private 私密且无本地模型，未处理 | blocked_sensitive 含敏感信息被拦下，等用户决定
 #       failed 失败 | gone 原链接已失效 | rejected 用户丢弃 | removed 用户删除 | duplicate、unchanged 只出现在处理结果里，不入库
 
+PATCHABLE = {"status", "category", "privacy", "title", "doc_path", "reasons", "error", "content_sha", "kind", "simhash",
+             "checked_at", "later", "device"}
+
 
 class Store:
     def __init__(self, path: Path) -> None:
@@ -165,17 +168,42 @@ class Store:
                 "SELECT * FROM items WHERE content_sha = ? AND status IN ('archived','review')", (sha,)).fetchone()
 
     def upsert(self, **f) -> None:
+        """写一整行。没给的列清空，只有入库时间、指纹、检查时间、待看、提交者沿用旧值。
+        “读旧值、写新行”在一个事务里（T80）：以前两步之间别的进程改了待看标记，会被这里拿旧值盖回去。
+        只想改几列的用 patch。"""
         now = time.time()
         with self._lock:
-            old = self._db.execute("SELECT added_at, simhash, checked_at, later, device FROM items WHERE id = ?", (f["id"],)).fetchone()
-            row = {"category": None, "privacy": None, "title": None, "doc_path": None, "reasons": None,
-                   "error": None, "simhash": old["simhash"] if old else None,
-                   "checked_at": old["checked_at"] if old else None, "later": old["later"] if old else None,
-                   "device": old["device"] if old else None, **f, "added_at": old["added_at"] if old else now, "updated_at": now}
-            cols = ", ".join(row)
-            self._db.execute(f"INSERT OR REPLACE INTO items ({cols}) VALUES ({', '.join('?' * len(row))})",
-                             tuple(row.values()))
+            mine = not self._db.in_transaction       # 调用方自己开着事务成批写时（造测试库的脚本），并进它那一个
+            if mine:
+                self._db.execute("BEGIN IMMEDIATE")
+            try:
+                old = self._db.execute("SELECT added_at, simhash, checked_at, later, device FROM items WHERE id = ?", (f["id"],)).fetchone()
+                row = {"category": None, "privacy": None, "title": None, "doc_path": None, "reasons": None,
+                       "error": None, "simhash": old["simhash"] if old else None,
+                       "checked_at": old["checked_at"] if old else None, "later": old["later"] if old else None,
+                       "device": old["device"] if old else None, **f, "added_at": old["added_at"] if old else now, "updated_at": now}
+                cols = ", ".join(row)
+                self._db.execute(f"INSERT OR REPLACE INTO items ({cols}) VALUES ({', '.join('?' * len(row))})",
+                                 tuple(row.values()))
+                self._db.commit()
+            except BaseException:
+                if mine:
+                    self._db.rollback()
+                raise
+
+    def patch(self, item_id: str, **fields) -> bool:
+        """只改给了的几列，别的列不动；更新时间记成现在。没有这一行时返回 False（T80）。
+        以前这类改动是“读出整行、改几项、整行写回”，读和写之间别处的改动（比如标成已读）会丢。"""
+        if not fields:
+            return False
+        bad = set(fields) - PATCHABLE
+        if bad:
+            raise ValueError(f"不能这样改的列：{', '.join(sorted(bad))}")
+        with self._lock:
+            cur = self._db.execute(f"UPDATE items SET {', '.join(k + ' = ?' for k in fields)}, updated_at = ? WHERE id = ?",
+                                   (*fields.values(), time.time(), item_id))
             self._db.commit()
+            return cur.rowcount > 0
 
     # ---- 保险箱（只有密文）----
     def vault_keys(self) -> sqlite3.Row | None:

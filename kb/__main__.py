@@ -19,7 +19,7 @@ from pathlib import Path
 from . import __version__, client, convert, fetch, github, linklist, search
 from .config import Config, find_config, private_dir, private_file
 from .linklist import LinkList
-from .pipeline import (SUSPECT_END, SUSPECT_START, Options, merge_note, private_by_rule, process_source, read_frontmatter,
+from .pipeline import (SUSPECT_END, SUSPECT_START, Options, merge_note, outside_lock, private_by_rule, process_source, read_frontmatter,
                        render_doc, slugify, update_frontmatter)
 from . import usage
 from .manage import write_lock
@@ -1261,9 +1261,12 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             changed += res["status"] in ("archived", "review")
             continue
         try:
-            f = github.repo_facts(cfg["github"], cfg["fetch"], parsed[0], parsed[1], cfg["pipeline"]["stale_days"])
+            with outside_lock():                 # 问 GitHub 时不拿着写入锁：一个仓库拿一次，只在改文件时拿（T80）
+                f = github.repo_facts(cfg["github"], cfg["fetch"], parsed[0], parsed[1], cfg["pipeline"]["stale_days"])
         except fetch.FetchGone as e:
-            store.upsert(**{**dict(r), "status": "gone", "error": str(e)})
+            if not path.is_file():
+                continue
+            store.patch(r["id"], status="gone", error=str(e))
             update_frontmatter(path, {"status": "deprecated", "gone": True})
             attention.append(f"{r['title']}：仓库已不存在")
             continue
@@ -1272,6 +1275,8 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             print(f"  [{i}/{len(rows)}] 失败 {r['title']}: {e}", file=sys.stderr)
             if isinstance(e, fetch.FetchBlocked):
                 break                      # 接口次数用完，后面的也不会成功
+            continue
+        if not path.is_file():                   # 让出锁的那一会儿被删了、挪走了
             continue
         old, _ = read_frontmatter(path)
         new = {k: f[k] for k in ("stars", "pushed_at", "archived", "stale", "language", "license")}

@@ -1,7 +1,10 @@
-"""`kb doctor --fix`（T67）：只做两件事，做了什么逐条打印。
+"""`kb doctor --fix`（T67、T80）：做三件事，做了什么逐条打印。
 
   - 权限：把 `.kb/`（状态目录）和备份包收紧到只给属主。T58 之后新建的已经是这样，这里管旧库。
   - 旧原因：T62 之前写下的拦下原因里，密码露前 4 个字符和后 2 个；换成现在的写法（只露第 1 个）。只在中心机上做。
+
+  - 对账（T80）：文档文件的头部和状态库对不上的，能修的修（以文件头部为准补状态库；私密两边不一样时一律取私密），
+    修不了的列出来。不删文件，不挪文件。
 
 不碰知识库目录本身和 `raw_mds/` 这些：用户可能有意共享给 Git 或别的用户。不重新扫原件，只改已经写下的文字。
 """
@@ -10,8 +13,9 @@ from __future__ import annotations
 import os
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import sensitive
 from .config import Config
@@ -127,6 +131,142 @@ def fix_perms(cfg: Config, backups: Path) -> tuple[list[str], list[str]]:
     return done, skipped
 
 
+@dataclass
+class Issue:
+    """文件和状态库对不上的一处。fix 是修它的函数（没有就是修不了，advice 写该怎么办）。"""
+    kind: str                 # no_record / no_file / deleted_but_file / two_files / path / title / category / privacy / status / id
+    where: str                # 文档的相对路径，或者状态库里的 ID
+    msg: str
+    advice: str = ""
+    fix: Callable[[], None] | None = None
+
+
+_LIVE = ("archived", "review", "blocked_sensitive", "gone")
+_DELETED = ("removed", "rejected")
+_STATUS_TEXT = {"archived": "已入库", "review": "待确认", "blocked_sensitive": "被拦下", "gone": "原链接失效", "removed": "已删除",
+                "rejected": "已丢弃", "failed": "失败", "blocked_private": "私密未处理"}
+
+
+def _guess_key(meta: dict[str, Any], item_id: str) -> str:
+    """状态库里没有这一条时，它的来源标识是什么。文档 ID 是来源标识的哈希前 10 位：猜出来的要对得上才用。"""
+    import hashlib
+    from . import convert, github
+    url = str(meta.get("source_url") or "")
+    for key in ([github.canonical(url) or convert.canonical_url(url)] if url.startswith("http") else []) + [f"memo:{item_id}"]:
+        if key and hashlib.sha256(key.encode("utf-8")).hexdigest()[:10] == item_id:
+            return key
+    return f"recovered:{item_id}"
+
+
+def audit(cfg: Config, store: Any, missing_archived: bool = True) -> tuple[list[Issue], int]:
+    """文档文件（raw_mds/ 和 review/ 下的 .md）和状态库逐项对一遍。返回 (对不上的, 查了几个文件)。只读。
+    missing_archived=False 时不报“已入库的记录没有文件”（kb doctor 的四层核对已经报了）。"""
+    from . import tags as tagmod
+    from .pipeline import read_frontmatter, update_frontmatter
+    out: list[Issue] = []
+    root = cfg.root.resolve()
+    lib, review = cfg.path("library").resolve(), cfg.path("review").resolve()
+    rows = {r["id"]: r for r in store.list()}
+    seen: dict[str, str] = {}
+    files = 0
+    for base, in_lib in ((lib, True), (review, False)):
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.md")):
+            if not path.is_file() or path.name.endswith(".tmp"):
+                continue
+            rel = path.relative_to(root).as_posix()
+            folder = path.relative_to(base).parts[0] if in_lib and len(path.relative_to(base).parts) > 1 else ""
+            try:
+                meta = read_frontmatter(path)[0]
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue                                   # 读不出来的由四层核对去报
+            doc_id = str(meta.get("id") or "")
+            if not doc_id or folder in tagmod.SKIP_DIRS and doc_id not in rows:
+                continue                                   # 手放进来的文件、清单文档：本来就没有记录
+            files += 1
+            if doc_id in seen and seen[doc_id] != rel:
+                out.append(Issue("two_files", rel, f"和 {seen[doc_id]} 是同一个 ID（{doc_id}）",
+                                 "留哪一个自己定：把不要的那个文件删掉，再运行 kb doctor --fix"))
+                continue
+            seen[doc_id] = rel
+            want = "archived" if in_lib else ("blocked_sensitive" if meta.get("held") else "review")
+            head_private = str(meta.get("privacy") or "external") == "local"
+            title = str(meta.get("title") or "")
+            row = rows.get(doc_id)
+            if row is None:
+                def add(doc_id=doc_id, meta=meta, rel=rel, want=want, folder=folder, title=title, head_private=head_private) -> None:
+                    store.upsert(id=doc_id, source_key=_guess_key(meta, doc_id), content_sha=str(meta.get("content_sha256") or ""),
+                                 kind=str(meta.get("source_type") or "?"), status=want,
+                                 category=(folder or str(meta.get("category") or "") or None) if want == "archived" else None,
+                                 privacy="local" if head_private or want == "blocked_sensitive" else "external", title=title, doc_path=rel)
+                out.append(Issue("no_record", rel, "有文件，状态库里没有这一条", fix=add))
+                continue
+            if row["status"] in _DELETED:
+                out.append(Issue("deleted_but_file", rel, f"状态库里是“{_STATUS_TEXT[row['status']]}”，文件却还在",
+                                 "还要它：kb add --force 重新入库；不要了：把这个文件删掉"))
+                continue
+            if row["doc_path"] != rel:
+                other = root / row["doc_path"] if row["doc_path"] else None
+                if other is not None and other.is_file():
+                    out.append(Issue("two_files", rel, f"状态库里这个 ID（{doc_id}）登记的是另一个文件 {row['doc_path']}，两个文件都在",
+                                     "留哪一个自己定：把不要的那个文件删掉，再运行 kb doctor --fix"))
+                    seen[doc_id] = row["doc_path"]
+                    continue
+                out.append(Issue("path", rel, f"状态库里登记的路径是 {row['doc_path'] or '（空）'}，文件实际在这里",
+                                 fix=lambda doc_id=doc_id, rel=rel: store.patch(doc_id, doc_path=rel)))
+            if row["status"] != want and not (in_lib and row["status"] == "gone"):
+                was = _STATUS_TEXT.get(row["status"], row["status"])
+                if row["status"] in _LIVE:
+                    out.append(Issue("status", rel, f"状态库里是“{was}”，文件在{'文档目录' if in_lib else '待确认目录'}里",
+                                     fix=lambda doc_id=doc_id, want=want: store.patch(doc_id, status=want)))
+                else:
+                    out.append(Issue("status", rel, f"状态库里是“{was}”，文件却在{'文档目录' if in_lib else '待确认目录'}里",
+                                     "还要它：kb add --force 重新入库；不要了：把这个文件删掉"))
+            if title and title != (row["title"] or ""):
+                out.append(Issue("title", rel, f"标题不一样：头部是《{title}》，状态库是《{row['title'] or ''}》",
+                                 fix=lambda doc_id=doc_id, title=title: store.patch(doc_id, title=title)))
+            if in_lib and folder and not folder.startswith("_"):
+                head_cat = str(meta.get("category") or "")
+                if head_cat and head_cat != folder:
+                    out.append(Issue("category", rel, f"头部写的分类是 {head_cat}，文件却在 {folder}/ 下",
+                                     f"用 kb move {doc_id} <分类> 挪到该在的分类"))
+                elif (row["category"] or "") != folder:
+                    out.append(Issue("category", rel, f"分类不一样：文件在 {folder}/，状态库是 {row['category'] or '（空）'}",
+                                     fix=lambda doc_id=doc_id, folder=folder: store.patch(doc_id, category=folder)))
+            if head_private != (row["privacy"] == "local"):
+                def private(doc_id=doc_id, path=path) -> None:        # 两边不一样：一律取私密
+                    update_frontmatter(path, {"privacy": "local"})
+                    store.patch(doc_id, privacy="local")
+                out.append(Issue("privacy", rel, "私密标记不一样：" + ("头部是私密，状态库不是" if head_private else "状态库是私密，头部不是")
+                                 + "（在修好之前按私密对待）", fix=private))
+    for doc_id, row in rows.items():
+        if not row["doc_path"] or row["status"] not in _LIVE or (row["status"] in ("archived", "gone") and not missing_archived):
+            continue
+        if doc_id in seen and seen[doc_id] != row["doc_path"]:
+            continue                                               # 上面按“路径不一样”报过了
+        if not (root / row["doc_path"]).is_file():
+            out.append(Issue("no_file", f"{doc_id}（{row['title'] or '没有标题'}）",
+                             f"状态库里是“{_STATUS_TEXT.get(row['status'], row['status'])}”，文件 {row['doc_path']} 不在了",
+                             f"从备份里把文件拿回来，或者 kb remove {doc_id} 去掉这一条"))
+    return out, files
+
+
+def fix_records(cfg: Config, store: Any) -> tuple[list[str], list[str], int]:
+    """对账并修。返回 (修了的, 修不了的, 查了几个文件)。修完再对一遍：一处修好可能让另一处也能修（先补路径，再比标题）。"""
+    done: list[str] = []
+    for _ in range(3):
+        issues, files = audit(cfg, store)
+        todo = [i for i in issues if i.fix]
+        if not todo:
+            break
+        for i in todo:
+            i.fix()
+            done.append(f"{i.where}：{i.msg}")
+    issues, files = audit(cfg, store)
+    return done, [f"{i.where}：{i.msg}" + (f"。{i.advice}" if i.advice else "") for i in issues], files
+
+
 def _listing(tag: str, lines: list[str]) -> None:
     for x in lines[:SHOW]:
         print(f"  [{tag}] {x}")
@@ -160,4 +300,15 @@ def run(cfg: Config, store: Any) -> int:
         print(f"  换了 {r['spots']} 处（{r['items']} 条记录、{r['docs']} 篇文档的头部）。")
     if r["unsure"]:
         print(f"  [说明] 有 {r['unsure']} 处认不准是不是旧写法（密码里本来就有星号），没有动。想换的话重新处理那一篇。")
-    return 0
+    print("\n文件和状态库对账")
+    from .manage import write_lock
+    with write_lock(cfg, "kb doctor --fix", wait=120, notice=True):
+        done, left, files = fix_records(cfg, store)
+    _listing("已改", done)
+    _listing("没动", left)
+    if not done and not left:
+        print(f"  [通过] 查了 {files} 个文档文件，和状态库对得上")
+    else:
+        print(f"  查了 {files} 个文档文件：修了 {len(done)} 处" + (f"，{len(left)} 处要你来定（上面写了怎么办）" if left else "")
+              + ("。改过私密标记或分类的，运行一次 kb sync 让检索用的那份跟上。" if done else ""))
+    return 1 if left else 0

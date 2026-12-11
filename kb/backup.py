@@ -30,6 +30,9 @@ from .store import Store
 
 FORMAT = 1
 PREFIX = "kb-backup-"
+SKIPPED = "backup-skipped.json"      # 打包时已经不在了的文件（T80）；和 backup.json 一样不算进文件数，恢复时不解出来
+META = ("backup.json", SKIPPED)
+BROKEN = "这份备份不完整或已经损坏（压缩包读到一半就断了，多半是复制、下载时没传完）。先运行 kb backup --verify <文件> 看看；换一份别的备份"
 
 
 def backup_dir(cfg: Config, out: str | None = None) -> Path:
@@ -47,51 +50,100 @@ def _members(cfg: Config, with_sources: bool) -> list[Path]:
     return [p for p in out if not p.is_absolute() and (cfg.root / p).exists()]
 
 
+def _listing(cfg: Config, with_sources: bool, dest_dir: Path) -> list[tuple[Path, str, bool]]:
+    """这一刻要打进包里的东西：(路径, 包里的名字, 是不是目录)。只列名字，不读内容。
+    临时文件不要；符号链接之类也不要（恢复时不接受）；备份目录在知识库里面时，不把旧备份再打进新备份。"""
+    out: list[tuple[Path, str, bool]] = []
+
+    def wanted(p: Path) -> bool:
+        name = p.name
+        if name.endswith((".tmp", ".part", ".pyc")) or name == "__pycache__" or p.is_symlink():
+            return False
+        full = p.resolve()
+        return not (full == dest_dir or dest_dir in full.parents)
+
+    for rel in _members(cfg, with_sources):
+        top = cfg.root / rel
+        if not wanted(top):
+            continue
+        if top.is_file():
+            out.append((top, rel.as_posix(), False))
+            continue
+        if not top.is_dir():
+            continue
+        out.append((top, rel.as_posix(), True))
+        for folder, dirs, names in os.walk(top):
+            here = Path(folder)
+            dirs[:] = sorted(d for d in dirs if wanted(here / d))
+            for d in dirs:
+                out.append((here / d, (here / d).relative_to(cfg.root).as_posix(), True))
+            for n in sorted(names):
+                f = here / n
+                if wanted(f) and f.is_file():
+                    out.append((f, f.relative_to(cfg.root).as_posix(), False))
+    return out
+
+
 def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool = True,
-           keep: int | None = None, check: bool = True) -> dict[str, Any]:
-    """做一份备份。check：写完后验证一遍这个包能不能用来恢复（见 verify）；验证没过时包留着，旧备份这次不清理。"""
+           keep: int | None = None, check: bool = True, lock: Any = None) -> dict[str, Any]:
+    """做一份备份。check：写完后验证一遍这个包能不能用来恢复（见 verify）；验证没过时包留着，旧备份这次不清理。
+
+    写入锁只拿一小段（T80）：拍状态库的快照、列文件清单，这两样要对得上；打包在锁外面做，不挡入库和删改。
+    清单里的文件到打包时已经不在了（刚被删、被挪走）就跳过，记在包里的 backup-skipped.json。
+    lock 是“拿写入锁”的上下文管理器工厂；不给就用跨进程的那把（命令行）。kb serve 传它自己的 writing。"""
     dest_dir = private_dir(backup_dir(cfg, out))       # 新建的备份目录 0700（T58）
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{PREFIX}{stamp}.tar.gz"
     tmp = dest.with_name(dest.name + ".part")
     state_rel = Path(cfg["paths"]["state"])
-    counts = store.counts()
-    manifest = {"format": FORMAT, "created": time.time(), "created_text": stamp, "with_sources": with_sources,
-                "state": state_rel.as_posix(), "counts": counts,
-                "paths": {**{k: cfg["paths"][k] for k in ("library", "review", "ready", "ready_private", "sources", "versions")},
-                          "trash": (state_rel.parent / "trash").as_posix()}}
-    files = 0
+    if lock is None:
+        from .manage import write_lock
 
-    def skip(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
-        nonlocal files
-        name = Path(info.name).name
-        if name.endswith((".tmp", ".part", ".pyc")) or name == "__pycache__" or not (info.isfile() or info.isdir()):
-            return None                         # 临时文件不要；符号链接之类也不要（恢复时不接受）
-        if dest_dir == (cfg.root / info.name).resolve() or dest_dir in (cfg.root / info.name).resolve().parents:
-            return None                         # 备份目录在知识库里面时，别把旧备份再打进新备份
-        files += info.isfile()
-        return info
+        def lock() -> Any:
+            return write_lock(cfg, "kb backup", wait=300, notice=True)
+    files = 0
+    skipped: list[str] = []
 
     with tempfile.TemporaryDirectory(dir=dest_dir) as td:
         snap = Path(td) / "state.db"
-        store.backup_to(snap)                   # 用 SQLite 的在线备份取一份一致的快照，服务不用停
+        with lock():
+            store.backup_to(snap)               # 用 SQLite 的在线备份取一份一致的快照，服务不用停
+            counts = store.counts()
+            entries = _listing(cfg, with_sources, dest_dir)
+        manifest = {"format": FORMAT, "created": time.time(), "created_text": stamp, "with_sources": with_sources,
+                    "state": state_rel.as_posix(), "counts": counts,
+                    "paths": {**{k: cfg["paths"][k] for k in ("library", "review", "ready", "ready_private", "sources", "versions")},
+                              "trash": (state_rel.parent / "trash").as_posix()}}
         try:
             # 包里是整个库加状态库：写的时候就只给自己读写（T58），不是写完再改
             with open(private_file(tmp), "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
-                data = json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8")
-                info = tarfile.TarInfo("backup.json")
-                info.size, info.mtime = len(data), int(time.time())
-                tar.addfile(info, io.BytesIO(data))
+                def put(name: str, data: bytes) -> None:
+                    info = tarfile.TarInfo(name)
+                    info.size, info.mtime = len(data), int(time.time())
+                    tar.addfile(info, io.BytesIO(data))
+
+                put("backup.json", json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
                 tar.add(snap, arcname=state_rel.as_posix())
-                files += 1                      # 文件数：包里除了清单 backup.json 以外的文件，和验证、恢复说的一样（T48）
+                files += 1                      # 文件数：包里除了清单以外的文件，和验证、恢复说的一样（T48）
                 if cfg.overlay_file.is_file():
                     tar.add(cfg.overlay_file, arcname=cfg.overlay_file.relative_to(cfg.root).as_posix())
                     files += 1
-                for rel in _members(cfg, with_sources):
-                    tar.add(cfg.root / rel, arcname=rel.as_posix(), filter=skip)
+                for path, arc, is_dir in entries:
+                    try:
+                        if is_dir:
+                            tar.addfile(tar.gettarinfo(str(path), arcname=arc))
+                            continue
+                        with open(path, "rb") as f:       # 先打开再量大小：打开之后文件被换掉、删掉，读到的仍是这一份
+                            tar.addfile(tar.gettarinfo(arcname=arc, fileobj=f), f)
+                        files += 1
+                    except FileNotFoundError:
+                        skipped.append(arc)
+                if skipped:
+                    put(SKIPPED, json.dumps(skipped, ensure_ascii=False).encode("utf-8"))
             os.replace(tmp, dest)
         finally:
             tmp.unlink(missing_ok=True)
+    docs_skipped = sum(1 for n in skipped if n.endswith(".md"))
     size = dest.stat().st_size
     record: dict[str, Any] = {"at": time.time(), "file": str(dest), "size": size}
     checked = verify(dest) if check else None
@@ -107,7 +159,10 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
     docs = counts.get("archived", 0)
     out_res = {"file": str(dest), "size": size, "files": files, "dropped": dropped,
                "message": f"已备份到 {dest}（{size / 1048576:.1f} MB，{docs} 篇已入库文档，{files} 个文件"
-                          + ("" if with_sources else "，不含原件") + (f"；清掉了 {dropped} 份旧备份" if dropped else "") + "）"}
+                          + ("" if with_sources else "，不含原件") + (f"；清掉了 {dropped} 份旧备份" if dropped else "") + "）"
+                          + (f"。打包期间有 {len(skipped)} 个文件被删掉或挪走了，没有进包"
+                             + (f"（其中 {docs_skipped} 个是文档）" if docs_skipped else "") if skipped else ""),
+               "skipped": skipped}
     out_res["summary"] = out_res["message"]                # 不带验证结果的那句（命令行把验证结果单独放在最后一行）
     if checked is not None:
         out_res.update(verified=checked["ok"], check=checked)
@@ -148,6 +203,7 @@ def verify(archive: str | Path) -> dict[str, Any]:
     hashes: dict[str, str] = {}                 # 成员路径 → 内容的 sha256
     source_of: dict[str, str] = {}              # 文档路径 → 头部写的原件路径
     manifest_raw = b""
+    skipped: set[str] = set()                                         # 打包时已经不在了的文件：不算“缺”
     with tempfile.TemporaryDirectory(prefix="kb-verify-") as td:      # 里面会有状态库的副本：用完即删
         state_copy = Path(td) / "state.db"
         state_name = ""
@@ -160,11 +216,11 @@ def verify(archive: str | Path) -> dict[str, Any]:
                     names.add(m.name)
                     if not m.isfile():
                         continue
-                    out["files"] += m.name != "backup.json"
+                    out["files"] += m.name not in META
                     f = tar.extractfile(m)
                     h = hashlib.sha256()
                     head = b""
-                    keep = m.name == "backup.json"
+                    keep = m.name in META
                     is_state = bool(state_name) and m.name == state_name
                     sink = open(state_copy, "wb") if is_state else None
                     try:
@@ -181,7 +237,13 @@ def verify(archive: str | Path) -> dict[str, Any]:
                         if sink:
                             sink.close()
                     hashes[m.name] = h.hexdigest()
-                    if keep:
+                    if m.name == SKIPPED:
+                        try:
+                            got = json.loads(head)
+                            skipped = {str(x) for x in got} if isinstance(got, list) else set()
+                        except ValueError:
+                            skipped = set()
+                    elif keep:
                         manifest_raw = head
                         try:                     # 清单是包里的第一个文件：读到它才知道状态库叫什么
                             state_name = str(json.loads(head).get("state") or "")
@@ -229,7 +291,8 @@ def verify(archive: str | Path) -> dict[str, Any]:
             return out
 
     out["docs"] = len(rows)
-    missing = [(i, p) for i, p in rows if not p or p not in names]
+    missing = [(i, p) for i, p in rows if not p or (p not in names and p not in skipped)]
+    out["skipped"] = len(skipped)
     for i, p in missing[:20]:
         problems.append(f"已入库的文档 {i} 不在包里：{p or '（状态库里没有记它的文件）'}")
     if len(missing) > 20:
@@ -243,6 +306,8 @@ def verify(archive: str | Path) -> dict[str, Any]:
             if checked >= SOURCE_SAMPLE:
                 break
             checked += 1
+            if rel not in names and rel in skipped:
+                continue
             if rel not in names:
                 problems.append(f"原件不在包里：{rel}（文档 {p}）")
             elif hashes.get(rel, "")[:16] != Path(rel).name.split(".")[0]:
@@ -427,7 +492,10 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
     except (tarfile.TarError, OSError) as e:
         raise KBError(f"{src} 不是可读的备份文件：{e}") from None
     with tar:
-        members = tar.getmembers()
+        try:
+            members = tar.getmembers()
+        except (tarfile.TarError, EOFError, OSError, zlib.error):
+            raise KBError(f"{BROKEN}。没有写入任何文件") from None
         names = {m.name for m in members}
         if "backup.json" not in names or "kb.toml" not in names:
             raise KBError("这个压缩包不是 kb backup 生成的备份（里面没有 backup.json 或 kb.toml）")
@@ -442,7 +510,7 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         root.mkdir(parents=True, exist_ok=True)
         state_name = str(manifest.get("state") or ".kb/state.db")
         for m in members:
-            if m.name == "backup.json":
+            if m.name in META:
                 continue
             dest = root / m.name
             if m.isdir():
@@ -451,8 +519,12 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
             dest.parent.mkdir(parents=True, exist_ok=True)
             if m.name == state_name:            # 状态库一写出来就只给自己（T58）
                 private_file(dest)
-            with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
-                shutil.copyfileobj(fsrc, fdst)
+            try:
+                with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
+                    shutil.copyfileobj(fsrc, fdst)
+            except (tarfile.TarError, EOFError, zlib.error):
+                dest.unlink(missing_ok=True)
+                raise KBError(f"{BROKEN}。解到 {m.name} 时断的，前面的文件已经写进 {root}，这个目录不能当知识库用") from None
             os.utime(dest, (m.mtime, m.mtime))
     state = root / state_name
     for extra in (state.with_name(state.name + "-wal"), state.with_name(state.name + "-shm")):
@@ -461,4 +533,4 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         state.chmod(0o600)
         if state.parent != root:                # 状态库放在知识库目录本身时，不动知识库目录
             state.parent.chmod(0o700)
-    return {"root": str(root), "manifest": manifest, "files": sum(m.isfile() and m.name != "backup.json" for m in members)}
+    return {"root": str(root), "manifest": manifest, "files": sum(m.isfile() and m.name not in META for m in members)}

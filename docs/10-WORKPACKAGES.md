@@ -3176,6 +3176,26 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 
 - 文档：03、04、DEPLOY、README。
 
+- **状态**：做完了（2026-12-11）。
+  - 做了的：
+    1. `fix.audit`、`fix.fix_records`、`fix.Issue`；`kb doctor --layers` 报对账结果，`kb doctor --fix` 多一节“文件和状态库对账”。九种情况和各自修不修见 04 的 4.5。
+    2. `tags.private_doc`：读取、图片、旧版本、条目、最近存的、排行、相关文档、后台详情都走它；`search._resolve` 不再只凭文件在哪个检索目录。
+    3. `backup.create(lock=)`：写入锁里只拍快照、列清单（`_listing`）；打包时文件没了记进 `backup-skipped.json`；`restore` 对截断的包报中文；队列里的备份任务和自动备份不再整段拿锁。
+    4. `pipeline.lock_hooks`、`outside_lock`、`holding_lock`、`_Stale`、`settle()`；`manage.write_lock` 和 `App.writing()` 登记；`keyed_lock` 等别人时让出写入锁；`refresh.check_one`、`cmd_refresh` 联网时让锁。
+    5. `Store.upsert` 用 `BEGIN IMMEDIATE`；`Store.patch`；管理操作八处改用它。
+    6. 头部索引比较加 `ino`；`pipeline.doc_file` 撞名时用完整 ID。锁文件新建时 0600。
+    - 测试：`tests/test_t80.py` 23 项。
+  - 和规格不同的：
+    - “refresh 一个仓库拿一次”做成了“问 GitHub、抓网页时让出锁”，命令开头那一次拿锁没有拆；效果一样（网络上的时间不占锁）。
+    - “队列里的 add 抓取和模型调用在锁外”做成了通用的：凡是拿着写入锁的线程（包括命令行单线程的入库、放行、重新处理）都让。`kb add` 的工作线程不让（没登记）。
+    - 让出锁之后这一条被别人动过时从头重做一遍（多一次抓取和模型调用），规格没写这一步。
+    - 对账里“头部的分类和所在目录不一样”“状态库是失败而文件在”这两种不自动修，只列出来。
+    - `kb doctor --fix` 有修不了的时退出码是 1（以前总是 0）。
+  - 没验证的：
+    - 没有用两个真的进程测抢锁；Windows 上没有文件锁。
+    - 对账没有在真实的老库上跑过，可能有没想到的合法情况被报出来（发现了加进 `audit` 的例外）。
+    - 两万篇的库上对账要读每个文件的头部，没量过要多久（`--layers` 本来就是全读）。
+
 ## WP19 两万篇也顺手；好维护（T81–T83）
 
 ### T81 性能四处，加关键词检索走常驻进程

@@ -149,17 +149,17 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `qmdd.py` | 常驻 QMD 的启停、查询、重排序实测 | `start`、`stop`、`info`、`query`、`warm`、`measure_rerank`、`rerank_measured`、`use_rerank` | `config` |
 | `refresh.py` | `kb refresh --type web`：重抓比较、失效标记 | `run`、`check_one`、`candidates` | `config convert fetch pipeline similar store` |
 | `server.py` | `kb serve`：认证、限速、`/v1` 接口（管理接口交给 `webadmin`）、队列线程、自动同步、提醒线程、静态页和 CSP | `serve`、`App`（`find read recent item status add job enqueue vault reminders writing syncing schedule_sync`）、`make_handler`、`new_token`、`utf8_html`、`task_view`、`RANK`、`STATIC` | `config convert fetch pipeline search store tags trash`；延迟 `__main__ assets backup browse manage mcp mirror qmdd quick related remind review sensitive usage vault webadmin` |
-| `webadmin.py` | `/v1/admin/*`：概览、条目列表和操作、批量、Agent 的草稿、回收站、标签治理、分类建议、任务、统计、令牌、设置 | `route`、`overview`、`item_detail`、`bulk`、`action`、`retry_item`、`trash_route`、`tags_route`、`suggestions_route`、`settings_get/put`、`tokens_get`、`token_add`、`token_revoke`、`THRESHOLDS` | `config manage pipeline search trash`；延迟 `assets backup evalset qmdd remind sensitive server stats tags usage vault` |
+| `webadmin.py` | `/v1/admin/*`：概览、条目列表和操作、批量、Agent 的草稿、回收站、标签治理、分类建议、任务、统计、令牌、设置 | `route`、`overview`、`item_detail`、`bulk`、`action`、`retry_item`、`trash_route`、`tags_route`、`suggestions_route`、`settings_get/put`、`tokens_get`、`token_add`、`token_revoke`、`THRESHOLDS` | `config manage pipeline search tags trash`；延迟 `assets backup evalset qmdd remind sensitive server stats usage vault` |
 | `client.py` | 在线客户端：把命令变成对中心机的 HTTP 请求 | `call`、`find`、`read`、`add_url`、`add_file` | `config search` |
 | `mirror.py` | Git 镜像：中心机导出推送，客户端拉取建索引 | `publish`、`pull`、`maybe_pull`、`ensure_index`、`repo_dir`、`mirror_dir`、`state` | `config search` |
-| `backup.py` | 备份、写完自动验证、恢复 | `create`、`verify`、`restore`、`due`、`last`、`backup_dir` | `config search store`；延迟 `pipeline vault` |
+| `backup.py` | 备份、写完自动验证、恢复 | `create`、`verify`、`restore`、`due`、`last`、`backup_dir` | `config search store`；延迟 `manage pipeline vault` |
 | `remind.py` | 提醒：中文时间解析、重复规则、推送 | `parse`、`create`、`act`、`listing`、`next_due`、`push`、`tick`、`webhook`、`client_tz` | `config search store` |
 | `vault.py` | 保险箱。上半：服务端只做格式校验和密文存取；下半：命令行的加解密（需 PyNaCl） | 服务端 `status init rekey items get put delete`；命令行 `create unlock rewrap new_recovery new_id seal encrypt decrypt pubkey_of fingerprint` | `search store` |
 | `mcp.py` | MCP（JSON-RPC 2.0）：四个只读工具 | `handle`、`Backend`、`local_backend`、`serve_stdio`、`INSTRUCTIONS`、`PROTOCOLS` | `search`；延迟 `client config mirror related` |
 | `stats.py` | 从 `.kb/queries.jsonl` 算查询统计 | `compute`、`records`、`pairs`、`format_stats` | `config` |
 | `evalset.py` | 检索评测集和评测运行 | `load`、`save`、`add`、`suggest`、`run`、`previous`、`format_report` | `config search stats` |
 | `doctor.py` | 自检：模型、上下文是否被截断、识图、目录和索引、四层落盘、镜像、常驻 QMD、标签体检和备份的提醒、状态目录和备份目录的权限、推送地址（T58） | `run`、`check_model`、`check_library`、`check_layers`、`check_sharing`、`check_mirror`、`check_private`、`check_push` | `config llm pipeline`；延迟 `assets backup client codeblocks convert fix manage mirror qmdd remind search sensitive store tags trash` |
-| `fix.py` | 〔T67〕`kb doctor --fix`：把状态目录和备份包收紧到只给属主；把旧写法的拦下原因（密码露前 4 后 2）换成新写法 | `run`、`fix_perms`、`fix_reasons`、`remask`、`HINT` | `config sensitive`；延迟 `backup pipeline` |
+| `fix.py` | 〔T67、T80〕`kb doctor --fix`：把状态目录和备份包收紧到只给属主；把旧写法的拦下原因（密码露前 4 后 2）换成新写法；文档文件和状态库对账，能修的修（以头部为准补状态库，私密两边不一样取私密），修不了的列出来 | `run`、`fix_perms`、`fix_reasons`、`remask`、`audit`、`fix_records`、`Issue`、`HINT` | `config sensitive`；延迟 `backup convert github manage pipeline tags` |
 | `initkb.py` | `kb init`：建目录、复制模板、建 QMD 集合、生成管理令牌；客户端和镜像模式的初始化 | `run`、`DIRS`、`GITIGNORE`、`CLIENT_TOML`、`MIRROR_TOML` | 延迟 `config mirror search server store` |
 
 `kb/templates/`（随安装包发布，`kb init` 从这里复制）：`kb.toml`、`AGENTS.md`、`CLAUDE.md`、`tools/enrich_md_for_rag.py`、`.claude/skills/kb-contribute/SKILL.md`。这里是唯一的一份，直接改（0.6.0 之后仓库根目录不再放同名文件；示例文档和评测样例在 `examples/kb/`）。`cmd_sync` 优先用 `kb/templates/tools/` 里的那份脚本。
@@ -282,6 +282,8 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 ### 4.3 两把锁
 
 实现在 `kb/manage.py: write_lock`：对 `.kb/<名字>.lock` 加 `fcntl.flock` 排他锁，文件内容写“谁占着”（如 `kb sync（进程 123）`）。等不到时抛 `KBError(423)`。Windows 没有 `fcntl`，不加锁。
+
+〔T80〕写锁在慢的那几步会让出去：拿锁的线程把“放开 / 拿回来”登记在 `pipeline.lock_hooks`，抓网页、转换（可能要识图）、下载正文图片、调模型、`kb refresh` 问 GitHub 和抓网页这几步包在 `pipeline.outside_lock()` 里，期间别的写入（网页上的确认、删除，另一个终端里的命令）可以进来；出来时锁已经拿回来（最少等 600 秒）。`kb serve` 的 `App.writing()` 同时登记进程内的 `_add_lock`，两把一起让。回来之后要写之前先核对这一条在状态库里还是不是开始时读到的样子（状态、路径、更新时间、内容哈希、私密），变了就从头再做一遍，这一遍不让锁（`pipeline._Stale`、`holding_lock`）。只对拿锁的那个线程有效：`kb add` 的工作线程没有登记，整批仍然由主线程拿着锁。进程内按来源、按内容的锁（`keyed_lock`）要等别人时也先让出写锁，不然“甲拿着来源锁等写锁、乙拿着写锁等来源锁”会互相等死。`kb backup` 只在拍状态库快照、列文件清单时拿写锁。锁文件新建时是 0600。
 
 | 锁 | 文件 | 保护什么 | 谁拿 | 最多等 |
 |---|---|---|---|---|

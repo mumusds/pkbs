@@ -123,7 +123,7 @@ def _prep(index: Any, private: bool) -> dict[str, Any]:
     repos: list[str] = []
     counts: dict[str, int] = {}
     for doc_id, h in tagmod.by_id(index).items():
-        if h.get("privacy") == "local" and not private:
+        if h.get("privacy") == "local" and not private:      # 这张表只凭头部；状态库那一边在 related() 出结果时再看
             continue
         tag_map = {tagmod.norm_key(t, exact): t for t in h.get("tags") or []}
         heads[doc_id] = {**h, "tag_map": tag_map}
@@ -162,7 +162,8 @@ def resolve(cfg: Config, store: Any, ref: str, private: bool = False) -> str:
         hits = [h for i, h in tagmod.head_index(cfg, None, fresh=True).items() if i.startswith(ref)]
         hits = [{"id": h["id"], "privacy": h.get("privacy")} for h in hits]
     else:
-        hits = [{"id": r["id"], "privacy": r["privacy"]} for r in store.find_prefix(ref) if r["status"] == "archived"]
+        hits = [{"id": r["id"], "privacy": "local" if tagmod.private_doc(cfg, store, row=r) else r["privacy"]}
+                for r in store.find_prefix(ref) if r["status"] == "archived"]
     if len(hits) > 1:
         raise KBError(f"{ref} 对应不止一篇文档，多写几位", 400)
     if not hits:
@@ -231,6 +232,8 @@ def related(cfg: Config, store: Any, item_id: str, *, n: int = N_DEFAULT, privat
                              same_tags(target, cand, counts, exact), same_site(target, cand)) if s]
         score = min(MAX_SCORE, sum(s for s, _ in found))
         if score < MIN_SCORE - 1e-9:
+            continue
+        if not private and store is not None and tagmod.private_doc(cfg, store, head=cand):     # 头部没写、状态库写着私密的
             continue
         found.sort(key=lambda s: -s[0])
         out.append({"id": doc_id, "title": cand.get("title") or "", "kind": cand.get("source_type") or "",

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import assets, codeblocks, convert, trash
-from .config import Config
+from .config import Config, private_file
 from .pipeline import EXTRACT_SUFFIX, SUSPECT_END, SUSPECT_START, Options, code_meta, fm_line, list_versions, save_version, versions_dir, process_source, read_frontmatter, refresh_code_meta, update_frontmatter, write_atomic
 from .search import KBError
 from .store import Store
@@ -38,39 +38,55 @@ def write_lock(cfg: Config, what: str, wait: float = 0, name: str = "write", not
     """
     path = _lock_file(cfg, name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a+", encoding="utf-8")
+    f = open(private_file(path), "a+", encoding="utf-8")      # 新建的锁文件也只给自己（T80；以前是 0644，kb doctor --fix 每次都要收一遍）
     try:
         try:
             import fcntl
         except ImportError:                    # Windows 没有 fcntl：不加锁，行为与以前相同
             yield
             return
-        start = time.time()
-        told = False
-        while True:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                f.seek(0)
-                holder = f.read().strip() or "另一个 kb 进程"
-                if time.time() - start >= wait:
-                    doing = "同步索引" if name == "sync" else "写入知识库"
-                    raise KBError(f"{holder} 正在{doing}，请稍后再试", 423) from None
-                if notice and not told and time.time() - start > 2:
-                    told = True
-                    print(f"正在等 {holder} 做完（最多等 {int(wait)} 秒）……", file=sys.stderr, flush=True)
-                time.sleep(0.5)
-        f.seek(0)
-        f.truncate()
-        f.write(f"{what}（进程 {os.getpid()}）")
-        f.flush()
-        try:
-            yield
-        finally:
+        state = {"held": False}
+
+        def take(limit: float, tell: bool) -> None:
+            start = time.time()
+            told = False
+            while True:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    f.seek(0)
+                    holder = f.read().strip() or "另一个 kb 进程"
+                    if time.time() - start >= limit:
+                        doing = "同步索引" if name == "sync" else "写入知识库"
+                        raise KBError(f"{holder} 正在{doing}，请稍后再试", 423) from None
+                    if tell and not told and time.time() - start > 2:
+                        told = True
+                        print(f"正在等 {holder} 做完（最多等 {int(limit)} 秒）……", file=sys.stderr, flush=True)
+                    time.sleep(0.2)
             f.seek(0)
             f.truncate()
-            fcntl.flock(f, fcntl.LOCK_UN)
+            f.write(f"{what}（进程 {os.getpid()}）")
+            f.flush()
+            state["held"] = True
+
+        def drop() -> None:
+            if state["held"]:                  # 没拿着的时候不动文件：里面写的是别人的名字
+                state["held"] = False
+                f.seek(0)
+                f.truncate()
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+        take(wait, notice)
+        try:
+            if name == "write":                # 抓网页、调模型时让出去，回来再拿（pipeline.outside_lock，T80）；拿回来最少等 10 分钟
+                from .pipeline import lock_hooks
+                with lock_hooks(drop, lambda: take(max(wait, 600), False)):
+                    yield
+            else:
+                yield
+        finally:
+            drop()
     finally:
         f.close()
 
@@ -144,7 +160,7 @@ def release_item(cfg: Config, store: Store, item_id: str, action: str, by: str =
     if action == "reject":
         trashed = trash.put(cfg, store, r, "blocked_sensitive", by)
         doc.unlink(missing_ok=True)
-        store.upsert(**{**dict(r), "status": "rejected", "doc_path": None})
+        store.patch(r["id"], status="rejected", doc_path=None)
         return {"id": r["id"], "status": "rejected", "trashed": trashed, "title": r["title"] or "",
                 "message": _gone_message(cfg, r, "已丢弃", trashed)}
     if not doc.is_file():
@@ -207,7 +223,7 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
         import shutil
         shutil.rmtree(vdir, ignore_errors=True)
         removed.append(vdir.relative_to(cfg.root).as_posix() + "/")
-    store.upsert(**{**dict(r), "status": "removed", "doc_path": None, "reasons": None, "error": None})
+    store.patch(r["id"], status="removed", doc_path=None, reasons=None, error=None)
     return {"id": r["id"], "status": "removed", "files": removed, "was": r["status"], "trashed": trashed, "title": r["title"] or "",
             "message": _gone_message(cfg, r, "已删除", trashed, "（含原件）" if purge else "")}
 
@@ -235,7 +251,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     src.replace(dest)
     update_frontmatter(dest, {"category": category, "privacy": privacy})
     rel = dest.relative_to(cfg.root).as_posix()
-    store.upsert(**{**dict(r), "category": category, "privacy": privacy, "doc_path": rel})
+    store.patch(r["id"], category=category, privacy=privacy, doc_path=rel)
     return {"id": r["id"], "status": "archived", "category": category, "privacy": privacy, "path": rel,
             "message": f"已移到 {category}" + ("（私密）" if privacy == "local" else "")}
 
@@ -285,7 +301,7 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
         save_version(cfg, r["id"], doc)                           # 先留下改之前的整篇，再写新的
     write_atomic(doc, refresh_code_meta(text) if new_body is not None else text)   # 正文变了：代码块指纹跟着重算
     if "title" in changes:
-        store.upsert(**{**dict(r), "title": changes["title"]})
+        store.patch(r["id"], title=changes["title"])
     if new_body is not None:
         store.set_fields(r["id"], simhash=None)          # 相似度指纹按新正文重算
     return {"id": r["id"], "status": r["status"], "message": "已保存", "body_changed": new_body is not None, **changes}
@@ -398,7 +414,7 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
     if reject:
         trashed = trash.put(cfg, store, r, "review", by)
         src.unlink(missing_ok=True)
-        store.upsert(**{**dict(r), "status": "rejected", "doc_path": None})
+        store.patch(r["id"], status="rejected", doc_path=None)
         return {"id": r["id"], "status": "rejected", "trashed": trashed, "title": r["title"] or "",
                 "message": _gone_message(cfg, r, "已丢弃", trashed)}
     category = category or r["category"]
@@ -425,8 +441,7 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
     write_atomic(dest, refresh_code_meta(text))
     src.unlink()
     rel = dest.relative_to(cfg.root).as_posix()
-    store.upsert(**{**dict(r), "status": "archived", "category": category, "privacy": privacy, "doc_path": rel,
-                    "reasons": None})
+    store.patch(r["id"], status="archived", category=category, privacy=privacy, doc_path=rel, reasons=None)
     return {"id": r["id"], "status": "archived", "path": rel, "category": category,
             "removed": 0 if keep_suspicious else removed, "message": f"已入库 {rel}"}
 

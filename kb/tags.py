@@ -300,12 +300,14 @@ def _file_sig(path: Path) -> tuple[int, int, int] | None:
 
 
 def _unchanged(files: dict[str, Any], walked: list[tuple[str, str, os.stat_result]]) -> bool:
-    """走出来的文件和上一次记下的是不是一模一样（一个不多、一个不少，修改时间和大小都没变）。"""
+    """走出来的文件和上一次记下的是不是一模一样（一个不多、一个不少，修改时间、大小、inode 都没变）。
+    inode 是 T80 加的：同一秒里改了头部、大小又碰巧一样（把 external 改成 internal）时，前两样看不出来；
+    文档都是“写临时文件再改名”换上去的，每次换 inode 都会变。旧缓存里没有这一项：第一次全部重读一遍。"""
     if len(walked) != len(files):
         return False
     for rel, _, st in walked:
         old = files.get(rel)
-        if old is None or old["mtime_ns"] != st.st_mtime_ns or old["size"] != st.st_size:
+        if old is None or old["mtime_ns"] != st.st_mtime_ns or old["size"] != st.st_size or old.get("ino") != st.st_ino:
             return False
     return True
 
@@ -350,7 +352,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         over = (heads.get(rel) or {}) if heads is not None else None
         ov = "" if over is None else hashlib.sha1(json.dumps(over, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
         if isinstance(old, dict) and old.get("mtime_ns") == st.st_mtime_ns and old.get("size") == st.st_size \
-                and "tagged" in old and old.get("ov", "") == ov:
+                and old.get("ino") == st.st_ino and "tagged" in old and old.get("ov", "") == ov:
             now[rel] = old
             continue
         try:
@@ -360,7 +362,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         if over is not None:                                  # 文档里旧版本留下的不算
             meta = {**{k: v for k, v in meta.items() if k not in FRESH_KEYS}, **{k: over[k] for k in FRESH_KEYS if k in over}}
         changed = True
-        now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, **({"ov": ov} if ov else {}), "id": str(meta.get("id") or ""),
+        now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "ino": st.st_ino, **({"ov": ov} if ov else {}), "id": str(meta.get("id") or ""),
                     "title": str(meta.get("title") or ""), "category": str(meta.get("category") or rel.split("/", 1)[0]),
                     "privacy": str(meta.get("privacy") or "external"),
                     "tags": [str(t) for t in meta.get("tags") or [] if str(t).strip()] if isinstance(meta.get("tags"), list) else [],
@@ -441,6 +443,32 @@ def by_id(index: TagIndex) -> dict[str, dict[str, Any]]:
     if index.by_id is None:
         index.by_id = {str(h["id"]): {**h, "path": rel} for rel, h in index.heads.items() if h.get("id")}
     return index.by_id
+
+
+def private_doc(cfg: Config, store: Any = None, *, row: Any = None, head: dict[str, Any] | None = None,
+                rel: str | None = None, heads: dict[str, dict[str, Any]] | None = None) -> bool:
+    """这篇文档算不算私密。全库只有这一处判断（T80）：文档头部和状态库任何一边写着私密，就是私密。
+    两边会不一样：手改了头部、恢复了旧备份、处理到一半断了。以前各处只看其中一边，另一边的“私密”就漏了。
+    row 是状态库的一行，head 是头部字段，rel 是相对 raw_mds/ 的路径；给了哪个用哪个，缺的那一边这里去找。
+    heads 是 head_index 的结果，循环里传进来省得每篇都取一次。"""
+    if row is not None and row["privacy"] == "local":
+        return True
+    if head is not None and head.get("privacy") == "local":
+        return True
+    if head is None and (row is not None or rel is not None):
+        try:
+            if rel is not None:
+                head = load_index(cfg, store).heads.get(rel)
+            elif row["doc_path"] and row["status"] in ("archived", "gone"):
+                head = (heads if heads is not None else head_index(cfg, store)).get(str(row["id"]))
+        except Exception:                      # 索引读不了：只凭状态库
+            head = None
+        if head and head.get("privacy") == "local":
+            return True
+    if row is None and store is not None and head and head.get("id"):
+        got = store.get(str(head["id"]))
+        return bool(got and got["privacy"] == "local")
+    return False
 
 
 def stop_words(cfg: Config) -> set[str]:

@@ -32,6 +32,7 @@ from typing import Any
 
 from . import __version__, search
 from .config import Config
+from . import tags as tagmod
 from . import trash
 from .manage import approve_item, edit_item, move_item, release_item, remove_item
 from .pipeline import read_frontmatter
@@ -299,7 +300,7 @@ def item_detail(app: Any, who: dict[str, Any], item_id: str) -> dict[str, Any]:
     d = _item(r)
     d["preview"], d["preview_note"], d["assets"] = "", "", {}
     if r["doc_path"]:
-        if r["privacy"] == "local" and not who["allow_private"]:
+        if tagmod.private_doc(app.cfg, app.store, row=r) and not who["allow_private"]:
             d["preview_note"] = "这是私密文档。当前令牌没有私密权限，不显示正文。"
         else:
             p = (app.cfg.root / r["doc_path"]).resolve()

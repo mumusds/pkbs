@@ -27,6 +27,16 @@ def _hit(words: list[str], *fields: Any) -> bool:
     return all(w in hay for w in words)
 
 
+def _visible(cfg: Config, store: Any, doc_id: str, h: dict[str, Any], private: bool) -> bool:
+    """已入库，而且不是“私密但没带私密权限”。私密看头部和状态库两边（tags.private_doc）。"""
+    if store is None:
+        return private or h.get("privacy") != "local"
+    row = store.get(doc_id)
+    if not row or row["status"] != "archived":
+        return False
+    return private or not tagmod.private_doc(cfg, store, row=row, head=h)
+
+
 def _archived(store: Any, doc_id: str) -> bool:
     """状态库里是“已入库”。镜像客户端没有状态库（store 为 None）：文件在就算。"""
     if store is None:
@@ -45,7 +55,7 @@ def repos(cfg: Config, store: Any = None, *, q: str = "", category: str = "", la
     words, lang = _words(q), language.strip().lower()
     rows = []
     for doc_id, h in tagmod.head_index(cfg, store).items():
-        if h.get("source_type") != "repo" or (h.get("privacy") == "local" and not private) or not _archived(store, doc_id):
+        if h.get("source_type") != "repo" or not _visible(cfg, store, doc_id, h, private):
             continue
         if (category and h.get("category") != category) or (lang and str(h.get("language") or "").lower() != lang):
             continue
@@ -100,7 +110,7 @@ def links(cfg: Config, store: Any = None, *, q: str = "", domain: str = "", n: i
         url = str(h.get("source_url") or "")
         if not url.startswith("http") or h.get("source_type") in ("link", "collection"):
             continue
-        if (h.get("privacy") == "local" and not private) or not _archived(store, doc_id):
+        if not _visible(cfg, store, doc_id, h, private):
             continue
         key = linklist.source_key(url)
         if key in rows:
