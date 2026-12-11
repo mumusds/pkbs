@@ -174,13 +174,16 @@ def measure(lib: dict, samples: int = 50, seed: int = 26) -> list[dict]:
 
     def forget() -> None:
         tagmod._memory.clear()
+        getattr(tagmod, "_loaded", {}).clear()        # T68：进程里记着的上一次结果。清掉才量得到“只有缓存文件”的那种热
 
     cache.unlink(missing_ok=True)
     forget()
     add("头部索引（冷：没有缓存文件）", _timed(lambda: tagmod.load_index(cfg, store, fresh=True))[0], "升级后第一次、缓存被删后")
     forget()
     t, index = _timed(lambda: tagmod.load_index(cfg, store, fresh=True))
-    add("头部索引（热：缓存文件在）", t, "平时每次查询都要付的：逐个文件比修改时间")
+    add("头部索引（热：缓存文件在）", t, "命令行每次都要付的：读缓存文件，逐个文件比修改时间")
+    add("头部索引（同一个进程里再读，文件没变）", _timed(lambda: tagmod.load_index(cfg, store, fresh=True))[0],
+        "kb serve 里平时每次查询付的：只把文件的修改时间比一遍（T68）")
     t, res = _timed(lambda: tagmod.check(cfg, index))
     add("标签体检 tags check", t, f"{len(index.tags)} 个标签，{len(res['singletons'])} 个只用过一次，{len(res['duplicates'])} 组疑似重复")
     t = _timed(lambda: tagmod.fill_suggest(index, tagmod.check(cfg, index, suggest=False)["singletons"][:100]))[0]

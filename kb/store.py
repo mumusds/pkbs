@@ -320,6 +320,11 @@ class Store:
                     "SELECT * FROM items WHERE status = ? ORDER BY updated_at DESC", (status,)).fetchall()
             return self._db.execute("SELECT * FROM items ORDER BY updated_at DESC").fetchall()
 
+    def archived_keys(self) -> list[tuple[str, str, str | None]]:
+        """已入库的每一篇的 (id, source_key, simhash)。“相关”每次都要全部过一遍，只取这三列（T68）。"""
+        with self._lock:
+            return [tuple(r) for r in self._db.execute("SELECT id, source_key, simhash FROM items WHERE status = 'archived'")]
+
     def counts(self) -> dict[str, int]:
         with self._lock:
             return {r["status"]: r["n"] for r in
