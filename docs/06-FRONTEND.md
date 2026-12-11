@@ -142,8 +142,21 @@ const state = { me: null, cleanup: [], open: new Set(), unsaved: new Set(), shar
 ### 1.7 `api()`、错误处理、提示条
 
 ```js
-async function api(method, path, body)
+async function api(method, path, body, idem, signal)
 ```
+
+`signal`（T83）是 `AbortController` 的信号：主页的查找用它，查找还在路上时改了条件再按回车，前一次被取消（`findCtl.abort()`），按现在的条件重新找；
+被取消的那一次不画结果、不报错。
+
+打磨时加的几个统一写法（T83），新的视图照着用：
+
+- `failNote(e, retry)`：读取失败时的那一条，说原因，带“重试”按钮。后台各页读不出来时都用它，不要只写一句原因。
+- `trapTab(e, root)`：把 Tab 圈在 `root` 里。对话框、登录框、编辑抽屉的 `keydown` 里调它；关掉之后焦点回到打开之前的元素上。
+- `askSecret` 的输入框：回车跳到下一格，最后一格回车等于点“确定”。
+- 后台“全部内容”：筛选（状态、类型、分类、搜索词）变了就 `picked.clear()`；`paneDirty()` 说右栏里有没有没保存的修改，有的话重读列表不重画右栏。
+- 表头排序的 `th.sortable` 有 `tabindex` 和 `aria-sort`，Enter、空格和点一下一样。
+- 看得见的输入框都要有名字（`<label>`、`aria-label`、`title` 或提示文字）：`tests/e2e/admin.js` 的 `t83` 会逐页扫。
+- 界面上的状态用中文（“待确认”“已入库”），不出现 `review`、`archived`、`write` 这类内部名字；服务端拼提示时用 `store.status_label`。
 
 - `fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-KB-Request': '1' }, body })`。
   `X-KB-Request: 1` 是服务器对“用登录会话发起的非 GET 请求”和“登录请求”的硬性要求（`Handler._auth`），少了会 403“请求来源不被接受”。**不要绕过 `api()` 直接 `fetch`。**

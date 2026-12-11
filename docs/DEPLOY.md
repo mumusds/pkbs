@@ -543,7 +543,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包的 `dist/` 里有 `kb-extension-chromium-0.3.4.zip` 和 `kb-extension-firefox-0.3.4.zip`（0.9.0 起；0.8.0 的发布包里是 0.3.3）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
+发布包的 `dist/` 里有 `kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`（0.9.0 的发布包里是 0.3.4，0.8.0 的是 0.3.3；`main` 上现在是 0.3.5）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（140 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。

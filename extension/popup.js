@@ -54,7 +54,11 @@ function setMode(m, remember) {
 }
 
 async function showLast() {
-  const last = (await chrome.storage.session.get('last')).last;
+  let last = (await chrome.storage.session.get('last')).last;
+  if (last && last.level === 'work' && Date.now() - (last.at || 0) > 240000) {       // “处理中”挂了四分钟：后台脚本多半被浏览器停了，这里收拾（0.3.5）
+    last = { ...last, level: 'warn', text: '上一次保存没有等到结果：中心机可能还在处理，到知识库网页里看', until: Date.now() + 15000 };
+    try { await chrome.storage.session.set({ last }); await chrome.action.setBadgeText({ text: '', ...(last.tabId == null ? {} : { tabId: last.tabId }) }); } catch (e) { /* 标签页关了 */ }
+  }
   if (!last || last.until < Date.now() || (last.tabId != null && tab && last.tabId !== tab.id)) return;
   $('last').replaceWith(Object.assign(block(last.level, '刚才：' + last.text), { id: 'last' }));
 }
@@ -92,7 +96,7 @@ async function init() {
       if (c.name === '_collections') continue;
       $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
     }
-    if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌只有读权限，不能保存。在中心机上生成一个 write 权限的令牌，填到设置里。', 'warn', button('去设置', settings)); }
+    if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌只有读权限，不能保存。在中心机上生成一个能写的令牌（kb token add 设备名 --scope write），填到设置里。', 'warn', button('去设置', settings)); }
   } catch (e) { readOnly = true; refresh(); notice(e.message, 'bad', e.status === 401 ? button('检查设置', settings) : null); }
   try {
     const [{ result: got }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: KB.capture });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "pkbs 收藏",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "把当前页面、选中的文字或链接存进自己的知识库（kb serve）；在这里解锁端到端加密的保险箱。",
   "icons": {
     "16": "icons/16.png",

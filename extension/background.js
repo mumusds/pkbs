@@ -19,7 +19,11 @@ chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') chrome.runtime.openOptionsPage();
 });
 
-/* 角标。level：work（处理中，一直留着）、ok（4 秒）、warn 和 bad（15 秒）。同时记下来给弹窗用。 */
+/* 角标。level：work（处理中，一直留着）、ok（4 秒）、warn 和 bad（15 秒）。同时记下来给弹窗用。
+   “处理中”最多留 WORK_MAX：等结果的时候后台脚本被浏览器停掉的话，没有人来把“…”换掉（0.3.5）。
+   三道保险：等的时候每一轮碰一下扩展接口（不容易被停）；到时间了自己换成提醒；真被停了，下次醒来或打开弹窗时收拾。 */
+const WORK_MAX = 240000;
+const STALE_TEXT = '上一次保存没有等到结果：中心机可能还在处理，到知识库网页里看';
 const timers = new Map();
 async function badge(tabId, level, text) {
   const opt = tabId == null ? {} : { tabId };
@@ -30,11 +34,21 @@ async function badge(tabId, level, text) {
     await chrome.action.setTitle({ title: text || IDLE_TITLE, ...opt });
   } catch (e) { /* 标签页已经关了 */ }
   const stay = level === 'work' ? 0 : level === 'ok' ? 4000 : 15000;
-  await chrome.storage.session.set({ last: { tabId: tabId == null ? null : tabId, level, text, until: stay ? Date.now() + stay : Date.now() + 600000 } });
+  await chrome.storage.session.set({ last: { tabId: tabId == null ? null : tabId, level, text, at: Date.now(), until: stay ? Date.now() + stay : Date.now() + 600000 } });
+  if (!stay) timers.set(tabId, setTimeout(() => badge(tabId, 'warn', STALE_TEXT), WORK_MAX));
   if (stay) timers.set(tabId, setTimeout(async () => {
     try { await chrome.action.setBadgeText({ text: '', ...opt }); await chrome.action.setTitle({ title: IDLE_TITLE, ...opt }); } catch (e) { /* 同上 */ }
   }, stay));
 }
+
+/* 后台脚本刚醒来：上一次留下的“处理中”没有人管了（那次的脚本已经被停掉），换成提醒 */
+async function sweepStale() {
+  try {
+    const last = (await chrome.storage.session.get('last')).last;
+    if (last && last.level === 'work' && Date.now() - (last.at || 0) > 30000) await badge(last.tabId, 'warn', STALE_TEXT);
+  } catch (e) { /* 存储读不了：不管 */ }
+}
+sweepStale();
 
 const isWeb = u => /^https?:/.test(u || '');
 async function inject(tabId, func, args, frameId) {
@@ -56,7 +70,7 @@ async function addOnce(cfg, body) {
 async function submit(cfg, body, what, tabId, working) {
   const { job } = await addOnce(cfg, body);
   await badge(tabId, 'work', working || '已提交，中心机正在处理');
-  const r = await KB.waitJob(cfg, job, 150);
+  const r = await KB.waitJob(cfg, job, 150, () => chrome.runtime.getPlatformInfo());   // 碰一下扩展接口：等的时候不被当成空闲
   if (!r) return { level: 'ok', text: what + '已提交，中心机还在处理，结果请到知识库网页里看' };
   const [label, cls] = KB.STATUS[r.status] || [r.status, 'info'];
   const level = cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : 'warn';
@@ -117,8 +131,13 @@ async function handleMenu(id, info, tab) {
       if (!tab || !isWeb(tab.url)) throw new Error('这个页面不能保存');
       const page = await inject(tabId, KB.capture);
       const part = id === 'kb-selection' && !!page.selectionHtml;
+      const html = part ? KB.wrapSelection(page.title, page.selectionHtml) : page.html;
+      if (KB.bytes(html) > 1024 * 1024) {                // 大页面先问一下上限（0.3.5；以前右键存不查，传完才被拒）。小的不多问这一次
+        const me = await KB.api('GET', '/v1/me', undefined, cfg);
+        if (KB.bytes(html) > (me.max_upload_mb || 30) * 1024 * 1024) throw new Error(`这个页面太大，超过了中心机的上传上限（${me.max_upload_mb || 30} MB）。可以右键“只收藏此页面的网址”，或者先选中要存的部分`);
+      }
       out = await submit(cfg, { url: page.url, title: page.title, async: true, selection: part, code_normalized: page.codeNormalized === true,
-        html: part ? KB.wrapSelection(page.title, page.selectionHtml) : page.html }, part ? `选中的 ${page.selectionChars} 个字` : '页面', tabId);
+        html }, part ? `选中的 ${page.selectionChars} 个字` : '页面', tabId);
       if (page.codePartial && !part && out.level !== 'bad') out = { ...out, level: 'warn', text: out.text + '。' + KB.PARTIAL };
     } else throw new Error('不认识的菜单项 ' + id);
   } catch (e) {

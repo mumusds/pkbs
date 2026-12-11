@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
-from .store import Store
+from .store import Store, status_label
 
 
 class KBError(Exception):
@@ -548,7 +548,7 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
             row = rows[0]
             # 原链接失效但文档还留着的（kb refresh 标的 gone）照样能读：这时候库里这份最有价值
             if row["status"] not in ("archived", "gone") or not row["doc_path"]:
-                raise KBError(f"{ref} 还没有入库（当前状态：{row['status']}）", 404)
+                raise KBError(f"{ref} 还没有入库（现在是“{status_label(row['status'])}”）", 404)
             rel = Path(row["doc_path"]).relative_to(cfg["paths"]["library"]).as_posix()
     if rel is None:
         rel = re.sub(r"^qmd://[^/]+/", "", ref).lstrip("/")
@@ -564,9 +564,34 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
                                        else "如果刚入库，先运行 kb sync"), 404)
 
 
+BLOCK_EXTRA = 400             # blocks=True 时，为了不把代码块劈开最多多给这么多行；再长的代码块还是切，两头补上围栏
+
+
+def whole_blocks(lines: list[str], start: int, end: int) -> tuple[int, str, str]:
+    """一段行（start、end 从 1 数，两头都包含）切在围栏代码块中间时怎么办（T83）。返回（新的 end，要补在前面的一行，要补在后面的一行）。
+    结尾落在代码块里：往后延到它的结束围栏，最多多给 BLOCK_EXTRA 行；还不够就在后面补一行结束围栏。
+    开头落在代码块里（上一段就是这么切的）：在前面补上那个代码块的开始围栏。补的行不算进行号。"""
+    from . import codeblocks
+    before = after = ""
+    for a, b, _lang, closed in codeblocks.iter_fences(lines):
+        first, last = a + 1, b + 1                    # 这个代码块占的行，从 1 数
+        if first > end:
+            break
+        if first < start <= last:
+            before = lines[a]
+        if first <= end < last:
+            if last - end <= BLOCK_EXTRA:
+                end = last
+            else:
+                mark = re.match(r"\s*(`{3,}|~{3,})", lines[a])
+                after = mark.group(0) if mark else "```"
+    return end, before, after
+
+
 def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool = False,
-         allow_private: bool = False, device: str = "local") -> dict[str, Any]:
-    """spec = 引用[:起始行[:行数]]。不带行号时只返回流程卡；raw=True 从原文开头读；whole=True 读全文。"""
+         allow_private: bool = False, device: str = "local", blocks: bool = False) -> dict[str, Any]:
+    """spec = 引用[:起始行[:行数]]。不带行号时只返回流程卡；raw=True 从原文开头读；whole=True 读全文。
+    blocks=True：不把围栏代码块劈开（网页的“继续读”用，见 whole_blocks）。"""
     m = re.fullmatch(r"(.+?)(?::(\d+)(?::(\d+))?)?", spec.strip())
     ref, start_s, count_s = m.group(1), m.group(2), m.group(3)
     path, private = _resolve(cfg, store, ref)
@@ -590,12 +615,15 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
         count = card_end - start + 1
     count = max(1, count if whole else min(count, 2000))      # 读全文时不截断
     end = min(total, start + count - 1)
+    before = after = ""
+    if blocks and not whole:
+        end, before, after = whole_blocks(lines, start, end)
     in_private = cfg.path("ready_private") in path.parents      # 私密不只看文件在哪个目录（T80），所以这里按实际所在的目录算
     rel = path.relative_to(cfg.path("ready_private") if in_private else cfg.path("ready")).as_posix()
     log_query(cfg, {"device": device, "read": "", "private": True} if private else     # 私密文档不记路径（T58）
               {"device": device, "read": rel, "lines": [start, end]})
     out = {"ref": rel, "private": private, "start": start, "end": end, "total": total, "card_lines": card_end,
-           "text": "\n".join(lines[start - 1:end])}
+           "text": "\n".join(([before] if before else []) + lines[start - 1:end] + ([after] if after else []))}
     mid = re.search(r"^\s*id:\s*\"?([0-9a-f]{10})\b", head, re.MULTILINE)
     row = store.get(mid.group(1)) if (mid and store is not None and not cfg.mirror) else None
     if row:                                                # 网页要它来显示存在本地的正文图片

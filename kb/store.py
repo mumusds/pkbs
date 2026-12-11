@@ -76,6 +76,15 @@ SCHEMA_VERSION = MIGRATIONS[-1][0]
 # 状态：archived 已入库 | review 待人工确认 | blocked_private 私密且无本地模型，未处理 | blocked_sensitive 含敏感信息被拦下，等用户决定
 #       failed 失败 | gone 原链接已失效 | rejected 用户丢弃 | removed 用户删除 | duplicate、unchanged 只出现在处理结果里，不入库
 
+# 状态给人看的说法（T83）：提示里不直接写 review、archived 这些内部名字。命令行和网页各有一张更全的表（含入库结果）。
+STATUS_LABEL = {"archived": "已入库", "review": "待确认", "rejected": "已丢弃", "blocked_private": "私密未处理", "failed": "失败",
+                "gone": "已失效", "blocked_sensitive": "已拦下", "removed": "已删除"}
+
+
+def status_label(status: str | None) -> str:
+    return STATUS_LABEL.get(status or "", status or "未知")
+
+
 PATCHABLE = {"status", "category", "privacy", "title", "doc_path", "reasons", "error", "content_sha", "kind", "simhash",
              "checked_at", "later", "device"}
 

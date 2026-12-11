@@ -37,6 +37,135 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T83：查找取消前一次、对话框圈住 Tab、密码框回车、上传、表头键盘排序、没保存的修改不被冲掉、筛选变了清选中、出错有“重试”、
+     待处理的通过和丢弃、输入框都有名字、退出登录 */
+  async t83(page, job) {
+    const out = {};
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    const ta = '.sbox textarea';
+    /* 主页：第一次查找被拖住，改了词再按回车——只画第二次的结果 */
+    await page.goto(job.base + '/#/');
+    await page.waitForSelector(ta);
+    let finds = 0;
+    await page.route('**/v1/find', async r => { if (++finds === 1) await nap(1500); await r.continue().catch(() => {}); });
+    await page.fill(ta, 'venv'); await page.press(ta, 'Enter');
+    await nap(300);
+    await page.fill(ta, job.second); await page.press(ta, 'Enter');
+    await page.waitForSelector('.results .result');
+    await nap(1600);                                        // 被拖住的那一次这时早该回来了
+    out.findTitles = await page.locator('.results .result .result-title').allTextContents();
+    out.finds = finds;
+    await page.unroute('**/v1/find');
+    const reads = [];
+    page.on('request', r => { if (r.url().includes('/v1/docs/')) reads.push(r.url()); });
+    await page.click('.results .result .result-title');
+    await page.waitForSelector('.results .result .reader-foot:not([hidden])');
+    await nap(200);
+    out.readBlocks = reads.length > 0 && reads.every(u => u.includes('blocks=1'));
+    /* 两格的密码框：第一格回车跳到第二格，第二格回车等于点“确定” */
+    const asked = page.evaluate(() => askSecret('测试', '', [{ label: '甲' }, { label: '乙' }]));
+    await page.waitForSelector('.dialog input[aria-label="甲"]');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.getAttribute('aria-label') === '甲');
+    await page.keyboard.type('abc'); await page.keyboard.press('Enter');
+    out.secretSecond = await page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+    await page.keyboard.type('def'); await page.keyboard.press('Enter');
+    out.secret = await asked;
+    /* 对话框：Tab 怎么按焦点都在里面；关掉后焦点回到原来的地方 */
+    await page.focus(ta);
+    page.evaluate(() => confirmBox('测试', '内容', '好'));
+    await page.waitForSelector('.dialog');
+    out.trap = [];
+    for (const k of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(k);
+      out.trap.push(await page.evaluate(() => !!document.activeElement.closest('.dialog')));
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.focusBack = await page.evaluate(() => document.activeElement.tagName);
+    /* 上传一个文件 */
+    await page.fill(ta, '');
+    await page.click('.sbox .plus');
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: '上传的一篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.uploadText, 'utf8') });
+    await page.waitForSelector('.setup:not([hidden])');
+    await page.click('.setup-foot .btn.primary');
+    await page.waitForFunction(() => /已入库/.test((document.querySelector('.tasks') || {}).textContent || ''), null, { timeout: 60000 });
+    out.uploadText = await page.textContent('.tasks');
+
+    /* 全部内容：表头用键盘排序 */
+    await go(page, job, '/items/archived', '.table tbody tr');
+    const sortOf = () => page.locator('th.sortable').evaluateAll(ths => ths.map(t => t.getAttribute('aria-sort')).filter(Boolean));
+    out.sort0 = await sortOf();
+    await page.focus('th.sortable:not(.on)');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => { const t = document.querySelector('th.sortable.on'); return t && document.querySelectorAll('th.sortable.on').length === 1 && t === document.querySelector('th.sortable'); }).catch(() => {});
+    out.sort1 = await page.locator('th.sortable').evaluateAll(ths => ths.map(t => t.getAttribute('aria-sort')));
+    await page.focus('th.sortable.on');
+    await page.keyboard.press(' ');
+    await nap(400);
+    out.sort2 = await page.locator('th.sortable').evaluateAll(ths => ths.map(t => t.getAttribute('aria-sort')));
+    /* 右栏改了没保存，这时列表重读：改的还在 */
+    await page.click('.table tbody tr.click');
+    await page.waitForSelector('.pane input.input');
+    await page.fill('.pane input.input', '改了一半的标题');
+    const search = '.toolbar input[type=search], .toolbar input.input';
+    const listed = page.waitForResponse(r => r.url().includes('/v1/admin/items?') && r.url().includes('q=venv'));
+    await page.fill(search, 'venv');
+    await listed; await nap(300);
+    out.paneKept = await page.inputValue('.pane input.input').catch(() => '右栏被重画了');
+    /* 勾了一行，换类型：选中的清掉 */
+    await page.check('.table tbody tr .pick input');
+    out.bulkOn = await page.isVisible('.bulk');
+    await page.selectOption('.toolbar select[aria-label="类型"]', { index: 1 });
+    await page.waitForFunction(() => { const b = document.querySelector('.bulk'); return !b || b.hidden; });
+    await page.selectOption('.toolbar select[aria-label="类型"]', { index: 0 });   // 换回来：那一行又出现了，但不再是选中的
+    await page.waitForSelector('.table tbody tr .pick input');
+    out.bulkOff = !(await page.isVisible('.bulk')) && !(await page.isChecked('.table tbody tr .pick input'));
+
+    /* 任务页读不出来：有“重试”，放开后点它能读出来 */
+    await page.route('**/v1/admin/queue', r => r.abort());
+    await page.goto(job.base + '/#/admin/tasks');
+    await page.waitForSelector('.banner.bad .btn');
+    out.failText = await page.textContent('.banner.bad');
+    await page.unroute('**/v1/admin/queue');
+    await page.click('.banner.bad .btn');
+    await page.waitForSelector('.banner.bad', { state: 'detached' });
+    out.failGone = true;
+
+    /* 待处理：第一篇确认入库，第二篇丢弃 */
+    await go(page, job, '/pending', '.table tbody tr.click');
+    out.pending0 = await page.locator('.table tbody tr.click').count();
+    await page.click('.table tbody tr.click');
+    await page.waitForSelector('.pane [data-key=a]');
+    await page.selectOption('.pane select', 'dev').catch(() => {});
+    await page.click('.pane [data-key=a]');
+    await page.waitForFunction(() => document.querySelectorAll('.table tbody tr.click').length === 1);
+    out.approveToast = await page.locator('.toast').allTextContents();
+    await page.click('.table tbody tr.click');
+    await page.waitForSelector('.pane [data-key=x]');
+    await page.click('.pane [data-key=x]');
+    await page.waitForSelector('.dialog .btn.danger');
+    await page.click('.dialog .btn.danger');
+    await page.waitForFunction(() => !document.querySelector('.table tbody tr.click'));
+    out.rejectToast = await page.locator('.toast').allTextContents();
+
+    /* 每一页：看得见的输入框都有名字（标签、aria-label、title 或提示文字） */
+    out.unnamed = [];
+    for (const hash of ['', '/tasks', '/pending', '/items', '/trash', '/tags', '/tokens', '/cats', '/settings', '/system']) {
+      await page.goto(job.base + '/#/admin' + hash);
+      await nap(700);
+      const bad = await page.evaluate(() => [...document.querySelectorAll('.page input, .page select, .page textarea')].filter(el => el.getClientRects().length && el.type !== 'hidden'
+        && !(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.title || el.placeholder || el.closest('label') || (el.id && document.querySelector(`label[for="${el.id}"]`))))
+        .map(el => el.tagName + '.' + el.className + '[' + (el.type || '') + ']'));
+      bad.forEach(b => out.unnamed.push(hash + ' ' + b));
+    }
+
+    /* 退出登录：之后这个浏览器读不了 */
+    await page.click('.avatar');
+    await page.click('text=退出登录');
+    await page.waitForFunction(() => !document.querySelector('.avatar'));
+    out.afterLogout = await page.evaluate(async () => (await fetch('/v1/me')).status);
+    return out;
+  },
   /* T82：读列表“过期就丢”、轮询换了页面就停、换页面时调对话框和抽屉自己的关闭函数 */
   async t82(page, job) {
     const out = {};

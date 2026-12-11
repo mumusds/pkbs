@@ -452,9 +452,14 @@ curl -s $KB/v1/find -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: appli
 | `raw` | `1` / `true` | | 跳过流程卡，从原文开头读 120 行 |
 | `all` | `1` / `true` | | 读全文。优先级最高 |
 | `private` | `1` / `true` | | 读私密文档时必须写，且令牌要有 `allow_private` |
+| `blocks` | `1` / `true` | | 不把围栏代码块劈开（T83，见下）。不写时和以前一样，按行数硬切 |
 
 优先级：`all` > `from` > `raw` > 默认。默认只返回流程卡（跳过文件头部的元数据）。
 `from` / `raw` / 默认方式一次最多返回 2000 行；`all` 不截断。原链接失效的文档带 `link_dead: true`；状态是 `gone` 但文档还在的条目可以按 ID 读。
+
+`blocks=1`（T83；网页的“读原文”“继续读”带着它）：一段的结尾落在围栏代码块里时，往后延到这个代码块的结束围栏，最多多给 400 行，`end` 是延过之后的行号；
+代码块比这还长，就在 `text` 末尾补一行结束围栏。一段的开头落在代码块里（上一段就是这么切的）时，在 `text` 开头补上那个代码块的开始围栏。
+补的行不算进 `start`、`end`：下一段照旧从 `end + 1` 读。命令行和 MCP 不带这个参数。
 
 返回：
 
@@ -470,7 +475,7 @@ curl -s $KB/v1/find -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: appli
 | `id`、`assets` | 字符串、对象 | 返回的这段正文里有存在本地的图片时才有：文档 ID，和 `{正文里的图片地址: 文件名}`〔T6a〕 |
 | `note`、`stars`、`pushed_at`、`archived`、`stale` | | 文档头部里有值才有（从头部现取）：用户备注、星标数、最近提交、已归档、久未更新〔T37〕 |
 
-错误：404 `找不到文档 ...`、`... 还没有入库（当前状态：...）`；400 前缀匹配到多篇；403 `这是私密文档。...`。
+错误：404 `找不到文档 ...`、`... 还没有入库（现在是“待确认”）`（状态用中文说法，T83）；400 前缀匹配到多篇；403 `这是私密文档。...`。
 
 ```bash
 curl -s "$KB/v1/docs/259b28a8a8?from=60&count=40" -H "Authorization: Bearer $KB_TOKEN"
@@ -1477,8 +1482,8 @@ curl -s $KB/v1/admin/items/bulk -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 ```
 
 ```json
-{"done": ["1e4b7c9d02"], "failed": [{"id": "ab12cd34ef", "error": "ab12cd34ef 的状态是 review；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}], "trashed": [],
- "message": "已改分类 1 篇，1 篇没有成功：ab12cd34ef 的状态是 review；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}
+{"done": ["1e4b7c9d02"], "failed": [{"id": "ab12cd34ef", "error": "ab12cd34ef 的状态是“待确认”；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}], "trashed": [],
+ "message": "已改分类 1 篇，1 篇没有成功：ab12cd34ef 的状态是“待确认”；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）"}
 ```
 
 #### GET /v1/admin/stats — 查询统计
@@ -1725,7 +1730,13 @@ curl -s $KB/v1/health
 
 `/`、`/app.js`、`/rules.js`〔T15〕、`/app.css`、`/favicon.svg`、`/sw.js`、`/vault.js`、`/sodium.js`、`/manifest.webmanifest`、`/icon-192.png`、`/icon-512.png`、`/icon-maskable-512.png`、`/apple-touch-icon.png`
 
-响应头：`Cache-Control: no-cache`，以及安全响应头：
+响应头：`Cache-Control: no-cache`、`ETag`，以及安全响应头。
+
+`ETag` 是内容的 SHA-256 前 20 位（弱校验，`W/"…"`）。浏览器带 `If-None-Match` 来问、内容没变时回 304，不带响应体（T83；以前每次打开网页都把 `app.js` 整个重发）。
+请求带 `Accept-Encoding: gzip` 时，文字类的文件（脚本、样式、网页、清单、SVG；1 KB 以上、压了能小一成的）压过再发，带 `Content-Encoding: gzip` 和 `Vary: Accept-Encoding`；
+图片不压。读过、压过的内容按文件的修改时间和大小记在内存里，升级换了文件会重读。
+
+安全响应头：
 
 | 响应头 | 值 |
 |---|---|

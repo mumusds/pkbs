@@ -460,6 +460,26 @@ class ExtensionE2E(ServerCase):
         self.assertEqual(out["stored"], {"url": self.base, "token": self.tokens["writer"], "describe": False})
         self.assertIn("不合法", out["bad"])
 
+    def test_big_page_by_menu(self):
+        """0.3.5：右键存页面先看大小，超过中心机的上限就不传。"""
+        self.app.scfg["max_upload_mb"] = 1
+        big = page(self.CODE + "<p>" + "很长的一页。" * 90000 + "</p>")       # 约 1.6 MB
+        out, seen = self.run_case("menu", menu="kb-page", url=self.URL, html=big)
+        self.assertEqual(out["menu"]["level"], "bad", out["menu"])
+        self.assertIn("这个页面太大，超过了中心机的上传上限（1 MB）", out["menu"]["text"])
+        self.assertIn("只收藏此页面的网址", out["menu"]["text"])
+        self.assertEqual((seen, self.items()), ([], []))                     # 没有传上去
+
+    def test_stale_work_badge(self):
+        """0.3.5：等结果时后台脚本被浏览器停掉，“…”以前会一直挂着。"""
+        out, _ = self.run_case("stale_badge", url=self.URL, html=page(self.CODE))
+        stale = "上一次保存没有等到结果：中心机可能还在处理，到知识库网页里看"
+        self.assertEqual(out["before"]["text"], "…")
+        self.assertEqual((out["swept"]["text"], out["swept"]["title"], out["sweptLast"]), ("!", stale, "warn"))
+        self.assertEqual(out["fresh"]["text"], "…")                          # 两秒前开始的不算没人管
+        self.assertEqual(out["last"], "刚才：" + stale)
+        self.assertEqual(out["popupBadge"]["text"], "")
+
     def test_save_page(self):
         out, seen = self.run_case("menu", menu="kb-page", url=self.URL, html=page(self.CODE))
         self.assertEqual(out["menu"]["level"], "ok", out)
@@ -1550,6 +1570,73 @@ class WebPlumbingE2E(HomeCase):
         self.assertEqual(sorted(out["trashRows"]), sorted(t for t in out["trashRows"] if "发票" in t))
         self.assertEqual(len(out["trashRows"]), 2)
         self.assertEqual(out["overview"], {"later": 0, "title": "后台任务", "tiles": 0})    # 离开概览一分钟后没有再读它
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class PolishE2E(HomeCase):
+    """T83：查找取消前一次、对话框圈住 Tab、上传、键盘排序、没保存的修改不被冲掉、出错有“重试”、待处理的通过和丢弃、退出登录。"""
+
+    SCRIPT = "admin.js"
+    fake_qmd = HomeFlowE2E.fake_qmd
+
+    def run_case(self, case: str, **job) -> dict:
+        """上传是排队的任务，测试里没有起队列线程：浏览器跑着的时候这里替它做。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "job.json", Path(tmp) / "out.json"
+            src.write_text(json.dumps({"base": self.base, "token": self.tokens[job.pop("as_", "writer")], "case": case, **job}, ensure_ascii=False), encoding="utf-8")
+            p = subprocess.Popen(["node", str(E2E / self.SCRIPT), str(src), str(dst)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            deadline = time.time() + 240
+            try:
+                while p.poll() is None and time.time() < deadline:
+                    row = self.store.queue_next()
+                    if row:
+                        self.app._run_task(row)
+                    else:
+                        time.sleep(0.1)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                log = p.communicate()[0]
+            self.assertEqual(p.returncode, 0, log)
+            out = json.loads(dst.read_text(encoding="utf-8"))
+        self.assertNotIn("error", out, out.get("error"))
+        self.assertEqual(out["pageErrors"], [])
+        return out
+
+    def test_t83(self):
+        a = self.upload("a.md", self.doc(extra="TAGS=k8s"), category="dev")[1]["results"][0]
+        b = self.upload("b.md", self.doc("另一篇", extra="这里有一个独有的词：枇杷膏。"), category="dev")[1]["results"][0]
+        self.assertEqual((a["status"], b["status"]), ("archived", "archived"), (a, b))
+        from tests.test_find_tag import ready
+        for d in (a, b):                                                      # 检索文件（测试里不跑同步）：有了它才读得到
+            ready(self.cfg, d["path"].split("/", 1)[1], d["id"], d["title"])
+        p1 = self.upload("p1.md", self.doc("拿不准的第一篇", "拿不准"))[1]["results"][0]
+        p2 = self.upload("p2.md", self.doc("拿不准的第二篇", "拿不准，另一种写法"))[1]["results"][0]
+        self.assertEqual((p1["status"], p2["status"]), ("review", "review"))
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", self.fake_qmd), \
+                mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t83", as_="admin", second="枇杷膏", uploadText=self.doc("上传的一篇", "从浏览器里选的文件。"))
+        self.assertEqual(out["findTitles"], ["另一篇"])                       # 被拖住的第一次（两篇都中）没有画出来
+        self.assertEqual(out["finds"], 2)
+        self.assertTrue(out["readBlocks"])
+        self.assertEqual((out["secretSecond"], out["secret"]), ("乙", ["abc", "def"]))
+        self.assertEqual(out["trap"], [True] * 7)
+        self.assertEqual(out["focusBack"], "TEXTAREA")
+        self.assertIn("已入库", out["uploadText"])
+        self.assertEqual(len(out["sort0"]), 1)
+        self.assertEqual([x for x in out["sort1"] if x], ["ascending"], out["sort1"])
+        self.assertEqual([x for x in out["sort2"] if x], ["descending"], out["sort2"])
+        self.assertNotEqual(out["sort1"].index("ascending"), -1)
+        self.assertEqual(out["paneKept"], "改了一半的标题")
+        self.assertEqual((out["bulkOn"], out["bulkOff"]), (True, True))
+        self.assertIn("读取失败。", out["failText"])
+        self.assertIn("重试", out["failText"])
+        self.assertEqual(out["pending0"], 2)
+        self.assertTrue(any("已入库" in t for t in out["approveToast"]), out["approveToast"])
+        self.assertTrue(any("已丢弃" in t for t in out["rejectToast"]), out["rejectToast"])
+        self.assertEqual(sorted(self.store.get(p["id"])["status"] for p in (p1, p2)), ["archived", "rejected"])
+        self.assertEqual(out["unnamed"], [])
+        self.assertEqual(out["afterLogout"], 401)
 
 
 class AdminE2E(HomeCase):

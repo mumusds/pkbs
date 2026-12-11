@@ -86,6 +86,27 @@ const { chromium } = require('playwright');
       await popup.waitForSelector('#form:not([hidden])');
       out.last = await text(popup, '#last');
 
+    } else if (job.case === 'stale_badge') {         // “处理中”没人管了（0.3.5）：后台脚本醒来时、打开弹窗时都会收拾
+      await worker.evaluate(async tabId => {
+        await chrome.action.setBadgeText({ text: '…', tabId });
+        await chrome.storage.session.set({ last: { tabId, level: 'work', text: '正在处理…', at: Date.now() - 60000, until: Date.now() + 600000 } });
+      }, tabId);
+      out.before = await badgeNow();
+      await worker.evaluate(() => sweepStale());
+      out.swept = await badgeNow();
+      out.sweptLast = await worker.evaluate(async () => (await chrome.storage.session.get('last')).last.level);
+      await worker.evaluate(async tabId => {                 // 刚开始的“处理中”不动
+        await chrome.action.setBadgeText({ text: '…', tabId });
+        await chrome.storage.session.set({ last: { tabId, level: 'work', text: '正在处理…', at: Date.now() - 2000, until: Date.now() + 600000 } });
+        await sweepStale();
+      }, tabId);
+      out.fresh = await badgeNow();
+      await worker.evaluate(async tabId => chrome.storage.session.set({ last: { tabId, level: 'work', text: '正在处理…', at: Date.now() - 300000, until: Date.now() + 600000 } }), tabId);
+      const popup = await openPopup();
+      await popup.waitForSelector('#form:not([hidden])');
+      out.last = await text(popup, '#last');
+      out.popupBadge = await badgeNow();
+
     } else if (job.case === 'save_as_link') {
       const popup = await openPopup();
       await popup.waitForSelector('#form:not([hidden])');

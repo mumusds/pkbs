@@ -13,7 +13,7 @@ from . import assets, codeblocks, convert, trash
 from .config import Config, private_file
 from .pipeline import EXTRACT_SUFFIX, SUSPECT_END, SUSPECT_START, Options, code_meta, fm_line, list_versions, save_version, versions_dir, process_source, read_frontmatter, refresh_code_meta, update_frontmatter, write_atomic
 from .search import KBError
-from .store import Store
+from .store import Store, status_label
 
 
 def _one(store: Store, item_id: str) -> Any:
@@ -155,7 +155,7 @@ def release_item(cfg: Config, store: Store, item_id: str, action: str, by: str =
         raise KBError("处理方式只能是 local、redact、allow 或 reject")
     r = _one(store, item_id)
     if r["status"] != "blocked_sensitive" or not r["doc_path"]:
-        raise KBError(f"{r['id']} 的状态是 {r['status']}，不是被拦下的文档", 409)
+        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”，不是被拦下的文档", 409)
     doc = cfg.root / r["doc_path"]
     if action == "reject":
         trashed = trash.put(cfg, store, r, "blocked_sensitive", by)
@@ -235,7 +235,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     本来是私密的文档移到普通分类后仍然私密，除非 make_public=True。"""
     r = _one(store, item_id)
     if r["status"] != "archived" or not r["doc_path"]:
-        raise KBError(f"{r['id']} 的状态是 {r['status']}；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）", 409)
+        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）", 409)
     if category not in cfg.categories:
         raise KBError(f"没有分类 {category!r}，可选：{', '.join(cfg.categories)}")
     src = cfg.root / r["doc_path"]
@@ -261,7 +261,7 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
     """改标题、备注、标签或正文。改了正文的文档算用户确认过（trust: own），下一次同步会重新生成流程卡。"""
     r = _one(store, item_id)
     if r["status"] not in ("archived", "review") or not r["doc_path"]:
-        raise KBError(f"{r['id']} 的状态是 {r['status']}，没有可以修改的文档", 409)
+        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”，没有可以修改的文档", 409)
     doc = cfg.root / r["doc_path"]
     if not doc.is_file():
         raise KBError(f"文档文件已不存在：{r['doc_path']}", 404)
@@ -409,7 +409,7 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
     """处理待确认队列里的一篇文档：入库或丢弃。"""
     r = _one(store, item_id)
     if r["status"] != "review" or not r["doc_path"]:
-        raise KBError(f"{r['id']} 的状态是 {r['status']}，不在待确认队列", 409)
+        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”，不在待确认队列", 409)
     src = cfg.root / r["doc_path"]
     if reject:
         trashed = trash.put(cfg, store, r, "review", by)

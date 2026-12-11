@@ -51,6 +51,8 @@ Firefox 的包只做过静态检查（清单的形状、文件齐全、`web-ext 
 - `python3 scripts/build_extension.py` 还会打一个 `kb-extension-source-<版本>.zip`：打包要用的全部源码加一份 `BUILD.md`，照着能打出逐字节相同的包。商店审核的人要源码时传它。
 - `manifest.json` 是生成的（`manifest.base.json` + `manifest.chromium.json`），不要直接改；改那两份，再跑 `python3 scripts/build_extension.py`。
 - 图片的地址只写在 `srcset` 或 `<picture>` 里的（没有 `src`，或 `src` 只是占位小图）：0.3.4 起取其中最大的那张。只用 CSS 画出来的背景图不取。
+- 图标上的“…”一直不消失：0.3.5 起最多留 4 分钟，之后换成“!”，鼠标放上去写着“上一次保存没有等到结果”。这时中心机多半已经存好了，到知识库网页里看一眼，不用重存。
+- 右键“保存此页面”提示页面太大：超过了中心机的上传上限（默认 30 MB）。改用右键“只收藏此页面的网址”，或者先选中要存的部分再存。
 
 ## 保险箱
 

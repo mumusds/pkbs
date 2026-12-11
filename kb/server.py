@@ -23,6 +23,7 @@ import argparse
 import base64
 import collections
 import contextlib
+import gzip
 import hashlib
 import json
 import logging
@@ -375,7 +376,8 @@ class App:
         # 私密文档：令牌必须带私密权限，并且请求里要明确写 private=1
         allow = who["allow_private"] and q.get("private") in ("1", "true")
         return search.read(self.cfg, self.store, spec, raw=q.get("raw") in ("1", "true"),
-                           whole=q.get("all") in ("1", "true"), allow_private=allow, device=who["name"])
+                           whole=q.get("all") in ("1", "true"), allow_private=allow, device=who["name"],
+                           blocks=q.get("blocks") in ("1", "true"))
 
     def _heads(self) -> dict[str, dict[str, Any]]:
         """文档 ID → 头部字段，给循环里判断私密用（tags.private_doc）。索引读不了时给空表：只凭状态库。"""
@@ -1100,6 +1102,29 @@ class Server(ThreadingHTTPServer):
             self._slots.release()
 
 
+_STATIC_CACHE: dict[str, tuple[tuple[int, int], bytes, bytes | None, str]] = {}
+
+
+def static_file(name: str, ctype: str) -> tuple[bytes, bytes | None, str]:
+    """网页的一个静态文件：（内容，压好的内容或 None，ETag）。按修改时间和大小记着，文件换了（升级）才重读、重压。
+    文字类的才压；压了没小多少的（图片、很小的文件）不压。"""
+    p = WEB_DIR / name
+    st = p.stat()
+    sig = (st.st_mtime_ns, st.st_size)
+    hit = _STATIC_CACHE.get(name)
+    if hit and hit[0] == sig:
+        return hit[1], hit[2], hit[3]
+    data = p.read_bytes()
+    packed = None
+    if ctype.startswith(("text/", "application/manifest", "image/svg")) and len(data) >= 1024:
+        packed = gzip.compress(data, 6, mtime=0)
+        if len(packed) > len(data) * 0.9:
+            packed = None
+    etag = '"' + hashlib.sha256(data).hexdigest()[:20] + '"'
+    _STATIC_CACHE[name] = (sig, data, packed, etag)
+    return data, packed, etag
+
+
 # ---- 路由表（T82）----
 # 登录之后的接口一行一个：方法、路径的正则、处理函数。处理函数拿 (h, app, who, q, m)：h 是这次请求的 Handler（读正文、看请求头），
 # m 是路径的匹配结果；返回要发回去的字典，或者 SENT（自己已经把响应发了）。
@@ -1371,16 +1396,26 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             if not app.scfg.get("web", True) or path not in STATIC:
                 return False
             name, ctype = STATIC[path]
-            data = (WEB_DIR / name).read_bytes()
-            self.send_response(200)
+            data, packed, etag = static_file(name, ctype)
+            # no-cache 是“每次都来问一下”：带着上次的 ETag 来问，没变就回 304，不再把几百 KB 重发一遍（T83）
+            same = etag in [x.strip().removeprefix("W/") for x in (self.headers.get("If-None-Match") or "").split(",")]
+            gz = packed is not None and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+            body = b"" if same else (packed if gz else data)
+            self.send_response(304 if same else 200)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            if not same:
+                self.send_header("Content-Length", str(len(body)))
+                if gz:
+                    self.send_header("Content-Encoding", "gzip")
+            self.send_header("ETag", "W/" + etag)        # 弱校验：压没压缩是同一份内容
+            if packed is not None:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", "no-cache")
             self._close_if_unread()
             for k, v in SECURITY_HEADERS.items():
                 self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(data)
+            self.wfile.write(body)
             return True
 
         def _share(self, method: str, q: dict[str, str]) -> None:

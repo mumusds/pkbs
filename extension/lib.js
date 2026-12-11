@@ -473,10 +473,12 @@ const KB = {
   STATUS: { archived: ['已入库', 'ok'], review: ['已收下，等你确认后入库', 'warn'], blocked_sensitive: ['已拦下，没有发给任何模型', 'warn'],
     blocked_private: ['私密内容暂未处理：本地模型不可用，内容没有外发', 'warn'], unchanged: ['已经存过，内容没有变化', 'info'],
     duplicate: ['内容和已有的一篇相同，没有重复入库', 'info'], failed: ['保存失败', 'bad'], gone: ['原文已失效', 'bad'] },
-  /* 等后台任务出结果。返回第一条结果；等不到返回 null（任务还在跑）。 */
-  async waitJob(cfg, job, tries) {
+  /* 等后台任务出结果。返回第一条结果；等不到返回 null（任务还在跑）。
+     tick：每等一轮调一次（后台脚本用它碰一下扩展接口，免得等的时候被浏览器当成空闲停掉，0.3.5）。 */
+  async waitJob(cfg, job, tries, tick) {
     for (let i = 0; i < (tries || 200); i++) {
       await new Promise(r => setTimeout(r, 1200));
+      if (tick) { try { await tick(i); } catch (e) { /* 碰不到不影响等结果 */ } }
       const j = await KB.api('GET', '/v1/jobs/' + job, undefined, cfg);
       if (!j.done) continue;
       const t = j.tasks[0] || {};
