@@ -1,0 +1,20 @@
+# 源码包（sdist）里放什么。安装包（wheel）里放什么在 pyproject.toml 的 [tool.setuptools] 里，和这里无关。
+include README.md README.pypi.md AGENTS.md CLAUDE.md CONTRIBUTING.md Makefile .editorconfig
+graft docs
+graft design
+graft scripts
+graft extension
+graft tests
+graft kb
+include examples/kb/README.md examples/kb/eval/fixture.json
+recursive-include examples/kb/.agents *
+recursive-include examples/kb/.claude *
+include examples/kb/raw_mds/deploy/vllm_qwen.md examples/kb/raw_mds/troubleshooting/docker_gpu.md
+include examples/kb/rag_ready_mds/deploy/vllm_qwen.md examples/kb/rag_ready_mds/troubleshooting/docker_gpu.md
+prune tests/e2e/_out
+prune dist
+prune build
+global-exclude __pycache__ *.py[cod] *.tmp .DS_Store
+prune **/.kb
+prune **/.qmd
+prune **/node_modules

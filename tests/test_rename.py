@@ -75,12 +75,19 @@ class PackageNameTest(unittest.TestCase):
                     bad.append(f"{rel}:{i + 1}: {line.strip()[:80]}")
         self.assertEqual(bad, [], "这些地方还写着旧包名 agent-kb")
 
+    # 包传到 PyPI 了没有（T70）。主人说“传上去了”之后的那个提交把它改成 True，同时改 README“安装”、DEPLOY 1.3、
+    # 缺 PyNaCl 的提示（pip install "pkbs[vault]"）、12 第 2 节那两条。在那之前，提示和文档里照旧不让人按包名装。
+    PUBLISHED = False
+
     def test_no_install_by_package_name(self):
         """包没有发布到 PyPI：提示和文档里不能让人按包名去装。"""
+        if self.PUBLISHED:
+            self.skipTest("包已经在 PyPI 上了")
         bad = []
         for f in br.files():
             rel = f.relative_to(ROOT).as_posix()
-            if rel in ("docs/10-WORKPACKAGES.md", "docs/12-HANDOFF.md", "tests/test_rename.py"):
+            # README.pypi.md 只显示在 PyPI 的页面上（看到它的时候包已经在那儿了）；DEPLOY“发布（给维护者）”讲的是传上去之后怎么试装
+            if rel in ("docs/10-WORKPACKAGES.md", "docs/12-HANDOFF.md", "tests/test_rename.py", "README.pypi.md", "tests/test_t70.py"):
                 continue
             try:
                 lines = f.read_text(encoding="utf-8").splitlines()

@@ -175,7 +175,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（1103 项，其中 79 项浏览器测试默认跳过；另有 2 项跳过：没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（1120 项，其中 79 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -411,6 +411,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
 - **库很大时“相关”和回顾快了**：两万篇的库里，网页上看一篇文档的“相关”从约 1.4 秒降到约 0.25 秒，回顾从约 1.1 秒降到约 0.3 秒；后台“标签”页翻页、开源排行、网址列表也跟着快了。结果和以前一样。只对开着的 `kb serve` 有效，命令行每次还是要读一遍缓存。数字是在造出来的库上量的。
 
 - **浏览器扩展 0.3.4：地址只写在 `srcset` 里的图片不再丢。** 有些网站的图片不写 `src`（或者只放一张占位小图），真的地址在 `srcset` 或 `<picture>` 里；以前用扩展存这种页面，图就没了，现在会取最大的那张。顺带修了一处：`srcset` 里的地址本身带逗号时（占位小图、有的图片服务）以前会切坏，命令行抓的页面也一起修了。升级扩展：在 `chrome://extensions` 里点刷新。
+
+- **为发布到 PyPI 做好了准备**（还没有发布）：包的元数据、PyPI 上显示的说明、源码包里放什么、一条命令打包并检查（`python3 scripts/build_release.py --pypi`）、GitHub 上发 Release 时自动上传的流程（不存令牌）。怎么注册、怎么登记、怎么先试传，写在 [docs/DEPLOY.md](docs/DEPLOY.md) 第 11 节。在真的传上去之前，安装方式不变，还是从源码目录装。许可证还没定。
 
 ## 0.8.0 发版说明（2026-12-10）
 

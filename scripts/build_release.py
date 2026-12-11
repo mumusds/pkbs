@@ -4,6 +4,7 @@
   python3 scripts/build_release.py              # 完整流程
   python3 scripts/build_release.py --skip-tests # 刚跑过测试时
   python3 scripts/build_release.py --smoke      # 再在全新的虚拟环境里装一遍、入库一篇带代码块的网页
+  python3 scripts/build_release.py --pypi       # 只做这一件：在 dist/pypi/ 里打要传到 PyPI 的源码包和安装包，检查、各装一遍（不上传）
 
 压缩包里放什么是下面写死的白名单：不会带上 .kb/、缓存、本机知识库里的文档和任何临时文件。
 """
@@ -14,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -24,7 +26,7 @@ DIST = ROOT / "dist"
 NAME = "pkbs"            # 包名、发版包名、压缩包里的顶层目录都是它；要和 pyproject.toml 的 name 一致
 OLD_NAMES = ("agent_kb",)  # 0.6.0 及以前的包名：dist/ 里留下的旧安装包和旧的 egg-info 一并清掉
 INCLUDE = ("kb", "scripts", "extension", "docs", "design", "tests", ".github",
-           "pyproject.toml", "README.md", "AGENTS.md", "CLAUDE.md", ".gitignore",
+           "pyproject.toml", "README.md", "README.pypi.md", "MANIFEST.in", "AGENTS.md", "CLAUDE.md", ".gitignore",
            "CONTRIBUTING.md", "Makefile", ".editorconfig",
            # 示例知识库：只带进了仓库的那几样（两篇示例文档、评测样例、QMD 技能），不带本机 kb init 生成的东西
            "examples/kb/README.md", "examples/kb/eval/fixture.json", "examples/kb/.agents", "examples/kb/.claude",
@@ -93,11 +95,68 @@ def smoke(wheel: Path) -> None:
         print("冒烟测试通过：全新环境里安装、初始化、入库都正常，代码块原样保留")
 
 
+SDIST_NEEDS = ("pyproject.toml", "README.md", "README.pypi.md", "MANIFEST.in", "kb/__main__.py", "kb/web/app.js", "kb/templates/kb.toml",
+               "docs/DEPLOY.md", "design/tokens.css", "scripts/build_release.py", "extension/lib.js", "tests/support.py",
+               "tests/vectors/srcset.json", "tests/e2e/home.js")
+SDIST_BANS = ("__pycache__", "_out", ".kb", ".qmd", "node_modules", ".git")      # 路径里任何一段是这些的
+SDIST_TOP_BANS = ("dist", "build")                                                # 只在顶层不该有（design/build/ 是源码）
+
+
+def sdist_problems(sdist: Path) -> list[str]:
+    """源码包里该有的有没有、不该有的有没有。返回问题的列表，空的就是好的。"""
+    with tarfile.open(sdist) as t:
+        names = [n.split("/", 1)[1] for n in t.getnames() if "/" in n]
+    have = set(names)
+    out = [f"缺 {n}" for n in SDIST_NEEDS if n not in have]
+    out += [f"不该有 {n}" for n in names if set(n.split("/")) & set(SDIST_BANS) or n.split("/")[0] in SDIST_TOP_BANS
+            or n.endswith((".pyc", ".tmp", ".whl", ".zip"))]
+    return out
+
+
+def wheel_problems(wheel: Path) -> list[str]:
+    """安装包里 kb/ 下的文件要和仓库里的一样多（模板、网页的静态文件都得在）。"""
+    with zipfile.ZipFile(wheel) as z:
+        have = {n for n in z.namelist() if n.startswith("kb/")}
+    want = {f.relative_to(ROOT).as_posix() for f in files() if f.relative_to(ROOT).parts[0] == "kb"}
+    return [f"安装包里缺 {n}" for n in sorted(want - have)] + [f"安装包里多了 {n}" for n in sorted(have - want)]
+
+
+def pypi(isolated: bool = True, out: Path | None = None, check: bool = True, install: bool = True) -> tuple[Path, Path]:
+    """打要传到 PyPI 的两个包：先打源码包，再从源码包打安装包（和别人 pip 从源码装时走的是同一条路）。不上传。"""
+    out = out or DIST / "pypi"
+    for mod in ("build", *(["twine"] if check else [])):
+        if subprocess.run([sys.executable, "-c", f"import {mod}"], capture_output=True).returncode:
+            sys.exit(f"[错误] 没有安装 {mod}：pip install build twine（或 pip install -e \".[dev]\"）")
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    try:
+        run([sys.executable, "-m", "build", "--outdir", str(out), *([] if isolated else ["--no-isolation"])], cwd=ROOT)
+    finally:
+        for junk in ("build", f"{NAME}.egg-info"):
+            shutil.rmtree(ROOT / junk, ignore_errors=True)
+    sdist, wheel = next(out.glob(f"{NAME}-*.tar.gz")), next(out.glob(f"{NAME}-*.whl"))
+    problems = sdist_problems(sdist) + wheel_problems(wheel)
+    if problems:
+        sys.exit("[错误] 包里的东西不对：\n  " + "\n  ".join(problems[:40]))
+    if check:
+        run([sys.executable, "-m", "twine", "check", "--strict", str(sdist), str(wheel)])
+    if install:
+        smoke(wheel)
+        smoke(sdist)
+    print(f"已生成 {out}/ 下的 {sdist.name} 和 {wheel.name}。没有上传：上传的步骤见 docs/DEPLOY.md“发布（给维护者）”")
+    return sdist, wheel
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--skip-tests", action="store_true")
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--pypi", action="store_true", help="只打要传到 PyPI 的源码包和安装包（dist/pypi/），检查并各装一遍；不上传")
     args = ap.parse_args()
+    if args.pypi:
+        run([sys.executable, "scripts/sync_templates.py"], cwd=ROOT)
+        pypi()
+        return
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     version = project["version"]
     if project["name"] != NAME:

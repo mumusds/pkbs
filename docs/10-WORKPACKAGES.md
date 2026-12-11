@@ -2875,6 +2875,30 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 不做的：不替主人注册、不传任何包（这个环境里不碰 PyPI 的上传接口）；不改包名、命令名；不把 `qmd` 做成 pip 依赖（它是 npm 的包，说明里写清要另装）。
 - 没法在这里验证的（写进状态块）：可信发布的整条链；PyPI 上页面实际长什么样。
 
+- 状态：**第一半完成**（2026-12-11）；第二半（文档里改成按包名装）等主人说“传上去了”。没有上传任何包。
+  - 做了的：
+    1. `pyproject.toml`：`authors`（只有名字 `mumusds`，没有邮箱）、`keywords`、`classifiers`（Beta、Python 3.11–3.13、Linux 和 macOS、简体中文）、`project.urls` 五项；`readme` 指向新写的 `README.pypi.md`；`dev` 依赖加了 `build`、`twine`。
+    2. `README.pypi.md`：PyPI 页面上显示的那一份，四十来行——是什么、怎么装（`qmd` 要另外用 npm 装）、三行上手、文档的完整网址。不写版本号，不用改。
+    3. `MANIFEST.in`：源码包带上 `kb/`、`docs/`、`design/`、`scripts/`、`extension/`、`tests/`、示例库里进了仓库的那几样；不带 `tests/e2e/_out/`、`dist/`、缓存。
+    4. `scripts/build_release.py --pypi`：在 `dist/pypi/` 里先打源码包、再从源码包打安装包；核对两个包里的文件（该有的、不该有的；安装包里 `kb/` 下和仓库里一样多）；`twine check --strict`；在两个全新的虚拟环境里分别从安装包、源码包安装并入库一篇。发版的压缩包照旧在 `dist/`，两边不混。在这个环境里完整跑通过一遍。
+    5. `.github/workflows/publish.yml`：发布 Release 时传到 PyPI；手动运行时可选 TestPyPI（默认）或 PyPI。可信发布（OIDC），不存令牌；环境名 `pypi`、`testpypi`；标签和版本号对不上就停。
+    6. `tests/test_rename.py` 里加了开关 `PUBLISHED = False`：现在照旧拦“按包名装”的写法（`README.pypi.md` 除外，它只显示在 PyPI 上）。
+    7. DEPLOY 新的第 11 节“发布（给维护者）”的 11.1：注册和两步验证、登记待定的可信发布者（每一栏填什么）、建两个环境、本机先打一遍、先传 TestPyPI 试装、发 Release 触发正式上传、传错了怎么办、还没定的两件事。
+    8. CI 多一步 `build_release.py --pypi`（不上传），安装的依赖里加了 `build twine setuptools wheel`。
+    9. 测试：`tests/test_t70.py` 17 项（元数据、没有许可证和邮箱、`README.pypi.md` 没有相对链接和版本号、发布流程的形状、检查包内容的函数自己管用、真的打一遍并装进新环境跑 `kb --version` 和 `kb init`）。全部测试 1120 项（浏览器 79 项）。
+  - 和规格不同的：
+    - 真打包的 3 项测试在这个开发环境里是跳过的：这里系统自带的 setuptools 是 Debian 打过补丁的，配这里的 Python 不联网打不出安装包（联网、隔离环境的 `--pypi` 没问题）。这 3 项我在一个装了新 setuptools 的虚拟环境里跑过，是过的；CI 里装了 pip 的 setuptools，会跑。
+    - 分类里的操作系统只写了 Linux 和 macOS：DEPLOY 写着 Windows 没有测试过。
+    - `Changelog` 指向 GitHub 的 Releases 页（仓库里没有单独的更新记录文件，发版说明在 README 里）。
+    - 多做了一件只读的事：查了 `pkbs` 这个名字在 PyPI 和 TestPyPI 上有没有人用（2026-12-11 都没有）。没有碰上传接口。
+  - 许可证定了之后加哪两行：`pyproject.toml` 的 `[project]` 里 `license = "<SPDX 名字>"` 和 `license-files = ["LICENSE"]`，仓库根目录放 `LICENSE`；`MANIFEST.in` 的第一行 `include` 里加上 `LICENSE`；`tests/test_t70.py` 的 `test_no_license_until_the_owner_decides` 改成核对这两行。
+  - 第二半（主人说“传上去了”之后做）：`tests/test_rename.py` 的 `PUBLISHED` 改成 `True`；README“安装”、DEPLOY 1.3 改成按包名装（从源码装留作“其他装法”）；`kb/vault.py` 缺 PyNaCl 的提示改成 `pip install "pkbs[vault]"`（连同 `test_missing_pynacl_message`）；12 第 2 节那两条。
+  - 没验证的：
+    - 可信发布的整条链（在 PyPI 上登记、OIDC 换令牌、上传）一次都没有真的跑过；`publish.yml` 只核对了形状，没有在 GitHub 上跑过。
+    - PyPI 上的项目页实际长什么样没看过；`twine check` 只保证说明渲染得出来。
+    - 打包时 setuptools 会警告 `kb.templates`、`kb.web` 这几个放数据的目录“不在 packages 里”。包里的文件是对的（测试逐个比过），警告先留着；哪天 setuptools 把它变成错误，要改 `[tool.setuptools]` 的写法。
+    - 从源码包安装只试过 Linux、Python 3.13（CI 是 3.12）。
+
 ### T71 Firefox 上架之前要改的
 
 - 现状：Firefox 的包没有在真实的 Firefox 里装过。`web-ext lint` 没有错误，两条警告（安卓 142 起才认数据声明；`lib.js` 给 `innerHTML` 赋值）。包里的 `sodium.js` 是第三方的压缩过的库，审核的人要能核对它没被改过。上架要的文字（说明、隐私说明、给审核人的话）都没有。扩展的 ID 是 `kb@agent-kb.local`：传上去之后就永远是这个，主人定过不改（12 第 1 节），这里照旧不改，只在状态块里再提醒一次。

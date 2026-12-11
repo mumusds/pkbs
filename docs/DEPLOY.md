@@ -1177,3 +1177,70 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 - “旧收藏”几乎都是“没兴趣”：挑的办法不对。
 
 **这个文件里有你库里真实的标题，不要贴到公开的地方**（这个项目的仓库是公开的）。要让开发者调分数，把不相关的那几行连同理由发过去，标题可以先打码。
+
+---
+
+## 11. 发布（给维护者）
+
+这一节只给仓库的维护者看：怎么把一个版本放到别人装得到的地方。用的人不需要读。
+打标签、建 Release、传包、上架都要用你自己的账号，没有哪一步能让别人或者 Agent 代做。
+
+### 11.1 发布到 PyPI
+
+仓库里已经备好的东西：`pyproject.toml` 的元数据、PyPI 页面上显示的 `README.pypi.md`、决定源码包里放什么的 `MANIFEST.in`、打包脚本、发布流程 `.github/workflows/publish.yml`。
+流程用 PyPI 的“可信发布”：GitHub 运行这个流程时向 PyPI 证明“我是这个仓库的这个流程”，PyPI 认了就收包。**仓库里和 GitHub 的设置里都不存令牌。**
+
+**第一次要做的（只做一次）**
+
+1. 在 <https://pypi.org> 注册账号，验证邮箱，打开两步验证（不开不能发布），把恢复码存好。<https://test.pypi.org> 是另一套账号，照样注册一遍：它是试传用的，上面的包随时可以丢。
+2. 在 PyPI 上登记可信发布者。项目还不存在，所以用“待定的发布者”：登录后点右上角头像 → Publishing → Add a new pending publisher，选 GitHub，填：
+
+   | 这一栏 | 填什么 |
+   |---|---|
+   | PyPI Project Name | `pkbs` |
+   | Owner | `mumusds` |
+   | Repository name | `pkbs` |
+   | Workflow name | `publish.yml` |
+   | Environment name | `pypi` |
+
+   在 TestPyPI 上同样登记一遍，最后一栏填 `testpypi`。
+   “待定”不占名字：别人抢先传了一个叫 `pkbs` 的包，这条登记就作废。2026-12-11 查的时候两边都还没有这个名字。
+3. 在 GitHub 仓库的 Settings → Environments 里建两个环境，名字是 `pypi` 和 `testpypi`（要和上面填的一样）。想多一道保险，就给 `pypi` 加上 Required reviewers：上传之前要你点一下同意。
+
+**每次发布**
+
+1. 版本号、发版说明照常准备好（`pyproject.toml` 和 `kb/__init__.py` 里的版本一致，测试会查）。
+2. 在本机打一遍，看包没问题：
+
+   ```bash
+   pip install build twine
+   ```
+
+   ```bash
+   python3 scripts/build_release.py --pypi
+   ```
+
+   它在 `dist/pypi/` 里打出源码包和安装包，检查里面的文件和元数据，再在两个全新的环境里各装一遍、入库一篇文档。不上传。
+3. 先传到 TestPyPI 试：GitHub 仓库 → Actions → publish → Run workflow，分支选要发的那个，“传到哪里”选 `testpypi`。跑完后找一个干净的环境试装：
+
+   ```bash
+   pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "pkbs[all]"
+   ```
+
+   （TestPyPI 上没有那些依赖，所以要带上正式的索引。）装完 `kb --version`、`kb init` 走一遍，再打开 TestPyPI 上的项目页看说明显示得对不对。
+4. 没问题就正式发：打标签 `v<版本>`、推上去、在 GitHub 上建 Release 并点 Publish。Release 一发布，publish 流程自己跑，把包传到 PyPI。标签和 `pyproject.toml` 里的版本对不上时流程会停下，不传。
+5. 传上去之后，在一个干净的环境里按 PyPI 项目页上写的那一行装一遍。
+
+**传错了怎么办**
+
+- 同一个版本号只能传一次，传上去的文件不能替换。发现问题：在 PyPI 的项目页 → Manage → Releases 里把这一版“撤回”（yank，装的时候默认跳过它，已经写死这个版本号的人还装得到），改好之后发下一个版本号（比如 0.9.1）。
+- 删除也行，但删掉的版本号同样不能再用，而且别人写死的版本会装不上，所以一般撤回就够了。
+- TestPyPI 上也是一个版本号传一次。想反复试，用带 `.dev1`、`.dev2` 后缀的版本号。
+
+**还没定的两件事**
+
+- 许可证。没定之前，PyPI 页面上“License”是空的，严格说别人没有被授权使用。定了之后：仓库根目录放一个 `LICENSE` 文件，`pyproject.toml` 的 `[project]` 里加 `license = "<SPDX 名字>"` 和 `license-files = ["LICENSE"]` 两行。
+- 文档里的装法。包传上去之前，README 和这份文档里都是“从源码目录装”。第一次正式传上去之后告诉开发的 Agent 一声“传上去了”，它会把安装一节改成按包名装（`docs/10-WORKPACKAGES.md` 的 T70 里写了要改哪几处）。
+
+**没有验证过的**：可信发布这条链（登记、OIDC、上传）在这个仓库上一次都没有真的跑过；PyPI 上的页面实际长什么样也没看过。打包、检查、从两个包安装是测过的。
+
