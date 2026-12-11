@@ -297,6 +297,48 @@ class ExtCodeE2E(unittest.TestCase):
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class ExtSrcsetE2E(unittest.TestCase):
+    """T69：地址只写在 srcset 里的图片，扩展去掉 srcset 之前先把最大的那张写进 src。结构照常见的写法（WordPress 的图片块、picture、懒加载）。"""
+    URL = "https://example.org/post/9"
+    GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+    PARA = "<p>" + "这一段说的是上面那张图画了什么、为什么这样画，凑够正文的长度。" * 4 + "</p>"
+    IMGS = {
+        "只有srcset": '<figure class="wp-block-image size-large"><img decoding="async" width="1024" height="576" alt="只有srcset" '
+                      'srcset="/img/a-400.png 400w, /img/a-1200.png 1200w, /img/a-800.png 800w" sizes="(max-width: 1024px) 100vw, 1024px"></figure>',
+        "占位小图": '<figure><img src="{gif}" srcset="b-1x.png 1x, b-2x.png 2x" alt="占位小图" loading="lazy"></figure>',
+        "picture里的": '<picture><source type="image/webp" srcset="/img/c-800.webp 800w, /img/c-1600.webp 1600w">'
+                       '<source type="image/jpeg" srcset="/img/c-800.jpg 800w"><img alt="picture里的" loading="lazy"></picture>',
+        "已有src": '<figure><img src="/img/d.png" srcset="/img/d-big.png 2x" alt="已有src"></figure>',
+        "懒加载的srcset": '<img class="lazyload" src="{gif}" data-srcset="https://cdn.example.net/e-300.jpg 300w, https://cdn.example.net/e-900.jpg 900w" alt="懒加载的srcset">',
+        "懒加载的src": '<img class="lazyload" src="{gif}" data-src="/img/f.png" srcset="/img/f-big.png 2x" alt="懒加载的src">',
+        "srcset里也是占位": '<img srcset="{gif} 1x" alt="srcset里也是占位">',
+        "什么都没有": '<img alt="什么都没有">',
+    }
+    WANT = {"只有srcset": "https://example.org/img/a-1200.png", "占位小图": "https://example.org/post/b-2x.png",
+            "picture里的": "https://example.org/img/c-1600.webp", "已有src": "https://example.org/img/d.png",
+            "懒加载的srcset": "https://cdn.example.net/e-900.jpg", "懒加载的src": "https://example.org/img/f.png"}
+
+    def test_srcset_only_images_keep_an_address(self):
+        import lxml.html
+        body = "".join(v.format(gif=self.GIF) + self.PARA for v in self.IMGS.values())
+        got = capture([{"name": "p", "url": self.URL, "html": page(body)}])["p"]
+        self.assertNotIn("error", got, got.get("error"))
+        self.assertTrue(got["pageUnchanged"])                                   # 改的是克隆出来的那份，页面本身不动
+        doc = lxml.html.fromstring(got["html"])
+        imgs = {i.get("alt"): i for i in doc.iter("img")}
+        self.assertEqual(set(imgs), set(self.IMGS))
+        for alt, img in imgs.items():
+            self.assertIsNone(img.get("srcset"), alt)                           # srcset 照旧去掉
+            if alt in self.WANT:
+                self.assertEqual(img.get("src"), self.WANT[alt], alt)
+        self.assertTrue(imgs["srcset里也是占位"].get("src", "").startswith("data:") or not imgs["srcset里也是占位"].get("src"))
+        self.assertFalse(imgs["什么都没有"].get("src"))
+        md = convert.html_to_markdown(got["html"], self.URL, True).markdown      # 中心机转出来的正文里图都在
+        for alt, src in self.WANT.items():
+            self.assertIn(f"![{alt}]({src})", md)
+
+
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
 class ExtPopupE2E(ServerCase):
     """把扩展真的装进 Chromium：打开弹窗、点保存，中心机收到的页面里代码已经归一化好。"""
 

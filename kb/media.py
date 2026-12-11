@@ -30,6 +30,7 @@ MAX_ITEMS = 2000
 SMALL = 64                     # 宽或高明写着不超过这么多像素的图：头像、小图标，不收
 _LAZY = ("data-src", "data-original", "data-lazy-src", "data-actualsrc")
 _SRCSET = ("srcset", "data-srcset")
+_SRCSET_URL = re.compile(r"[\s,]*(\S+)")
 _BLOCKY = {"p", "div", "li", "ul", "ol", "section", "article", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6",
            "dl", "dt", "dd", "figure", "figcaption", "header", "footer", "pre", "table", "tr"}
 # 往上找“只装着这张图”的那层容器时，到这些标签就停：再往上就是正文的结构了
@@ -59,16 +60,31 @@ def _num(v: str | None) -> int | None:
 
 
 def _from_srcset(v: str) -> str:
-    """srcset 里最大的那张：按宽度（800w）或倍数（2x）比，都没写的取第一个。"""
+    """srcset 里最大的那张：按宽度（800w）或倍数（2x）比，都没写的取第一个。
+    切法照浏览器的（T69）：地址是一串不含空白的字符，里面可以有逗号（data: 的占位小图、有的图片服务的地址）；
+    地址末尾的逗号是分隔符；地址后面到下一个逗号之前是大小。扩展里有同一条规则（extension/lib.js 的 srcsetBest），
+    两边都跑 tests/vectors/srcset.json。"""
     best, size = "", -1.0
-    for part in v.split(","):
-        bits = part.strip().split()
-        if not bits:
+    pos, end = 0, len(v)
+    while pos < end:
+        m = _SRCSET_URL.match(v, pos)
+        if not m:
+            break
+        url, pos = m.group(1), m.end()
+        desc = ""
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            stop = v.find(",", pos)
+            stop = end if stop < 0 else stop
+            desc, pos = v[pos:stop], stop
+        if not url:
             continue
-        m = re.fullmatch(r"(\d+(?:\.\d+)?)([wx])", bits[1]) if len(bits) > 1 else None
-        n = float(m.group(1)) if m else 0.0
+        bits = desc.split()
+        m2 = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([wx])", bits[0]) if bits else None
+        n = float(m2.group(1)) if m2 else 0.0
         if n > size:
-            best, size = bits[0], n
+            best, size = url, n
     return best
 
 

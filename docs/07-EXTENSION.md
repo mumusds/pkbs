@@ -68,7 +68,7 @@
 
 ### 3.3 清理
 
-和现在一样，在归一化之后做：去掉脚本、样式、iframe、svg 等；图片取真实地址并改成绝对地址；链接改成绝对地址；去掉 `on*` 和 `style` 属性。`data-kb-code`、`data-lang` 和代码文本不受影响。
+和现在一样，在归一化之后做：去掉脚本、样式、iframe、svg 等；图片取真实地址并改成绝对地址（`data-src` 这类懒加载的属性；〔T69，0.3.4〕`src` 是空的或 `data:` 占位图时，从 `srcset`、`data-srcset`、外层 `<picture>` 的 `<source srcset>` 里取最大的那张），然后去掉 `srcset`；链接改成绝对地址；去掉 `on*` 和 `style` 属性。`data-kb-code`、`data-lang` 和代码文本不受影响。
 
 ## 4. 各部分的改动
 
@@ -286,3 +286,17 @@ GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页�
 测试：`tests/test_e2e.py::ExtCodeE2E.test_codemirror6_drawn_in_part`（重新取到了、几个编辑器只取一次、两个开头一样的各配各的、占位块在中间、在线改过的对不上、取不到、画全了的不重新取、选中几行）。结构照真实页面手写，`tests/test_codeblocks.py` 的 `cm6_editor`。2026-12-09 用无头浏览器在真实的《Thinking in React》上试过：9 块都和命令行抓的逐字相同（在线示例 91、116、124 行，页面上只画了 36 行）；在页面里改一下第二个在线示例再存，那一块是画出来的 36 行、带着改动，`codePartial` 为真，另外 8 块照样取全。
 
 没有试过的：CodeMirror 5 只画一部分的情况（没有处理）；一个在线示例有几个文件时，只存当前显示的那个；别的用 CodeMirror 6 的网站。
+
+---
+
+## 12. 0.8.0 之后的改动（扩展 0.3.4）〔T69〕
+
+**地址只写在 `srcset` 里的图片不再丢。** 清理页面时（`clean`）以前直接把 `<img>` 的 `srcset` 去掉；只有 `srcset`、没有 `src`（或 `src` 是 `data:` 占位图）的图片，送到中心机时就没有地址了。现在去掉之前先补 `src`：
+
+1. `data-src`、`data-original`、`data-lazy-src` 有的，照旧用它。
+2. 这之后 `src` 还是空的，或以 `data:` 开头：依次看 `srcset`、`data-srcset`、外层 `<picture>` 里每个 `<source>` 的 `srcset`，各取最大的那张（`srcsetBest`），用第一个不是 `data:`、`blob:`、`javascript:`、`about:` 的。
+3. 补成绝对地址，去掉 `srcset`。已有正常 `src` 的图片不变。
+
+`srcsetBest` 和服务器的 `kb/media.py: _from_srcset` 是同一条规则：切法照浏览器的（地址里可以有逗号，地址末尾的逗号是分隔符，地址后面到下一个逗号之前是大小）；大小是数字加 `w` 或 `x`，只比数字，取最大的，没写的当 0。用例在 `tests/vectors/srcset.json`，两边都跑；扩展这个函数在 `KB.capture` 里面，测试按 `KB_SRCSET_BEGIN`、`KB_SRCSET_END` 两个标记取出来跑，标记不要动。
+
+测试：`tests/test_e2e.py::ExtSrcsetE2E`。没有试过的：真实网站、真实的 Chrome 和 Firefox；`sizes` 和 `<source media>` 不看，取到的不一定是当前屏幕显示的那一张。

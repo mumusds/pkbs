@@ -73,6 +73,20 @@ for (const c of load('find_tag.json').cases) {
   judge('正在打的标签', typing === c.typing, c.task, `${JSON.stringify(c.input)} 正在打的是 ${JSON.stringify(typing)}，应为 ${JSON.stringify(c.typing)}`);
 }
 
+/* srcset 里取哪一张（T69）：扩展的那个函数在 KB.capture 里面（它要整个送进页面，不能引用外面的东西），按标记取出来跑 */
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'extension', 'lib.js'), 'utf8');
+  const m = /\/\*KB_SRCSET_BEGIN\*\/([\s\S]*?)\/\*KB_SRCSET_END\*\//.exec(src);
+  judge('srcset', !!m, null, 'extension/lib.js 里找不到 KB_SRCSET_BEGIN / KB_SRCSET_END 之间的函数');
+  if (m) {
+    const best = require('vm').runInNewContext('(' + m[1] + ')');
+    for (const c of load('srcset.json').cases) {
+      const got = best(c.srcset);
+      judge('srcset', got === c.best, c.task, `${JSON.stringify(c.srcset)} 取到 ${JSON.stringify(got)}，应为 ${JSON.stringify(c.best)}`);
+    }
+  }
+}
+
 /* 短输入的“放进保险箱”提示：整组属于 T17 */
 for (const c of load('sensitive.json').hint) {
   const got = rules.secretHint(c.input);

@@ -1,0 +1,135 @@
+{
+ "note": "srcset 里取哪一张（T69）。切法照浏览器的：地址是一串不含空白的字符（里面可以有逗号），地址末尾的逗号是分隔符，地址后面到下一个逗号之前是大小。大小是数字加 w（宽度）或 x（倍数），只看第一个词、只比数字，取最大的，一样大取前面的；没写或认不出的当 0。取出来的是不是 data: 占位图由调用的地方判断。",
+ "cases": [
+  {
+   "srcset": "a.png 400w, b.png 800w, c.png 1200w",
+   "best": "c.png",
+   "why": "按宽度取最大的"
+  },
+  {
+   "srcset": "big.jpg 1600w, small.jpg 320w",
+   "best": "big.jpg",
+   "why": "和先后无关"
+  },
+  {
+   "srcset": "a.png 1x, a@2x.png 2x, a@3x.png 3x",
+   "best": "a@3x.png",
+   "why": "按倍数"
+  },
+  {
+   "srcset": "a.png 1.5x, b.png 2.25x",
+   "best": "b.png",
+   "why": "倍数可以是小数"
+  },
+  {
+   "srcset": "only.png",
+   "best": "only.png",
+   "why": "只有一张、什么都没写"
+  },
+  {
+   "srcset": "first.png, second.png",
+   "best": "first.png",
+   "why": "都没写大小：取第一个"
+  },
+  {
+   "srcset": "plain.png, wide.png 640w",
+   "best": "wide.png",
+   "why": "没写大小的当 0"
+  },
+  {
+   "srcset": "  a.png   300w ,\n   b.png\t900w  ",
+   "best": "b.png",
+   "why": "多余的空白和换行"
+  },
+  {
+   "srcset": "https://cdn.example.org/i/a.webp?x=1&y=2 480w, https://cdn.example.org/i/b.webp?x=1&y=2 960w",
+   "best": "https://cdn.example.org/i/b.webp?x=1&y=2",
+   "why": "完整的网址，带查询串"
+  },
+  {
+   "srcset": "/img/a.png 2x, /img/b.png 800w",
+   "best": "/img/b.png",
+   "why": "宽度和倍数混着写：只比数字"
+  },
+  {
+   "srcset": "a.png 800w, b.png 800w",
+   "best": "a.png",
+   "why": "一样大取前面的"
+  },
+  {
+   "srcset": "a.png 100W, b.png 50w",
+   "best": "b.png",
+   "why": "大写的 W 不认，当 0"
+  },
+  {
+   "srcset": "a.png 100px, b.png",
+   "best": "a.png",
+   "why": "认不出的单位当 0：都是 0，取第一个"
+  },
+  {
+   "srcset": "a.png 100w 2x, b.png 50w",
+   "best": "a.png",
+   "why": "只看地址后面的第一个词"
+  },
+  {
+   "srcset": "a.png 0w, b.png 0x",
+   "best": "a.png",
+   "why": "都是 0"
+  },
+  {
+   "srcset": "",
+   "best": "",
+   "why": "空的"
+  },
+  {
+   "srcset": " , ,, ",
+   "best": "",
+   "why": "只有逗号"
+  },
+  {
+   "srcset": ",a.png 2x",
+   "best": "a.png",
+   "why": "开头多一个逗号"
+  },
+  {
+   "srcset": "data:image/gif;base64,R0lGOD 1x, real.png 2x",
+   "best": "real.png",
+   "why": "占位的 data: 小图里有逗号，它是一整个地址；后面真的那张更大"
+  },
+  {
+   "srcset": "data:image/gif;base64,R0lGODlhAQABAAAAACw= 1x",
+   "best": "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+   "why": "只有一张占位图：整个地址原样取出来（不会切出半截），要不要它由调用的地方定"
+  },
+  {
+   "srcset": "https://res.example.com/x/w_300,h_200/a.jpg 300w, https://res.example.com/x/w_900,h_600/a.jpg 900w",
+   "best": "https://res.example.com/x/w_900,h_600/a.jpg",
+   "why": "地址里带逗号（有的图片服务这样写参数）"
+  },
+  {
+   "srcset": "a.png,b.png 2x",
+   "best": "a.png,b.png",
+   "why": "逗号后面没有空白：浏览器当成一个地址"
+  },
+  {
+   "srcset": "a.png,\nb.png 2x",
+   "best": "b.png",
+   "why": "地址末尾的逗号是分隔符"
+  },
+  {
+   "srcset": "a.png 2x,b.png 3x",
+   "best": "b.png",
+   "why": "大小后面的逗号不用跟空白"
+  },
+  {
+   "srcset": "a.png ,b.png 300w",
+   "best": "b.png",
+   "why": "逗号前面有空白"
+  },
+  {
+   "srcset": "a.png,, ,b.png 1x",
+   "best": "b.png",
+   "why": "连着几个逗号"
+  }
+ ]
+}

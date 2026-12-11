@@ -120,6 +120,18 @@ class CommandVectors(VectorCase):
             self.assertTrue(any(len(a) == 1 for a in r["aliases"]), r["name"])      # 每条命令有一个单字母键
 
 
+class SrcsetVectors(VectorCase):
+    """srcset 里取哪一张（T69）：服务器这边是 kb.media._from_srcset；扩展那份在 Node 那边跑同一个文件。"""
+
+    def test_cases(self):
+        from kb import media
+        cases = load("srcset.json")["cases"]
+        self.assertGreater(len(cases), 15)
+        for c in cases:
+            with self.subTest(srcset=c["srcset"]):
+                self.assertEqual(media._from_srcset(c["srcset"]), c["best"])
+
+
 @unittest.skipUnless(NODE, "没有安装 Node")
 class NodeVectorsTest(unittest.TestCase):
     def run_node(self, pending: set[str]) -> subprocess.CompletedProcess:

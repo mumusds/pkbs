@@ -2842,6 +2842,20 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 不做的：只用 `style` 写宽高的小图标照旧认不出；CSS 背景图不取。
 - 文档：07（清理那一节）、04 的图片一节里“扩展送来的页面”那句、extension/README.md、12。
 
+- 状态：**完成**（2026-12-11）。
+  - 做了的：
+    1. 扩展清理页面时（`extension/lib.js` 的 `clean`）：图片的 `src` 是空的或是 `data:` 占位图，就从 `srcset`、`data-srcset`、外层 `<picture>` 的 `<source srcset>` 里依次找，取最大的那张写进 `src`，补成绝对地址，再去掉 `srcset`。已有 `src` 的、`data-src` 这类懒加载的照旧。
+    2. 用例 `tests/vectors/srcset.json`（26 条），`kb.media._from_srcset` 和扩展里的 `srcsetBest` 都跑它。扩展那个函数在 `KB.capture` 里面（要整个送进页面），测试按 `KB_SRCSET_BEGIN / END` 两个标记把它取出来跑。
+    3. 扩展 0.3.3 → 0.3.4（`make sync`、`make ext` 跑过，两个包打得出来）。
+    4. 测试：`tests/test_vectors.py::SrcsetVectors`、Node 那边多 27 条；浏览器 1 项（`ExtSrcsetE2E`：只有 `srcset`、`src` 是占位小图、`<picture>` 里的、已有 `src`、`data-srcset`、`data-src` 优先、`srcset` 里也是占位图、什么都没有；送出去的页面里 `src` 对，中心机转出来的正文里六张图都在）。全部测试 1103 项（浏览器 79 项）。
+  - 和规格不同的：
+    - **`srcset` 的切法两边一起改了**，规格只说“规则和 `media._from_srcset` 一样”。原来按逗号硬切：懒加载常见的 `srcset="data:image/gif;base64,R0lG… 1x"` 会被切出半截当成地址（“R0lG…”），而且排在 `data-srcset` 里真的地址前面，图就丢了。现在照浏览器的切法：地址是一串不含空白的字符（里面可以有逗号），地址末尾的逗号才是分隔符。服务器这边（命令行抓的页面）也跟着变：地址里带逗号的图片服务（`w_300,h_200/…`）以前会切坏，现在是对的；`a.png,b.png 2x` 这种逗号后面没有空白的写法以前当两张，现在和浏览器一样当一个地址。
+    - 规格说浏览器测试写在 `ExtensionE2E`、图片用本机测试服务的。实际写成了单独的 `ExtSrcsetE2E`，用和 `ExtCodeE2E` 一样的办法直接在页面里跑 `KB.capture`：这一步只改地址、不下载图片，用不着真的图片；下载是中心机的事（`tests/test_media.py` 已有）。
+  - 没验证的：
+    - 只在无头 Chromium 里试过，页面是照常见写法（WordPress 图片块、`<picture>`、lazyload）手写的，没有在真实网站、真实的 Chrome 和 Firefox 里装上 0.3.4 试。
+    - `sizes`、`media` 条件不看：`<picture>` 里给窄屏和宽屏不同裁剪的，取到的是第一个有地址的 `<source>` 里最大的那张，不一定是当前屏幕显示的那张。
+    - 只用 `style` 写宽高的小图标照旧认不出；CSS 背景图不取（规格说不做）。
+
 ## WP16 给两处发布做准备（T70、T71）
 
 发布本身（注册账号、上传、填表）由主人做，步骤写进 `docs/DEPLOY.md` 新的一节“发布（给维护者）”。这两个任务只做仓库里能做的，让主人照着步骤一次走通。

@@ -47,6 +47,7 @@ Firefox 的包只做过静态检查（清单的形状、文件齐全、`web-ext 
 - 0.2.1 起，页面里的代码块在浏览器里按实际显示的样子取成纯文本再提交（行号、“复制”按钮、隐藏的元素不会混进去，换行和缩进照原样）。升级后在 `chrome://extensions` 里点一下刷新才生效。
 - 浏览器的内置页面（设置页、扩展商店等）不允许扩展读取，无法保存。
 - `manifest.json` 是生成的（`manifest.base.json` + `manifest.chromium.json`），不要直接改；改那两份，再跑 `python3 scripts/build_extension.py`。
+- 图片的地址只写在 `srcset` 或 `<picture>` 里的（没有 `src`，或 `src` 只是占位小图）：0.3.4 起取其中最大的那张。只用 CSS 画出来的背景图不取。
 
 ## 保险箱
 
