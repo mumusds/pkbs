@@ -195,6 +195,8 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `tokens.css`、`ui.css` | 样式，由 `design/tokens.css`、`design/ext.css` 复制过来（`make sync`），不要直接改 |
 | `icons/` | 图标 |
 | `README.md` | 安装和用法 |
+| `SOURCES.md` | 不是手写的文件从哪来：`sodium.js` 来自 npm 的哪个包、哪个文件、SHA-256；哪些是副本、哪些是生成的（T71）。不进安装包 |
+| `store/` | 上架到 Firefox 商店要填的文字：名字和说明、隐私说明、给审核人的话，中英各一份（T71）。不进安装包 |
 
 ### 3.4 `tools/`、`scripts/`
 
@@ -202,7 +204,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 |---|---|
 | `kb/templates/tools/enrich_md_for_rag.py` | 生成流程卡的独立脚本，零第三方依赖（版本号是 `SCRIPT_VERSION`）。把 `raw_mds/` 的每篇文档变成“frontmatter（`qmd.metadata`）+ 速查流程卡 + `<!-- RAW_DOCUMENT_START -->` + 原文”。长文分段提炼再合并；防编造校验（流程卡里的参数、版本号、环境变量、文件名必须在原文里找得到，否则加“未在原文核实”或 `--strict` 丢弃）；缓存键 = 原文哈希 + 配置指纹；`--prune` 清孤儿；`no_card: true` 的文档不调模型；`privacy: local` 的只交给本地模型（`KBLocalClient`，通过环境变量 `KB_LOCAL_LLM_JSON` 拿配置，会 `import kb.llm`），没有本地模型时原文照常输出但没有流程卡 |
 | `scripts/sync_templates.py` | `make sync`：由 `design/` 的样式表生成 `kb/web/app.css` 和扩展的样式，把 `kb/web/` 的 `sodium.js`、`vault.js` 复制到 `extension/`，把 `kb/codeblocks.py` 的代码块规则写进 `extension/lib.js` |
-| `scripts/build_extension.py` | 把 `extension/` 打成 Chromium 和 Firefox 两个包（合并清单），顺手重写 `extension/manifest.json` |
+| `scripts/build_extension.py` | 把 `extension/` 打成 Chromium 和 Firefox 两个包（合并清单），顺手重写 `extension/manifest.json`；再打一个源码包 `kb-extension-source-<版本>.zip`（带 `BUILD.md`，照着能打出逐字节相同的包） |
 | `scripts/build_release.py` | 发版打包：同步模板 → 扩展包 → 全部测试（有 Node 的 Playwright 时带上浏览器测试）→ 安装包 → `dist/pkbs-<版本>.zip`；`--smoke` 在全新的虚拟环境里装一遍并入库一篇。压缩包的内容是写死的白名单 |
 | `scripts/acceptance.py` | `make accept`：装好之后一条命令的验收，在临时知识库里把入库、检索、服务、备份、提醒各走一遍，出一份报告（DEPLOY 8.0） |
 | `scripts/bench_scale.py` | `make bench`：造几千篇的库，量不调用模型的功能要多久（09 第 7 节） |

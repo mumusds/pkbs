@@ -52,7 +52,8 @@ class ExtensionBuildTest(unittest.TestCase):
 
     def test_build_makes_two_packages(self):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()),
-                         ["kb-extension-chromium", "kb-extension-chromium-0.3.4.zip", "kb-extension-firefox", "kb-extension-firefox-0.3.4.zip"])
+                         ["kb-extension-chromium", "kb-extension-chromium-0.3.4.zip", "kb-extension-firefox", "kb-extension-firefox-0.3.4.zip",
+                          "kb-extension-source-0.3.4.zip"])
         files = lambda d: sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
         self.assertEqual(files(self.c), files(self.f))
         names = files(self.c)
@@ -60,6 +61,7 @@ class ExtensionBuildTest(unittest.TestCase):
             self.assertIn(must, names)
         self.assertEqual([n for n in names if n.startswith("manifest.") and n != "manifest.json"], [])   # 各份差异清单不进包
         self.assertNotIn("README.md", names)
+        self.assertEqual([n for n in names if n.startswith("store/") or n == "SOURCES.md"], [])           # 上架用的文字不进安装包
         for n in names:                                                     # 只有清单不同，其余逐字节相同，也和源码相同
             if n != "manifest.json":
                 self.assertEqual((self.c / n).read_bytes(), (self.f / n).read_bytes(), n)
@@ -136,8 +138,8 @@ class ExtensionBuildTest(unittest.TestCase):
         warned = {w["code"] for w in res["warnings"]}
         self.assertNotIn("MISSING_DATA_COLLECTION_PERMISSIONS", warned)            # T61
         self.assertNotIn("KEY_FIREFOX_UNSUPPORTED_BY_MIN_VERSION", warned)
-        # 剩下的两条是知道的：安卓 142 起才认这个键（我们不声称支持安卓）；lib.js 里图标表是写死的字符串
-        self.assertLessEqual(warned, {"KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION", "UNSAFE_VAR_ASSIGNMENT"}, p.stdout[:2000])
+        # 剩下的一条是知道的：安卓 142 起才认这个键（我们不声称支持安卓）。给 innerHTML 赋值的那条 T71 去掉了
+        self.assertLessEqual(warned, {"KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION"}, p.stdout[:2000])
 
 
 if __name__ == "__main__":

@@ -287,6 +287,53 @@ const { chromium } = require('playwright');
       out.countAfterReopen = minis().length;
       // 另一个快捷键：直接保存选中的内容
       out.saveSelection = await cmd('save-selection');
+    } else if (job.case === 'store_shots') {
+      // T71：上架用的三张图（1280×800），顺便数一下图标：不用 innerHTML 之后每个图标里照旧有东西
+      const size = { width: 1280, height: 800 };
+      const icons = p => p.evaluate(() => ({
+        svgs: [...document.querySelectorAll('svg.i')].map(s => s.childNodes.length),
+        logo: [...document.querySelectorAll('svg.logo-s')].map(s => [...s.childNodes].map(n => n.nodeName + ':' + n.namespaceURI.split('/').pop())),
+        left: document.querySelectorAll('[data-icon], [data-mark]').length,
+        box: (() => { const s = document.querySelector('svg.i'); if (!s) return null; const r = s.firstElementChild.getBoundingClientRect(); return r.width > 0 && r.height > 0; })(),
+      }));
+      const shot = async (p, name) => { await p.setViewportSize(size); await new Promise(r => setTimeout(r, 300)); await p.screenshot({ path: path.join(job.shots, name + '.png') }); };
+      // 设置页：填好、测通
+      await helper.setViewportSize(size);
+      await helper.reload();
+      await helper.fill('#url', job.hub); await helper.fill('#token', job.token);
+      await helper.click('button[type=submit]');
+      await helper.waitForSelector('#msg:not([hidden])');
+      out.optionsMsg = await text(helper, '#msg');
+      out.options = await icons(helper);
+      await helper.evaluate(shown => { document.getElementById('url').value = shown; document.getElementById('token').value = 'x'.repeat(32); }, job.shownHub);
+      await shot(helper, 'options');
+      // 弹窗：真实的弹窗是个小窗口，这里把它放在页面中间
+      const popup = await openPopup();
+      await popup.waitForSelector('#form:not([hidden])');
+      await popup.fill('#note', job.note);
+      out.popup = await icons(popup);
+      out.popupTitle = await text(popup, '#title');
+      await popup.addStyleTag({ content: 'html{height:100%;display:grid;place-items:center;background:var(--bg-sunken,#eceef1)}body{box-shadow:0 12px 40px rgba(0,0,0,.18);border-radius:12px;overflow:hidden}' });
+      await shot(popup, 'popup');
+      // 保险箱：建一个、存两条
+      const v = watch(await context.newPage());
+      await v.setViewportSize(size);
+      await v.goto(base + '/vault.html');
+      await v.waitForSelector('#create:not([hidden])');
+      await v.fill('#newpw', job.password); await v.fill('#newpw2', job.password);
+      await v.click('#create button[type=submit]');
+      await v.waitForSelector('#codeBox:not([hidden])', { timeout: 60000 });
+      await v.click('#codeDone');
+      await v.waitForSelector('#main:not([hidden])');
+      let n = 0;
+      for (const [label, secret] of job.items) {
+        await v.fill('#label', label); await v.fill('#text', secret);
+        await v.click('#add button[type=submit]');
+        await v.waitForFunction(n => document.querySelectorAll('.vitem').length === n, ++n);
+      }
+      out.vault = await icons(v);
+      out.vaultItems = await v.evaluate(() => [...document.querySelectorAll('.vitem b')].map(b => b.textContent));
+      await shot(v, 'vault');
     } else throw new Error('不认识的用例 ' + job.case);
   } catch (e) {
     out.error = String(e && e.stack || e);

@@ -650,6 +650,32 @@ class ExtensionE2E(ServerCase):
         dump = b"".join(f.read_bytes() for f in self.root.rglob("*") if f.is_file() and f.stat().st_size < 5_000_000)
         self.assertNotIn(b"correct-horse-battery", dump)             # 服务器上只有密文
 
+    def test_store_shots_and_icons(self):
+        """T71：上架用的三张 1280×800 的图（tests/e2e/_out/store/）；图标不用 innerHTML 之后三个页面里照旧画得出来。"""
+        shots = E2E / "_out" / "store"
+        shots.mkdir(parents=True, exist_ok=True)
+        for old in shots.glob("*.png"):
+            old.unlink()
+        body = "<p>" + "这是一篇用来截图的文章，内容是假的。" * 8 + "</p>"
+        out, _ = self.run_case("store_shots", as_="admin", url="https://example.org/notes/reading-list", shots=str(shots),
+                               html=page(body).replace("测试页", "周末读什么（示例）"), shownHub="http://127.0.0.1:8765",
+                               note="周末看", password="store-shot-password-1",
+                               items=[["家里的路由器", "这是假的内容"], ["示例：备用邮箱", "这也是假的"]])
+        self.assertIn("已连接", out["optionsMsg"])
+        self.assertEqual(sorted(out["vaultItems"]), ["家里的路由器", "示例：备用邮箱"])
+        self.assertEqual(out["popupTitle"], "周末读什么（示例）")
+        for where in ("options", "popup", "vault"):
+            got = out[where]
+            self.assertEqual(got["left"], 0, where)                       # 占位的 <i data-icon> 都换掉了
+            self.assertTrue(got["svgs"] and all(n >= 1 for n in got["svgs"]), (where, got["svgs"]))
+            self.assertTrue(got["box"], where)                             # 图标里的图形有大小：是 SVG 命名空间里的元素，不是不认识的标签
+            self.assertEqual(got["logo"], [["rect:svg", "g:svg", "circle:svg"]], where)
+        import struct
+        for name in ("options", "popup", "vault"):
+            data = (shots / f"{name}.png").read_bytes()
+            self.assertEqual(struct.unpack(">II", data[16:24]), (1280, 800), name)
+            self.assertGreater(len(data), 8000, name)
+
     def test_vault_pin_first_use(self):
         """T60：保险箱是命令行建的。第一次没解锁存入时记下中心机给的公钥；之后公钥被换，没解锁就不让存。"""
         from kb import vault

@@ -300,3 +300,16 @@ GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页�
 `srcsetBest` 和服务器的 `kb/media.py: _from_srcset` 是同一条规则：切法照浏览器的（地址里可以有逗号，地址末尾的逗号是分隔符，地址后面到下一个逗号之前是大小）；大小是数字加 `w` 或 `x`，只比数字，取最大的，没写的当 0。用例在 `tests/vectors/srcset.json`，两边都跑；扩展这个函数在 `KB.capture` 里面，测试按 `KB_SRCSET_BEGIN`、`KB_SRCSET_END` 两个标记取出来跑，标记不要动。
 
 测试：`tests/test_e2e.py::ExtSrcsetE2E`。没有试过的：真实网站、真实的 Chrome 和 Firefox；`sizes` 和 `<source media>` 不看，取到的不一定是当前屏幕显示的那一张。
+
+## 13. 为上架 Firefox 商店做的准备〔T71〕
+
+扩展版本没变（0.3.4）。
+
+- **不再给 `innerHTML` 赋值。** `lib.js` 画图标的两处（`icon()` 和 `decorate()` 里的标志）改成 `KB.svgFill`：用 `DOMParser` 按 `image/svg+xml` 解析那几段写死的 SVG，再把节点搬进去。图标表现在是按 XML 解析的，写错一个标签整个图标就画不出来，所以测试把表里每一段都解析一遍。`clean(box).innerHTML` 是读，不动。`web-ext lint` 剩一条警告（安卓 142 起才认数据声明；不声称支持安卓）。
+- **`sodium.js` 可核对。** `extension/SOURCES.md` 写着它来自 npm 的哪两个包、哪两个文件、三个 SHA-256、怎么自己核对；测试每次核对。
+- **源码包。** `scripts/build_extension.py` 多打一个 `kb-extension-source-<版本>.zip`：`extension/`（不含 `store/`）、两个脚本、它们读的 `kb/__init__.py`、`kb/codeblocks.py`、`kb/web/sodium.js`、`kb/web/vault.js`、`design/` 的四份样式，加一份 `BUILD.md`（两条命令、只要 Python、不联网，里面写着应当得到的哈希）。测试在临时目录里解开它照着打，三个包逐字节相同。
+- **上架用的文字**在 `extension/store/`（不进安装包）：名字和说明、隐私说明各中英一份，给审核人的话一份。给审核人的七条命令在全新的虚拟环境里走过。
+- **截图**：`tests/test_e2e.py::ExtensionE2E::test_store_shots_and_icons` 出三张 1280×800 的图（弹窗、设置页、保险箱），在 `tests/e2e/_out/store/`；同一项测试核对三个页面里的图标都画出来了。
+- 步骤在 `docs/DEPLOY.md` 第 11.2 节。
+
+没有试过的：真实的 Firefox；提交和审核本身。

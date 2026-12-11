@@ -529,15 +529,21 @@ const KB = {
   icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'i ' + (cls || 's16')); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-    svg.innerHTML = KB.ICONS[name] || '';
+    KB.svgFill(svg, KB.ICONS[name] || '');
     return svg;
+  },
+  /* 图标的内容是上面写死的几段 SVG。用解析器解析再搬进去，不往 innerHTML 里写字符串。 */
+  svgFill(svg, inner) {
+    if (!inner) return;
+    const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + inner + '</svg>', 'image/svg+xml');
+    for (const n of Array.from(doc.documentElement.childNodes)) svg.appendChild(document.importNode(n, true));
   },
   /* 页面里写 <i data-icon="lock"></i>，加载后换成图标；标志写 <i data-mark></i>。 */
   decorate(root) {
     for (const n of (root || document).querySelectorAll('[data-icon]')) n.replaceWith(KB.icon(n.dataset.icon, n.dataset.size || 's16'));
     for (const n of (root || document).querySelectorAll('[data-mark]')) {
       const svg = KB.icon('', 'logo-s'); svg.setAttribute('viewBox', '0 0 32 32'); svg.setAttribute('class', 'logo-s');
-      svg.innerHTML = '<rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)" stroke="none"/>';
+      KB.svgFill(svg, '<rect width="32" height="32" rx="8" fill="var(--accent)"/><g fill="none" stroke="var(--on-accent)" stroke-width="3.2" stroke-linecap="round"><path d="M10.5 9.5V26"/><circle cx="17" cy="14.5" r="6.5"/></g><circle cx="17" cy="14.5" r="2.1" fill="var(--on-accent)" stroke="none"/>');
       n.replaceWith(svg);
     }
   },

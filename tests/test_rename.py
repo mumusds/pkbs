@@ -36,7 +36,13 @@ SECTIONS = {
 }
 
 
+# 扩展的 ID 定过不改（T71 上架的步骤和测试里要原样写出来）
+ID_OK = ("docs/DEPLOY.md", "tests/test_t71.py")
+
+
 def allowed(rel: str, lines: list[str], i: int) -> bool:
+    if rel in ID_OK and "kb@agent-kb.local" in lines[i] and not OLD.search(lines[i].replace("kb@agent-kb.local", "")):
+        return True
     if rel in KEEP:
         return KEEP[rel](lines[i])
     if rel in SECTIONS:

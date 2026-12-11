@@ -2913,6 +2913,29 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - 测试：上面各条里写的；`web-ext lint`（装了才跑）只剩安卓那一条警告。
 - 不做的：不替主人注册、不提交；不改扩展的 ID；不做 Chrome 商店（主人没提，要的话另开任务，材料大半可以共用）；不做自动更新地址（列在商店里的由商店管；自己分发的先手动装新包）。
 - 扩展版本：T69 做了就是 0.3.4，这里不再升；T69 没做时这里升到 0.3.4。
+- 状态：**完成**（2026-12-11）。没有注册、没有提交任何东西。扩展版本没变（0.3.4）。
+  - 做了的：
+    1. `extension/lib.js`：画图标的两处不再给 `innerHTML` 赋值，改成 `KB.svgFill`（`DOMParser` 按 `image/svg+xml` 解析写死的 SVG，再把节点搬进去）。`web-ext lint`（10.9.0，手动跑的）：0 个错误，1 条警告（安卓那条）。
+    2. `extension/SOURCES.md`：`sodium.js` 来自 npm 的哪两个包、哪两个文件、三个 SHA-256、核对的命令；哪些文件是副本、哪些是生成的。`extension/README.md` 指向它。
+    3. `scripts/build_extension.py` 多打 `kb-extension-source-<版本>.zip`（`extension/` 不含 `store/`、两个脚本、`kb/__init__.py`、`kb/codeblocks.py`、`kb/web/sodium.js`、`kb/web/vault.js`、`design/` 的四份样式、`BUILD.md`）。`BUILD.md` 中英对照：两条命令，写着应当得到的哈希。
+    4. `extension/store/`：`listing.zh.md`、`listing.en.md`（名字、简介、说明、分类、标签）、`privacy.zh.md`、`privacy.en.md`、`reviewer-notes.md`（英文，后面附中文对照）、`README.md`（哪份填哪一栏）。这个目录和 `SOURCES.md` 不进安装包。
+    5. 给审核人的七条命令在一个全新的虚拟环境里走过：安装、`kb init --no-qmd`、`kb token add reviewer --scope write`、`kb serve`，然后照扩展发的样子调接口——收藏网址成功、保险箱接口通。
+    6. 截图：`ExtensionE2E.test_store_shots_and_icons` 出三张 1280×800 的图（弹窗、设置页、保险箱）到 `tests/e2e/_out/store/`，地址是 `example.org` 和 `127.0.0.1:8765`，内容是假的；同一项核对三个页面里每个图标都有内容、有大小，标志是三个 SVG 元素。
+    7. DEPLOY 11.2：备好的东西在哪、扩展 ID 改不了、先在真实 Firefox 里走的七步、注册、“列出”和“自己分发”的区别、提交的十步、被打回常见的六种和回法、以后发新版本。
+    8. 测试：`tests/test_t71.py` 15 项（没有 `innerHTML` 赋值、图标都是合法的 SVG、`sodium.js` 的三个哈希、源码包的内容、解开源码包照 `BUILD.md` 重打三个包逐字节相同、上架文字里没有邮箱和令牌、简介不超过 250 字、隐私说明和清单里声明的三样对得上、给审核人的命令和引用的界面文字真的有、扩展 ID 没变、DEPLOY 有 Firefox 部分）；浏览器 1 项。全部测试 1136 项（浏览器 80 项）。
+  - 和规格不同的：
+    - 规格说给审核人的话里写“不配模型也能存”。实际走下来：**不配模型时存整页（弹窗默认的“文章”）是失败的**，服务器会去调模型、得到 401。不配模型能用的是收藏网址（要关掉“生成简介和标签”）、右键收藏链接、保险箱。给审核人的话照实写了，并说明存整页的失败是预期的。没有为此改服务器的行为。
+    - 安装那一行写的是从 GitHub 装（`pip install "git+https://github.com/mumusds/pkbs" pynacl`）：包还没传到 PyPI，测试也拦着按包名装的写法。我走的时候是从本地源码装的，没有真的从 GitHub 装。传上去之后和 T70 的第二半一起改。
+    - 源码包里多带了 `kb/__init__.py`（`sync_templates.py` 导入 `kb.codeblocks` 要它）和 `design/components.css`、`design/web.css`（同一个脚本顺带生成 `kb/web/app.css` 要读）。
+    - `BUILD.md` 是两条命令加一条算哈希的，不是规格说的“三行命令”都是打包。
+    - 弹窗的截图是把弹窗放在 1280×800 的页面中间、加了阴影截的（真实的弹窗是个小窗口，凑不成这个尺寸）。
+    - 许可证没定：`store/README.md` 和 DEPLOY 里写的是表单里先选“保留所有权利”。支持邮箱留给主人填，仓库里不写。
+  - 没验证的：
+    - 没有在真实的 Firefox 里装过（DEPLOY 11.2 第一步那七条要主人走）。图标改了写法之后只在无头 Chromium 里看过。
+    - 没有提交过：表单每一栏的叫法、自动检查在商店那边的结果、审核会问什么，都没有经历过。
+    - `test_web_ext_lint` 在这个环境和 CI 里都是跳过的（没有全局装 `web-ext`）；lint 的结果是我手动跑的那一次。
+    - 英文的说明和隐私说明没有请母语的人看过。
+  - 提醒：扩展的 ID 是 `kb@agent-kb.local`，第一次提交之后永远改不了。
 
 ## 发版 0.9.0
 

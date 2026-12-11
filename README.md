@@ -175,7 +175,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（1120 项，其中 79 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（1136 项，其中 80 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -413,6 +413,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
 - **浏览器扩展 0.3.4：地址只写在 `srcset` 里的图片不再丢。** 有些网站的图片不写 `src`（或者只放一张占位小图），真的地址在 `srcset` 或 `<picture>` 里；以前用扩展存这种页面，图就没了，现在会取最大的那张。顺带修了一处：`srcset` 里的地址本身带逗号时（占位小图、有的图片服务）以前会切坏，命令行抓的页面也一起修了。升级扩展：在 `chrome://extensions` 里点刷新。
 
 - **为发布到 PyPI 做好了准备**（还没有发布）：包的元数据、PyPI 上显示的说明、源码包里放什么、一条命令打包并检查（`python3 scripts/build_release.py --pypi`）、GitHub 上发 Release 时自动上传的流程（不存令牌）。怎么注册、怎么登记、怎么先试传，写在 [docs/DEPLOY.md](docs/DEPLOY.md) 第 11 节。在真的传上去之前，安装方式不变，还是从源码目录装。许可证还没定。
+
+- **为把扩展上架到 Firefox 的商店做好了准备**（还没有提交）：扩展自己的脚本不再往 `innerHTML` 里写东西（`web-ext lint` 只剩一条和安卓有关的警告）；`extension/SOURCES.md` 写明第三方库 `sodium.js` 从哪来、怎么核对；`make ext` 多打一个源码包，里面的 `BUILD.md` 两条命令就能打出逐字节相同的安装包；上架要填的文字（说明、隐私说明、给审核人的话，中英各一份）在 `extension/store/`；三张截图由浏览器测试生成。注册、提交由维护者自己做，步骤在 `docs/DEPLOY.md` 第 11.2 节。扩展没有在真实的 Firefox 里装过。
 
 ## 0.8.0 发版说明（2026-12-10）
 
