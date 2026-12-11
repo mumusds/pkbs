@@ -3,7 +3,7 @@
 
 const $app = document.getElementById('app');
 /* mini：扩展调出的小窗口（地址带 ?mini=1）。页面加载时读一次，之后换路由不丢（07 的 4.5，design/SPEC.md 5.5）。 */
-const state = { me: null, cleanup: [], unsaved: new Set(), share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
+const state = { me: null, cleanup: [], open: new Set(), unsaved: new Set(), share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
 if (state.mini) document.documentElement.classList.add('mini');
 const STATUS = {
   archived: ['已入库', 'ok'], review: ['待确认', 'warn'], failed: ['失败', 'bad'], blocked_private: ['私密未处理', 'private'],
@@ -188,6 +188,37 @@ function fmtTime(ts) {
   const t = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
+/* 读列表的统一写法（T82）。每个视图一个 latest()；每次读之前取一张票：
+     const fresh = latest();
+     async function load() { const ok = fresh(); let d; try { d = await api(…); } catch (e) { if (ok()) 报错; return; } if (!ok()) return; 画; }
+   后发的请求先回来时，先发的那张票作废，它的结果丢掉；换了页面（route）之后所有的票都作废。 */
+function latest() {
+  let seq = 0, gone = false;
+  state.cleanup.push(() => { gone = true; });
+  return () => { const mine = ++seq; return () => !gone && mine === seq; };
+}
+/* 轮询的统一写法（T82）：step(alive) 做一次，返回过多少毫秒再来，0 或不返回就停。换了页面自动停，连还在路上的那一次也不再排下一次
+   （以前各处自己记定时器：请求在路上时换了页面，回来又把定时器排上，一直在后台轮询）。
+   返回 { stop, now }：now() 马上再做一次（正在做的话，做完紧接着再做一次）。 */
+function poll(step) {
+  let stopped = false, timer = 0, busy = false, again = false;
+  const alive = () => !stopped;
+  const stop = () => { stopped = true; clearTimeout(timer); };
+  const tick = async () => {
+    if (stopped) return;
+    if (busy) { again = true; return; }
+    busy = true; clearTimeout(timer);
+    let wait = 0;
+    try { wait = await step(alive); } catch (e) { wait = 0; }
+    busy = false;
+    if (stopped) return;
+    if (again) { again = false; return tick(); }
+    if (wait > 0) timer = setTimeout(tick, wait);
+  };
+  state.cleanup.push(stop);
+  tick();
+  return { stop, now: tick };
+}
 function can(scope) { return ({ read: 1, write: 2, admin: 3 }[state.me && state.me.scope] || 0) >= { read: 1, write: 2, admin: 3 }[scope]; }
 /* 对话框。opts：autoCloseMs 到时自动关；sticky 点遮罩和按 Esc 不关、换页面时也留着（只显示一次的东西）；wide 宽版；cls 额外的类；onOpen(按钮们) 画好之后调。
    默认焦点：有破坏性按钮时落在“取消”上（误按 Enter 不会执行），否则落在最后一个按钮上。 */
@@ -196,7 +227,8 @@ function dialog(title, body, buttons, opts) {
   return new Promise(resolve => {
     let timer = 0;
     const before = document.activeElement;
-    const close = v => { clearTimeout(timer); ov.remove(); document.removeEventListener('keydown', onKey); if (before && before.isConnected) before.focus(); resolve(v); };
+    const shut = () => close(null);
+    const close = v => { clearTimeout(timer); state.open.delete(shut); ov.remove(); document.removeEventListener('keydown', onKey); if (before && before.isConnected) before.focus(); resolve(v); };
     const onKey = e => { if (e.key === 'Escape' && !o.sticky && ov === [...document.querySelectorAll('.overlay')].pop()) close(null); };
     const btns = buttons.map(b => h('button', { class: 'btn ' + (b.cls || ''), onclick: async () => { if (b.keep) return b.keep(btns); close(b.value); } }, b.label));
     const actions = h('div', { class: 'actions' }, btns);
@@ -204,6 +236,7 @@ function dialog(title, body, buttons, opts) {
       h('div', { class: 'dialog' + (o.wide ? ' wide' : '') + (o.cls ? ' ' + o.cls : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h3', {}, title), body, actions));
     document.body.append(ov);
     document.addEventListener('keydown', onKey);
+    if (!o.sticky) state.open.add(shut);      // 换页面时 route() 调它：等着这个对话框的代码拿到 null 继续走，键盘监听也摘掉
     const danger = buttons.findIndex(b => /danger/.test(b.cls || ''));
     const first = body && body.querySelector ? body.querySelector('input:not([type=checkbox]):not([hidden]), textarea') : null;
     if (first && !o.noFocus) setTimeout(() => first.focus(), 0);
@@ -1690,7 +1723,7 @@ async function editDrawer(id, onDone) {
   const foot = h('div', { class: 'drawer-foot', hidden: true });
   let dirty = () => false;
   const unsaved = () => dr.isConnected && dirty();
-  const shut = () => { dr.remove(); back.remove(); document.removeEventListener('keydown', onKey); state.unsaved.delete(unsaved); };
+  const shut = () => { state.open.delete(shut); dr.remove(); back.remove(); document.removeEventListener('keydown', onKey); state.unsaved.delete(unsaved); };
   /* 有没保存的修改时，关闭前先问一句 */
   const close = async () => {
     if (dirty() && !await dialog('有没保存的修改', h('p', {}, '关掉之后，刚才改的内容不会保存。'), [{ label: '继续编辑', value: false }, { label: '不保存，关闭', value: true, cls: 'danger' }])) return;
@@ -1702,6 +1735,7 @@ async function editDrawer(id, onDone) {
   const dr = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '编辑' },
     h('div', { class: 'drawer-head' }, head, h('span', { class: 'spacer' }), h('button', { class: 'ic', 'aria-label': '关闭', onclick: close }, icon('x'))), body, foot);
   document.body.append(back, dr);
+  state.open.add(shut);
   state.unsaved.add(unsaved);
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => dr.classList.add('on'));
@@ -1886,26 +1920,26 @@ function heldActions(r, base, onDone) {
   return wrap;
 }
 function watchJob(job, out) {
-  let stopped = false;
-  state.cleanup.push(() => { stopped = true; });
   const holder = h('div', {}), foot = h('div', { class: 'stack' });
   out.replaceChildren(holder, foot);
-  (async function poll() {
-    if (stopped || !holder.isConnected) return;
+  poll(async alive => {
+    if (!holder.isConnected) return 0;
     try {
       const j = await api('GET', '/v1/jobs/' + job);
+      if (!alive() || !holder.isConnected) return 0;
       const all = j.tasks.flatMap(t => t.results), n = s => all.filter(r => r.status === s).length;
       const total = j.tasks.reduce((a, t) => a + Math.max(t.total || 1, t.results.length), 0);
       if (holder.querySelector('.held button:disabled, .held .spinner') == null) holder.replaceChildren(tasksCard(j.tasks, j.done, total));
-      if (!j.done) return setTimeout(poll, 1200);
+      if (!j.done) return 1200;
       const notes = [];
       if (n('archived')) notes.push(banner('info', `索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
       if (n('review')) notes.push(banner('warn', '有文档需要确认后才会入库。', can('admin') ? h('a', { class: 'btn sm', href: '#/admin/pending' }, '去确认') : null));
       if (n('blocked_private')) notes.push(banner('warn', '私密内容没有处理：本地模型不可用。内容没有发往任何外部接口，本地模型恢复后可在后台重试。'));
       foot.replaceChildren(...notes);
       window.dispatchEvent(new Event('kb-counts'));
-    } catch (e) { holder.replaceChildren(banner('bad', '无法获取进度：' + e.message)); setTimeout(poll, 4000); }
-  })();
+      return 0;
+    } catch (e) { if (alive()) holder.replaceChildren(banner('bad', '无法获取进度：' + e.message)); return 4000; }
+  });
 }
 
 /* ---------- 管理后台（只做电脑端）：左边导航，右边内容 ---------- */
@@ -1947,11 +1981,13 @@ function Trash(page) {
   let timer = 0;
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   const drawClear = () => { clear.textContent = picked.size ? `彻底删除 ${picked.size} 篇` : search.value.trim() ? '彻底删除筛出来的' : '清空回收站'; };
+  const fresh = latest();
   async function load() {
     let d;
-    const asked = search.value.trim();
+    const ok = fresh(), asked = search.value.trim();
     try { d = await api('GET', '/v1/admin/trash?q=' + encodeURIComponent(asked)); }
-    catch (e) { return body.replaceChildren(banner('bad', e.message, h('button', { class: 'btn sm', onclick: load }, '重试'))); }
+    catch (e) { if (ok()) body.replaceChildren(banner('bad', e.message, h('button', { class: 'btn sm', onclick: load }, '重试'))); return; }
+    if (!ok()) return;                        // 打字时先发的晚回来：丢掉
     if (!search.value.trim()) badge2(d.total);
     [...picked].forEach(id => { if (!d.items.some(i => i.id === id)) picked.delete(id); });
     drawClear();
@@ -2025,11 +2061,10 @@ function dailyChart(daily) {
       h('span', {}, d.day.slice(3)))));
 }
 async function Overview(page) {
-  let timer = null;
-  state.cleanup.push(() => clearTimeout(timer));
-  async function load() {
+  poll(async alive => {
     let o;
-    try { o = await api('GET', '/v1/admin/overview'); } catch (e) { return page.replaceChildren(note('bad', e.message)); }
+    try { o = await api('GET', '/v1/admin/overview'); } catch (e) { if (alive()) page.replaceChildren(note('bad', e.message)); return 0; }
+    if (!alive()) return 0;
     const c = o.counts, queued = (o.queue.queued || 0) + (o.queue.running || 0);
     const tile = (n, label, cls, href) => h('a', { class: 'card tile ' + (n ? cls : ''), href }, h('div', { class: 'n' }, n || 0), h('div', { class: 'l' }, label));
     const todo = [];
@@ -2063,18 +2098,16 @@ async function Overview(page) {
           h('dt', {}, '语义检索'), h('dd', {}, qmdLine(o.qmd)),
           h('dt', {}, '备份'), h('dd', {}, o.last_backup ? [fmtTime(o.last_backup.at), ' ', backupCheck(o.last_backup), ' ', h('span', { class: 'help' }, o.last_backup.file)] : h('span', { class: 'badge warn' }, '还没有备份过')),
           h('dt', {}, 'Git 镜像'), h('dd', {}, o.mirror ? [o.mirror.last ? `${o.mirror.last.docs} 篇，上次发布 ${fmtTime(o.mirror.last.at)}` : h('span', { class: 'badge warn' }, '还没有发布过')] : '没有配置'))));
-    timer = setTimeout(load, queued || o.syncing ? 4000 : 20000);
-  }
-  load();
+    return queued || o.syncing ? 4000 : 20000;
+  });
 }
 async function Tasks(page) {
-  let timer = null;
-  state.cleanup.push(() => clearTimeout(timer));
   const body = h('div', { class: 'card' });
   page.replaceChildren(h('p', { class: 'sub' }, '添加、导入、同步、备份这些在后台排队执行的事，最近 40 条。'), body);
-  async function load() {
+  poll(async alive => {
     let q;
-    try { q = await api('GET', '/v1/admin/queue'); } catch (e) { return body.replaceChildren(note('bad', e.message)); }
+    try { q = await api('GET', '/v1/admin/queue'); } catch (e) { if (alive()) body.replaceChildren(note('bad', e.message)); return 0; }
+    if (!alive()) return 0;
     body.replaceChildren(q.tasks.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', {}, '任务'), h('th', {}, '状态'), h('th', {}, '结果'), h('th', {}, '设备'), h('th', {}, '时间'))),
       h('tbody', {}, q.tasks.map(t => {
         const cnt = {}; t.results.forEach(r => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
@@ -2082,9 +2115,8 @@ async function Tasks(page) {
         return h('tr', {}, h('td', {}, h('div', { class: 't' }, t.label), bad.slice(0, 3).map(r => h('div', { class: 's', style: 'color:var(--bad)' }, `${srcName(r.source)}：${r.error}`))), h('td', {}, badge(t.status)),
           h('td', { class: 's' }, t.error || t.message || Object.entries(cnt).map(([s, n]) => `${(STATUS[s] || [s])[0]} ${n}`).join(' · ') || '—'), h('td', { class: 's' }, t.device), h('td', { class: 's' }, fmtTime(t.finished_at || t.created_at)));
       })))) : h('div', { class: 'empty' }, '还没有后台任务'));
-    timer = setTimeout(load, q.tasks.some(t => t.status === 'queued' || t.status === 'running') ? 2500 : 15000);
-  }
-  load();
+    return q.tasks.some(t => t.status === 'queued' || t.status === 'running') ? 2500 : 15000;
+  });
 }
 /* 上次备份有没有验证过：没有这个字段（用了 --no-verify，或是旧版做的备份）什么都不显示 */
 function backupCheck(b) {
@@ -2101,9 +2133,12 @@ async function Stats(page) {
   const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
   const list = (title, help, rows, cols, empty) => h('div', { class: 'card' }, h('h3', {}, title), help ? h('p', { class: 'help', style: 'padding:0 16px;margin:0 0 8px' }, help) : null,
     rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('tbody', {}, rows.map(r => h('tr', {}, cols(r)))))) : h('div', { class: 'empty' }, empty));
+  const fresh = latest();
   async function load() {
     let s;
-    try { s = await api('GET', '/v1/admin/stats?days=' + days); } catch (e) { return body.replaceChildren(note('bad', e.message)); }
+    const ok = fresh();
+    try { s = await api('GET', '/v1/admin/stats?days=' + days); } catch (e) { if (ok()) body.replaceChildren(note('bad', e.message)); return; }
+    if (!ok()) return;
     const tile = (n, label, sub) => h('div', { class: 'card tile' }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, label), sub ? h('div', { class: 'help' }, sub) : null);
     const ev = s.eval, MODES = { keyword: '关键词', auto: '默认', semantic: '语义', rerank: '语义 + 重排序' };
     const docLink = r => h('a', { href: '#/admin/items//' + encodeURIComponent(r.id) }, r.title);
@@ -2182,10 +2217,13 @@ function Items(page, status, q) {
     : [['', '全部'], ['archived', '已入库'], ['review', '待确认'], ['failed', '失败'], ['blocked_sensitive', '已拦下'], ['blocked_private', '私密未处理'], ['gone', '已失效'], ['rejected', '已丢弃'], ['removed', '已删除']];
   function drawSeg() { seg.replaceChildren(...options.map(([v, l]) => h('button', { class: v === current ? 'on' : '', onclick: () => { current = v; offset = 0; open = null; picked.clear(); drawSeg(); load(); } }, l))); }
   search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { offset = 0; load(); }, 250); });
+  const fresh = latest();
   async function load() {
     let res;
+    const ok = fresh();
     try { res = await api('GET', `/v1/admin/items?status=${current}&q=${encodeURIComponent(search.value.trim())}&limit=${limit}&offset=${offset}&type=${kindSel.value}&category=${encodeURIComponent(catSel.value)}&sort=${sort}&dir=${dir}`); }
-    catch (e) { return body.replaceChildren(note('bad', e.message)); }
+    catch (e) { if (ok()) body.replaceChildren(note('bad', e.message)); return; }
+    if (!ok()) return;                        // 连着换筛选、翻页时先发的晚回来：丢掉
     rowsNow = [];
     if (!res.items.length) { paneEmpty(); curId = ''; }
     if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、被拦下、失败和私密未处理的文档会出现在这里。' : '换个筛选条件试试。'));
@@ -2501,7 +2539,8 @@ async function Tags(page, param) {
   }
   /* 全部标签（T49）：筛选、排序、分页都交给服务器（标签可能有几千个，一次取不完），每页 50 个；别名列来自体检结果里的别名表 */
   const ALL_PAGE = 50;
-  let allSort = 'count', allOffset = 0, allSeq = 0, allQ = null, allStale = false, aliasOf = new Map();
+  const allFresh = latest(), checkFresh = latest();
+  let allSort = 'count', allOffset = 0, allQ = null, allStale = false, aliasOf = new Map();
   const allHead = h('thead'), allBody = h('tbody'), allPager = h('div', { class: 'pager' }), allCount = h('span', { class: 'count' });
   const allBulk = h('div', { class: 'bulk', hidden: true });
   fill(panels.all, h('div', { class: 'card-head' }, h('h3', {}, '全部标签'), allCount), allBulk, h('div', { class: 'table-wrap' }, h('table', { class: 'table mid' }, allHead, allBody)), allPager);
@@ -2543,11 +2582,11 @@ async function Tags(page, param) {
   const sortTh = (label, key) => h('th', { class: 'sortable' + (key === 'count' ? ' num' : '') + (allSort === key ? ' on' : ''), tabindex: 0, 'data-sort': key, 'aria-sort': allSort === key ? (key === 'name' ? 'ascending' : 'descending') : null,
     onclick: () => { if (allSort !== key) { allSort = key; allOffset = 0; loadAll(); } }, onkeydown: e => { if (e.key === 'Enter') e.target.click(); } }, label, allSort === key ? (key === 'name' ? ' ↑' : ' ↓') : '');
   async function loadAll() {
-    const seq = ++allSeq, w = find.value.trim();
+    const ok = allFresh(), w = find.value.trim();
     let r;
     try { r = await api('GET', `/v1/tags?limit=${ALL_PAGE}&offset=${allOffset}&sort=${allSort}&q=${encodeURIComponent(w)}`); }
-    catch (e) { if (seq === allSeq) allBody.replaceChildren(h('tr', {}, h('td', { colspan: 5 }, h('span', { class: 'muted' }, '读取失败：' + e.message)))); return; }
-    if (seq !== allSeq) return;
+    catch (e) { if (ok()) allBody.replaceChildren(h('tr', {}, h('td', { colspan: 5 }, h('span', { class: 'muted' }, '读取失败：' + e.message)))); return; }
+    if (!ok()) return;
     if (r.total && allOffset >= r.total) { allOffset = Math.floor((r.total - 1) / ALL_PAGE) * ALL_PAGE; return loadAll(); }   // 合并、去掉之后页数变少了：退到最后一页
     allQ = w; allStale = false; allCount.textContent = r.total; panels.all.dataset.q = w;      // data-q：这张卡片是按哪个词读的
     /* 多选（T66）：选中的跨页记着；这一页上有的顺手换成新读到的数据。“只看已选的”时列的是记着的那些，不翻页 */
@@ -2592,16 +2631,16 @@ async function Tags(page, param) {
       h('button', { class: 'btn sm', 'data-act': 'next', disabled: cur >= pages, onclick: () => { allOffset += ALL_PAGE; loadAll(); } }, '下一页')] : []));
   }
   let showUnlikely = false;      // “可能不是重复”那一档默认收起（T47）；重新读之后照旧
-  let checkSeq = 0, chkLast = null, singleOffset = 0, dupOffset = 0, mergingAll = false;
+  let chkLast = null, singleOffset = 0, dupOffset = 0, mergingAll = false;
   const DUP_PAGE = 50;                                      // “疑似重复”每页 50 组（T65）：以前只列前 200 组
   const SINGLE_PAGE = 100;                                  // “只用一次”每页 100 个（T51）：批量处理时一页能多选一些
   async function load(recheck) {
     if (mergingAll) return;                   // “按建议全部合并”正在一组一组做：做完它自己会重新读
-    const seq = ++checkSeq, w = find.value.trim();
+    const ok = checkFresh(), w = find.value.trim();
     let chk;
     try { chk = await api('GET', `/v1/admin/tags/check?limit=${DUP_PAGE}&duplicates_offset=${dupOffset}&singletons_limit=${SINGLE_PAGE}&singletons_offset=${singleOffset}` + (w ? '&q=' + encodeURIComponent(w) : '') + (recheck === true ? '&fresh=1' : '')); }
-    catch (e) { if (seq === checkSeq) { errBox.hidden = false; fill(errBox, banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => load() }, '重试'))); } return; }
-    if (seq !== checkSeq) return;             // 打字时先发的晚回来：丢掉
+    catch (e) { if (ok()) { errBox.hidden = false; fill(errBox, banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => load() }, '重试'))); } return; }
+    if (!ok()) return;                        // 打字时先发的晚回来：丢掉
     const sFound = chk.singletons_found ?? chk.singletons.length;
     if (sFound && singleOffset >= sFound) { singleOffset = Math.floor((sFound - 1) / SINGLE_PAGE) * SINGLE_PAGE; return load(); }   // 这一页去空了：退到上一页
     const dFound = chk.duplicates_found ?? chk.duplicates.length;
@@ -2943,6 +2982,7 @@ async function System(page) {
 /* ---------- 路由 ---------- */
 function route() {
   state.cleanup.splice(0).forEach(fn => { try { fn(); } catch (e) { /* 忽略 */ } });
+  [...state.open].forEach(fn => { try { fn(); } catch (e) { /* 忽略 */ } });   // 开着的对话框和抽屉：调它们自己的关闭函数（T82），不是只把元素摘掉
   document.querySelectorAll('.overlay:not(.keep)').forEach(x => x.remove());
   document.querySelectorAll('.drawer, .drawer-back').forEach(x => x.remove());
   const parts = location.hash.replace(/^#\/?/, '').split('/');

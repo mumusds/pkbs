@@ -1526,6 +1526,32 @@ class WebFixE2E(HomeCase):
         self.assertTrue(any("部署" in m for m in out["menu"]), out["menu"])
 
 
+@unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")
+class WebPlumbingE2E(HomeCase):
+    """T82：latest（过期就丢）、poll（换了页面就停）、换页面时调对话框和抽屉自己的关闭函数。"""
+
+    SCRIPT = "admin.js"
+
+    def test_t82(self):
+        ids = {}
+        for name in ("发票 2026", "发票 2025", "发货单", "读书笔记"):
+            ids[name] = self.upload(name + ".md", self.doc(name) + name, no_llm=True, category="dev")[1]["results"][0]["id"]
+        keep = self.upload("keep.md", self.doc("留着的"), no_llm=True, category="dev")[1]["results"][0]["id"]
+        with mock.patch("kb.manage.reindex", return_value=True):
+            for i in ids.values():
+                self.assertEqual(self.call("DELETE", f"/v1/items/{i}")[0], 200)
+            out = self.run_case("t82", as_="admin", id=keep)
+        self.assertEqual(out["latest"], [False, True, False])               # 先取的票作废；换了页面全部作废
+        self.assertGreaterEqual(out["poll"]["before"], 3)
+        self.assertLessEqual(out["poll"]["rate"], 8)                        # 催两次没有变成三条线（一条线 300 毫秒最多六七次）
+        self.assertEqual(out["poll"]["grew"], 0)                            # 换了页面就停
+        self.assertEqual(out["dialog"], {"open": 1, "v": None, "left": 0, "overlays": 0})
+        self.assertEqual((out["drawerOpen"], out["drawerLeft"]), (1, [0, 0]))
+        self.assertEqual(sorted(out["trashRows"]), sorted(t for t in out["trashRows"] if "发票" in t))
+        self.assertEqual(len(out["trashRows"]), 2)
+        self.assertEqual(out["overview"], {"later": 0, "title": "后台任务", "tiles": 0})    # 离开概览一分钟后没有再读它
+
+
 class AdminE2E(HomeCase):
     """T13c：后台每一页、标签页的合并、分类建议、令牌对话框、两种边界状态。截图放在 tests/e2e/_out/。"""
 

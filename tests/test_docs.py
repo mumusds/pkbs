@@ -215,8 +215,12 @@ def code_routes():
     adm = (ROOT / "kb" / "webadmin.py").read_text(encoding="utf-8")
     out = set(re.findall(r'path == "(/[^"]+)"', srv))
     out |= {p.rstrip("/") for p in re.findall(r'path\.startswith\("(/v1/[^"]+)"\)', srv)}
-    for r in re.findall(r're\.fullmatch\(r"(/v1/[^"]+)", path\)', srv):
-        out.add(re.sub(r"/?\([^()]*\)|\[[^\]]*\]\{[^}]*\}", "/<x>", _drop_optional(r)).replace("//", "/"))
+    from kb import server
+    for _methods, pattern, _fn in server.ROUTES:          # 路由表（T82）
+        r = _drop_optional(pattern.pattern)
+        m = re.search(r"\(([a-z]+(?:\|[a-z]+)+)\)", r)     # (repos|links)：每个都算一条
+        for one in ([r[:m.start()] + w + r[m.end():] for w in m.group(1).split("|")] if m else [r]):
+            out.add(re.sub(r"/?\([^()]*\)|\[[^\]]*\]\{[^}]*\}", "/<x>", one).replace("//", "/"))
     out |= {"/v1/admin/" + p for p in re.findall(r'path == "([a-z/]+)"', adm)}
     out |= {"/v1/admin/" + p for p in re.findall(r'parts\[0\] == "([a-z]+)"', adm)}
     for acts in re.findall(r'parts\[2\] (?:==|in) \(?([^:)]+)', adm):

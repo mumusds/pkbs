@@ -213,7 +213,7 @@ class VersionsApiTest(ServerCase):
         self.assertEqual(self.call("GET", f"/v1/items/{self.iid}/versions/20200101-000000", token="writer")[0], 404)
         self.assertEqual(self.call("GET", f"/v1/items/{self.iid}/versions/..%2Fx", token="writer")[0], 404)
         self.assertEqual(self.call("GET", "/v1/items/0000000000/versions", token="writer")[0], 404)
-        self.assertEqual(self.call("POST", f"/v1/items/{self.iid}/versions", {}, token="writer")[0], 404)
+        self.assertEqual(self.call("POST", f"/v1/items/{self.iid}/versions", {}, token="writer")[0], 405)
         self.call("DELETE", f"/v1/items/{self.iid}", token="writer")
         self.assertEqual(self.call("GET", f"/v1/items/{self.iid}/versions", token="writer")[0], 404)
 

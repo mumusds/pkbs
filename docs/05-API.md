@@ -116,25 +116,27 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 所有错误都是：
 
 ```json
-{"error": "给人看的中文说明"}
+{"error": "给人看的中文说明", "code": "not_found"}
 ```
 
-没有错误码字段，程序判断请用 HTTP 状态码。`KBError` 默认是 400。
+`error` 给人看，措辞会改；`code` 给程序读（T82 加的，以前没有），是一个小写加下划线的短名。现在的短名按状态码取（下表“短名”一栏，`search.ERROR_NAMES`）；以后个别错误会有更具体的名字（`KBError(…, name="…")`），所以调用方遇到不认识的 `code` 要按状态码处理，不要当成出错。`KBError` 默认是 400。`/mcp` 的 JSON-RPC 错误是另一种格式（2.13），里面的 `code` 是 JSON-RPC 的数字。
+
+路径对、方法不对：405，并带 `Allow` 响应头列出这个路径接受的方法（T82 之前是 404）。`/v1/admin/` 下面的仍然是 404。先验令牌，再看路径和方法：没带令牌时不管路径对不对都是 401。
 
 | 状态码 | 含义 | 典型来源 |
 |---|---|---|
-| 400 | 参数不对、内容不合法（默认） | 各处 `KBError(...)` |
-| 401 | 没有令牌、令牌无效、会话过期 | `App.auth` |
-| 403 | 等级不够、没有私密权限、来源检查不通过、保险箱换密钥时证明不对 | `App.need`、`Handler._auth`、`vault.rekey` |
-| 404 | 没有这个接口、没有这篇文档、没有这条提醒、没有这个任务 | 路由、`manage._one` |
-| 405 | `/mcp` 用了 POST 以外的方法 | `Handler._handle` |
-| 409 | 状态不允许这个操作（不在待确认队列、不是被拦下的、保险箱已建好、令牌重名、原文件不在了） | `manage.*`、`vault.*`、`webadmin.*` |
-| 413 | 请求体过大 | `Handler._body`、`_share`、`_mcp` |
-| 423 | 另一个进程占着写入锁或同步锁，等到超时 | `manage.write_lock` |
-| 429 | 限速 | `App._who`、`App.login` |
-| 500 | 服务器内部错误（固定文案 `服务器内部错误`，细节只写进服务端日志）；qmd 没装；常驻 QMD 起不来 | 兜底 `except Exception` |
-| 502 | qmd 执行失败；`remind-test` 推送失败 | `search._qmd`、`webadmin.action` |
-| 504 | 语义检索超时（默认 90 秒，`[qmd] deep_timeout`） | `search._qmd` |
+| 400 | 参数不对、内容不合法（默认）。短名 `bad_request` | 各处 `KBError(...)` |
+| 401 | 没有令牌、令牌无效、会话过期。短名 `unauthorized` | `App.auth` |
+| 403 | 等级不够、没有私密权限、来源检查不通过、保险箱换密钥时证明不对。短名 `forbidden` | `App.need`、`Handler._auth`、`vault.rekey` |
+| 404 | 没有这个接口、没有这篇文档、没有这条提醒、没有这个任务。短名 `not_found` | 路由、`manage._one` |
+| 405 | 路径对、方法不对（带 `Allow` 头）；`/mcp` 用了 POST 以外的方法。短名 `method_not_allowed` | `server.dispatch`、`Handler._handle` |
+| 409 | 状态不允许这个操作（不在待确认队列、不是被拦下的、保险箱已建好、令牌重名、原文件不在了）。短名 `conflict` | `manage.*`、`vault.*`、`webadmin.*` |
+| 413 | 请求体过大。短名 `too_large` | `Handler._body`、`_share`、`_mcp` |
+| 423 | 另一个进程占着写入锁或同步锁，等到超时。短名 `locked` | `manage.write_lock` |
+| 429 | 限速。短名 `rate_limited` | `App._who`、`App.login` |
+| 500 | 服务器内部错误（固定文案 `服务器内部错误`，细节只写进服务端日志）；qmd 没装；常驻 QMD 起不来。短名 `internal` | 兜底 `except Exception` |
+| 502 | qmd 执行失败；`remind-test` 推送失败。短名 `upstream_failed` | `search._qmd`、`webadmin.action` |
+| 504 | 语义检索超时（默认 90 秒，`[qmd] deep_timeout`）。短名 `timeout` | `search._qmd` |
 | 501 | 不支持的 HTTP 方法（标准库直接返回，HTML 响应体） | `http.server` |
 
 数字参数写成了非数字（例如 `?n=abc`、`?from=x`、`{"n": "abc"}`）得到 400（`server.num`）。`tags`、`urls`、`links` 不是列表（`tags` 还可以是逗号分隔的字符串）也是 400。
@@ -2189,6 +2191,7 @@ kb token add agent --scope read
 | `--host <地址>` | `[serve] host`（`127.0.0.1`） | 监听地址 |
 | `--port <端口>` | `[serve] port`（8765） | |
 | `--allow-internal-fetch` | | 允许抓取内网地址（默认拒绝） |
+| `--log-level <级别>` | `info` | 运行时往标准错误写多少（T82）：`debug`、`info`（每个请求一行，后台线程做了什么）、`warning`（只留提醒和出错）、`error`。每行的样子没变。启动时的那几行说明不受它管 |
 
 只在中心机可用。命令本身不拿锁；每个写请求在服务内部拿写入锁（等 900 秒），同步拿同步锁（等 3600 秒）。启动时带起常驻 QMD、队列线程、提醒线程。
 

@@ -20,9 +20,21 @@ from .store import Store
 class KBError(Exception):
     """可以直接展示给使用者的错误。"""
 
-    def __init__(self, message: str, code: int = 400) -> None:
+    def __init__(self, message: str, code: int = 400, name: str = "") -> None:
         super().__init__(message)
-        self.code = code
+        self.code = code          # HTTP 状态码
+        self.name = name          # 给程序读的短名；没给就按状态码取（error_name）
+
+
+# 接口的错误除了给人看的 error，还带一个给程序读的 code（T82）。没有专门起名的按状态码取这张表里的。
+ERROR_NAMES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed",
+               408: "request_timeout", 409: "conflict", 411: "length_required", 413: "too_large", 415: "unsupported_type", 422: "unprocessable", 423: "locked",
+               429: "rate_limited", 500: "internal", 502: "upstream_failed", 503: "unavailable", 504: "timeout", 507: "no_space"}
+
+
+def error_name(e: "KBError | int") -> str:
+    code = e if isinstance(e, int) else e.code
+    return (not isinstance(e, int) and e.name) or ERROR_NAMES.get(code) or ("internal" if code >= 500 else "bad_request")
 
 
 def log_query(cfg: Config, record: dict[str, Any]) -> None:

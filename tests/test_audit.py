@@ -45,9 +45,9 @@ class Routes(ServerCase):
     def test_edit_suffix_only_with_post(self):
         code, res, _ = self.upload("e.md", self.doc(), no_llm=True, category="dev")
         iid = res["results"][0]["id"]
-        self.assertEqual(self.call("DELETE", f"/v1/items/{iid}/edit", token="writer")[0], 404)
-        self.assertEqual(self.call("GET", f"/v1/items/{iid}/edit", token="writer")[0], 404)
-        self.assertEqual(self.call("POST", f"/v1/items/{iid}", {"title": "x"}, token="writer")[0], 404)
+        self.assertEqual(self.call("DELETE", f"/v1/items/{iid}/edit", token="writer")[0], 405)      # T82：路径对、方法不对是 405
+        self.assertEqual(self.call("GET", f"/v1/items/{iid}/edit", token="writer")[0], 405)
+        self.assertEqual(self.call("POST", f"/v1/items/{iid}", {"title": "x"}, token="writer")[0], 405)
         self.assertEqual(self.store.get(iid)["status"], "archived")
         self.assertEqual(self.call("POST", f"/v1/items/{iid}/edit", {"title": "新标题"}, token="writer")[0], 200)
 

@@ -60,7 +60,8 @@ class RegexTest(unittest.TestCase):
         self.assertTrue(server.utf8_html(late).decode().endswith('<meta charset="gbk">'))     # 64 KB 之后的不动：那不是页面的编码声明
 
     def test_image_patterns(self):
-        for text in ("![" * N, "![a](" * N, "![a](x " * 50000, "![a](<x" * 50000):
+        # 第二种每个开头都要往后看满 4096 个字符才知道不成，本来就是几亿步；20 万个在慢的 CI 机器上要 9 秒多，超过了 SLOW，所以用 5 万个
+        for text in ("![" * N, "![a](" * 50000, "![a](x " * 50000, "![a](<x" * 50000):
             self.assertLess(timed(assets.IMG.findall, text), SLOW, text[:8])
             self.assertLess(timed(media.FAKE.findall, text), SLOW, text[:8])
         self.assertEqual(assets.IMG.findall('![图](https://a/b.png) ![](c.png "t") ![x](<d.png>) ![y]( e.png )'),

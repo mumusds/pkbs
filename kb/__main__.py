@@ -15,6 +15,7 @@ import urllib.parse
 from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from . import __version__, client, convert, fetch, github, linklist, search
 from .config import Config, find_config, private_dir, private_file
@@ -668,7 +669,7 @@ def cmd_mcp(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
 def cmd_serve(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     from . import server
     return server.serve(cfg, store, args.host or cfg["serve"]["host"], args.port or int(cfg["serve"]["port"]),
-                        allow_internal_fetch=args.allow_internal_fetch)
+                        allow_internal_fetch=args.allow_internal_fetch, log_level=args.log_level or "")
 
 
 def cmd_token(cfg: Config, store: Store, args: argparse.Namespace) -> int:
@@ -1298,31 +1299,27 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """命令行的全部子命令和选项。tests/test_docs.py 拿它核对文档里写的选项（T57）。"""
-    ap = argparse.ArgumentParser(prog="kb", description="个人知识库：采集、清洗、分类、归档。")
-    ap.add_argument("--config", help="kb.toml 路径（默认从当前目录向上查找，或读 KB_CONFIG）")
-    ap.add_argument("--version", action="version", version=f"kb {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+def _common_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--category", help="直接指定分类，跳过模型分类")
+    p.add_argument("--tags", help="附加标签，逗号分隔")
+    p.add_argument("--private", action="store_true", help="私密内容：只用本地模型处理，不发往外部接口")
+    p.add_argument("--trust", choices=["own", "external"], help="来源可信度（默认按类型推断）")
+    p.add_argument("--force", action="store_true", help="忽略去重，重新处理")
+    p.add_argument("--no-llm", action="store_true", help="不调用模型（需同时指定 --category）")
 
-    def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--category", help="直接指定分类，跳过模型分类")
-        p.add_argument("--tags", help="附加标签，逗号分隔")
-        p.add_argument("--private", action="store_true", help="私密内容：只用本地模型处理，不发往外部接口")
-        p.add_argument("--trust", choices=["own", "external"], help="来源可信度（默认按类型推断）")
-        p.add_argument("--force", action="store_true", help="忽略去重，重新处理")
-        p.add_argument("--no-llm", action="store_true", help="不调用模型（需同时指定 --category）")
 
+def _parser_ingest(sub: Any) -> None:
+    """入库：add、watch、refresh。"""
     a = sub.add_parser("add", help="入库：网址、文件或目录")
     a.add_argument("sources", nargs="+", help="网址、文件、目录，或链接清单（存着一批网址的文本文件）")
-    common(a)
+    _common_options(a)
     a.add_argument("--workers", type=int, default=4)
     a.add_argument("--dry-run", action="store_true", help="只列出将处理的来源")
     a.set_defaults(fn=cmd_add)
 
     w = sub.add_parser("watch", help="监视文件夹，自动入库放进去的文件")
     w.add_argument("directory")
-    common(w)
+    _common_options(w)
     w.add_argument("--interval", type=int, default=10, help="检查间隔秒数")
     w.add_argument("--settle", type=int, default=3, help="文件最后修改后等待多少秒再处理")
     w.add_argument("--once", action="store_true", help="只扫描一次后退出")
@@ -1338,6 +1335,9 @@ def build_parser() -> argparse.ArgumentParser:
     rf.add_argument("--limit", type=int, metavar="N", help="web：一次最多检查多少个，最久没检查的优先（默认 50，0 不限）")
     rf.set_defaults(fn=cmd_refresh)
 
+
+def _parser_manage(sub: Any) -> None:
+    """管理已有的：status、approve、release、remove、trash、move、edit、reprocess、cleanup。"""
     s = sub.add_parser("status", help="查看入库状态与待确认队列")
     s.add_argument("--status", choices=["archived", "review", "failed", "gone", "blocked_private", "blocked_sensitive",
                                          "rejected", "removed"])
@@ -1393,6 +1393,9 @@ def build_parser() -> argparse.ArgumentParser:
     rp.set_defaults(fn=cmd_reprocess)
     sub.add_parser("cleanup", help="清理上传的临时文件和过大的日志（kb sync 和 kb serve 会自动做）").set_defaults(fn=cmd_cleanup)
 
+
+def _parser_find(sub: Any) -> None:
+    """查和读：find、read。"""
     f = sub.add_parser("find", help="查找文档")
     f.add_argument("query", nargs="?", default="", help="查询词。关键词之间是“且”的关系，一般用 1 到 3 个词；带 --tag 时可以不给")
     f.add_argument("--category", help="只在这个分类里找")
@@ -1418,11 +1421,16 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--hub", action="store_true", help="镜像模式下改问中心机")
     rd.set_defaults(fn=cmd_read)
 
+
+def _parser_service(sub: Any) -> None:
+    """服务和维护：serve、token、init、doctor、backup、restore。"""
     sv = sub.add_parser("serve", help="在中心机上启动服务，供其他机器查询和提交")
     sv.add_argument("--host", help="监听地址（默认 127.0.0.1；多机使用时填 Tailscale 地址）")
     sv.add_argument("--port", type=int, help="端口（默认 8765）")
     sv.add_argument("--allow-internal-fetch", action="store_true",
                     help="允许抓取内网地址（默认拒绝，防止有人借中心机访问内部服务）")
+    sv.add_argument("--log-level", choices=["debug", "info", "warning", "error"],
+                    help="运行时输出多少（默认 info：每个请求一行；warning 只留提醒和出错）")
     sv.set_defaults(fn=cmd_serve)
 
     tk = sub.add_parser("token", help="管理访问令牌（在中心机上运行）")
@@ -1467,6 +1475,10 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("dir", nargs="?", default=".", help="恢复到哪个目录（默认当前目录）")
     rs.add_argument("--force", action="store_true", help="目录里已有知识库时，覆盖其中同名的文件")
     rs.add_argument("--no-index", action="store_true", help="只恢复文件，不重建索引")
+
+
+def _parser_quick(sub: Any) -> None:
+    """随手存：memo、link、recent、vault、remind、retry。"""
     mm = sub.add_parser("memo", help="原样存一小段文字（备忘），不调用模型；默认不参与 kb find")
     mm.add_argument("text", nargs="*", help="内容；不写或写 - 时从标准输入读")
     mm.add_argument("--tags", help="逗号分隔")
@@ -1500,6 +1512,10 @@ def build_parser() -> argparse.ArgumentParser:
     rt = sub.add_parser("retry", help="重新处理停在“私密未处理”的来源（本地模型恢复后使用）")
     rt.add_argument("--all", action="store_true", help="同时重试失败的来源")
     rt.set_defaults(fn=cmd_retry)
+
+
+def _parser_sync(sub: Any) -> None:
+    """索引、镜像和统计：daemon、publish、pull、stats、eval、mcp。"""
     dm = sub.add_parser("daemon", help="让 QMD 常驻后台，加快语义检索（kb serve 会自动带起，不用手动）")
     dm.add_argument("action", choices=["start", "stop", "status"])
     dm.set_defaults(fn=cmd_daemon)
@@ -1533,6 +1549,10 @@ def build_parser() -> argparse.ArgumentParser:
     mc.add_argument("--allow-private", action="store_true", help="允许 Agent 查私密文档（默认不允许）")
     mc.set_defaults(fn=cmd_mcp)
     sub.add_parser("topics", help="列出分类、篇数和说明").set_defaults(fn=cmd_topics)
+
+
+def _parser_browse(sub: Any) -> None:
+    """浏览和标签：repos、links、review、related、tags、sync。"""
     rp = sub.add_parser("repos", help="开源项目排行：kb repos [词…] --sort stars|pushed|added")
     rp.add_argument("words", nargs="*", help="只要带这些词的（标题、仓库名、标签、备注、仓库简介；多个词是“且”）")
     rp.add_argument("--sort", choices=["stars", "pushed", "added"], default="stars", help="星标多的在前（默认）、最近有提交的在前、最近存入的在前")
@@ -1587,6 +1607,16 @@ def build_parser() -> argparse.ArgumentParser:
     ta.add_argument("alias", metavar="别名")
     ta.add_argument("tag", metavar="标签")
     sub.add_parser("sync", help="生成流程卡并更新 QMD 索引").set_defaults(fn=cmd_sync)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """命令行的全部子命令和选项。tests/test_docs.py 拿它核对文档里写的选项（T57）。"""
+    ap = argparse.ArgumentParser(prog="kb", description="个人知识库：采集、清洗、分类、归档。")
+    ap.add_argument("--config", help="kb.toml 路径（默认从当前目录向上查找，或读 KB_CONFIG）")
+    ap.add_argument("--version", action="version", version=f"kb {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for group in (_parser_ingest, _parser_manage, _parser_find, _parser_service, _parser_quick, _parser_sync, _parser_browse):
+        group(sub)                         # 按用途分成几组（T82）；顺序就是 kb --help 里的顺序
     return ap
 
 

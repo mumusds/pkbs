@@ -175,7 +175,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 7 分钟（1268 项，其中 85 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 7 分钟（1279 项，其中 86 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -435,6 +435,14 @@ Firefox 的包没有在真实的 Firefox 里试过。
 - **什么都没变的 `kb sync`**，流程卡工具先比修改时间和大小，没变的文件不打开。
 - 入库查重不再把状态库整张表读两遍。
 - **可选：关键词查找先问常驻的 QMD**（`[qmd] lex_daemon = true`，默认关），不用每次起一个进程；它 5 秒不回应就照原来的办法。开之前先对一下结果，步骤在 `docs/14-VERIFY.md` 的 1.3。
+
+好维护（T82）：
+
+- **接口的错误多了一个给程序读的 `code`**（`not_found`、`forbidden`、`rate_limited` 这类），原来的 `error` 那句话不变。路径对、方法不对现在回 405 和 `Allow` 头，以前是 404。
+- **`kb serve --log-level warning`** 可以不要每个请求的那一行，只留提醒和出错；默认和以前一样。
+- **可选依赖写了最低版本**（装 `[all]`、`[web]` 这些可选依赖时生效）：trafilatura 2.4、markdownify 0.13、lxml 6.1.3、pymupdf4llm 0.0.17、markitdown 0.1.0、pynacl 1.6。更老的版本上转换或保险箱会出错。
+- 网页：换页面时开着的对话框会正常结束；概览和后台任务页离开之后不再在后台一直读；回收站、全部内容打字筛选时，先发的请求晚回来不会盖掉后发的。
+- 代码里：服务端的接口改成一张路由表，命令行的参数定义按用途分成七组。行为没有变。
 
 敏感扫描和注入检查补漏（T79）：
 

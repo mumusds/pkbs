@@ -25,6 +25,7 @@ import collections
 import contextlib
 import hashlib
 import json
+import logging
 import re
 import secrets
 import shutil
@@ -46,6 +47,26 @@ from .pipeline import DENIED_PRIVATE, Options, error_text, process_source
 from .pipeline import key_missing as llm_key_missing
 from .search import KBError
 from .store import Store
+
+
+class _ToStderr(logging.Handler):
+    """写到“现在的” sys.stderr，一条一行，立刻刷出去：和以前的 print 一样（测试、systemd 的日志都是接 stderr）。"""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            print(self.format(record), file=sys.stderr, flush=True)
+        except Exception:                      # 写日志出错不能把请求带崩（管道断了、盘满）
+            pass
+
+
+# kb serve 运行时的输出（T82）：请求行和后台线程做了什么是 info，出错是 error；格式没变，就是那一行字。
+# kb serve --log-level warning 可以不要请求行。启动时的那几行说明仍然直接打到标准输出。
+log = logging.getLogger("kb.serve")
+LOG_LEVELS = ("debug", "info", "warning", "error")
+if not log.handlers:
+    log.addHandler(_ToStderr())
+    log.setLevel(logging.INFO)
+    log.propagate = False
 
 
 def new_token() -> tuple[str, str]:
@@ -691,7 +712,7 @@ class App:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         if counts.get("archived"):
             self.schedule_sync()
-        print(f"[add] {who['name']}: 直存 {counts}", file=sys.stderr, flush=True)
+        log.info(f"[add] {who['name']}: 直存 {counts}")
         return {"counts": counts, **res}
 
     def _save_raw(self, who: dict[str, Any], body: dict[str, Any]) -> Path:
@@ -774,7 +795,7 @@ class App:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         if counts.get("archived") or touched:
             self.schedule_sync()
-        print(f"[add] {who['name']}: {counts}", file=sys.stderr, flush=True)
+        log.info(f"[add] {who['name']}: {counts}")
         return {"counts": counts, "results": results}
 
     # ---- 后台任务 ----
@@ -798,7 +819,7 @@ class App:
         """做队列里的任务。入库这类任务一个线程，同步索引另一个线程：同步要几分钟，不该让入库等它。"""
         n = self.store.queue_reset()
         if n:
-            print(f"[queue] 上次有 {n} 个任务没有做完，重新排队", file=sys.stderr, flush=True)
+            log.info(f"[queue] 上次有 {n} 个任务没有做完，重新排队")
         threading.Thread(target=self._loop, args=(True,), daemon=True, name="kb-sync").start()
         threading.Thread(target=self._remind_loop, daemon=True, name="kb-remind").start()
         self._loop(False)
@@ -809,7 +830,7 @@ class App:
             try:
                 remind.tick(self.cfg, self.store)
             except Exception as e:
-                print(f"[remind] {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+                log.error(f"[remind] {type(e).__name__}: {e}")
             time.sleep(30)
 
     def vault(self, who: dict[str, Any], method: str, rest: str, q: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
@@ -868,26 +889,26 @@ class App:
             from .manage import cleanup
             cleanup(self.cfg, self.store)
         except Exception as e:
-            print(f"[cleanup] 失败：{e}", file=sys.stderr, flush=True)
+            log.error(f"[cleanup] 失败：{e}")
         try:
             from . import backup
             if backup.due(self.cfg, self.store):
-                print(f"[backup] {backup.create(self.cfg, self.store, lock=self.writing)['message']}", file=sys.stderr, flush=True)
+                log.info(f"[backup] {backup.create(self.cfg, self.store, lock=self.writing)['message']}")
         except Exception as e:
-            print(f"[backup] 自动备份失败：{e}", file=sys.stderr, flush=True)
+            log.error(f"[backup] 自动备份失败：{e}")
         try:
             res = tagmod.monthly_check(self.cfg, self.store)
             if res and res["duplicates"]:
-                print(f"[tags] 每月的标签体检：有 {res['duplicates']} 组疑似重复，到后台“标签”页或用 kb tags check 查看",
+                log.warning(f"[tags] 每月的标签体检：有 {res['duplicates']} 组疑似重复，到后台“标签”页或用 kb tags check 查看",
                       file=sys.stderr, flush=True)
         except Exception as e:
-            print(f"[tags] 标签体检失败：{e}", file=sys.stderr, flush=True)
+            print(f"[tags] 标签体检失败：{e}")
         try:
             n = self.retry_quota()
             if n:
-                print(f"[quota] 昨天因为外部模型调用次数用完而没处理的 {n} 条，已重新排队", file=sys.stderr, flush=True)
+                log.info(f"[quota] 昨天因为外部模型调用次数用完而没处理的 {n} 条，已重新排队")
         except Exception as e:
-            print(f"[quota] 重新排队失败：{e}", file=sys.stderr, flush=True)
+            log.error(f"[quota] 重新排队失败：{e}")
 
     def retry_quota(self) -> int:
         """日期变了之后，把因为每日上限失败的条目重新排队。一天只做一次（meta.quota_retry_day）。返回排了几条。"""
@@ -917,7 +938,7 @@ class App:
                 n = self.loop_errors.get(name, (0, ""))[0] + 1
                 self.loop_errors[name] = (n, f"{type(e).__name__}: {e}"[:200])
                 if n in (1, 10) or n % 100 == 0:
-                    print(f"[{name}] 后台线程出错（连着第 {n} 次）：{type(e).__name__}: {e}；{self.LOOP_RETRY} 秒后再试", file=sys.stderr, flush=True)
+                    log.error(f"[{name}] 后台线程出错（连着第 {n} 次）：{type(e).__name__}: {e}；{self.LOOP_RETRY} 秒后再试")
                 time.sleep(self.LOOP_RETRY)
 
     LOOP_RETRY = 5
@@ -933,7 +954,7 @@ class App:
         try:
             self._run_task(row)
         except Exception as e:
-            print(f"[queue] 任务 {row['id']} 失败：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            log.error(f"[queue] 任务 {row['id']} 失败：{type(e).__name__}: {e}")
             self.store.queue_update(row["id"], json.dumps({"error": f"{type(e).__name__}: {e}"},
                                                           ensure_ascii=False), "failed")
 
@@ -978,8 +999,8 @@ class App:
                 save(results, len(results), "done")
                 if lists or any(r["status"] == "archived" for r in results):
                     self.schedule_sync()
-                print(f"[add] {row['device']}: {row['label']} → "
-                      f"{collections.Counter(r['status'] for r in results).most_common()}", file=sys.stderr, flush=True)
+                log.info(f"[add] {row['device']}: {row['label']} → "
+                      f"{collections.Counter(r['status'] for r in results).most_common()}")
             elif kind == "linkinfo":
                 from . import quick
                 res = quick.enrich_link(self.cfg, self.store, o)       # 外层已经拿着写入锁
@@ -1014,7 +1035,7 @@ class App:
             try:
                 cli.cmd_sync(self.cfg, self.store, None)
             except Exception as e:
-                print(f"[sync] 失败：{e}", file=sys.stderr, flush=True)
+                log.error(f"[sync] 失败：{e}")
 
 
 HEAD_PROBE = 65536
@@ -1041,7 +1062,7 @@ def task_view(r: Any) -> dict[str, Any]:
 UPLOAD_MIN_RATE = 20 * 1024            # 上传最慢也得有这个速度（字节每秒），不然算超时
 SESSION_BODY_MAX = 65536               # 登录的请求体：只有一个令牌
 MCP_BATCH_MAX = 50                     # 一个 MCP 请求里最多几条消息
-BUSY = json.dumps({"error": "服务器正忙，连接太多，稍后再试"}, ensure_ascii=False).encode("utf-8")
+BUSY = json.dumps({"error": "服务器正忙，连接太多，稍后再试", "code": "unavailable"}, ensure_ascii=False).encode("utf-8")
 
 
 class Server(ThreadingHTTPServer):
@@ -1079,8 +1100,182 @@ class Server(ThreadingHTTPServer):
             self._slots.release()
 
 
-def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
+# ---- 路由表（T82）----
+# 登录之后的接口一行一个：方法、路径的正则、处理函数。处理函数拿 (h, app, who, q, m)：h 是这次请求的 Handler（读正文、看请求头），
+# m 是路径的匹配结果；返回要发回去的字典，或者 SENT（自己已经把响应发了）。
+# 以前是 _handle 里一长串 if/elif。路径对上了、方法不对的回 405 和 Allow 头（以前是 404）。
+SENT: Any = object()
+ROUTES: list[tuple[frozenset[str], re.Pattern[str], Any]] = []
+OPEN_ROUTES = {"/v1/health": "GET", "/v1/session": "DELETE, POST", "/mcp": "POST"}     # 登录之前就分发掉的那几个，只在算 405 时用
+ID = "[0-9a-f]{4,10}"
+
+
+def api(methods: str, pattern: str) -> Any:
+    def deco(fn: Any) -> Any:
+        ROUTES.append((frozenset(methods.split()), re.compile(pattern), fn))
+        return fn
+    return deco
+
+
+def dispatch(h: Any, app: App, who: dict[str, Any], method: str, path: str, q: dict[str, str]) -> tuple[Any, dict[str, str] | None]:
+    """找到处理函数并调用。返回（要发回去的字典或 SENT，额外的响应头）。"""
+    allowed: set[str] = set()
+    for methods, pattern, fn in ROUTES:
+        m = pattern.fullmatch(path)
+        if not m:
+            continue
+        if method not in methods:
+            allowed |= methods
+            continue
+        key = h.headers.get("Idempotency-Key")
+        if method == "POST" and path in IDEM_PATHS and key is not None:
+            h._body()                                # 先读正文：重放时不调处理函数，正文也不能留在连接上
+            out, replay = app.idempotent(who, path, key or "", lambda: fn(h, app, who, q, m))
+            return out, ({"Idempotent-Replay": "true"} if replay else None)
+        return fn(h, app, who, q, m), None
+    if path in OPEN_ROUTES:
+        allowed |= set(OPEN_ROUTES[path].split(", "))
+    if allowed:
+        e = KBError(f"这个地址不接受 {method}，可以用 {'、'.join(sorted(allowed))}", 405)
+        e.allow = ", ".join(sorted(allowed))
+        raise e
+    raise KBError("没有这个接口", 404)
+
+
+@api("GET", "/v1/me")
+def _r_me(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return {**who, "version": __version__, "categories": search.topics(app.cfg, app.store),
+            "max_upload_mb": int(app.scfg.get("max_upload_mb", 30)),
+            "auto_sync_seconds": int(app.scfg.get("auto_sync_seconds", 60)), "counts": app.my_counts(who),
+            "trash_days": trash.keep_days(app.cfg),
+            "case_sensitive_tags": sorted(tagmod.case_sensitive(app.cfg))}   # T44：网页和扩展认标签用
+
+
+@api("GET", "/v1/recent")
+def _r_recent(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.recent(who, q)
+
+
+@api("GET DELETE", f"/v1/items/({ID})")
+def _r_item(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.item(who, h.command, m.group(1), {})
+
+
+@api("POST", f"/v1/items/({ID})/edit")
+def _r_item_edit(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.item(who, "POST", m.group(1), h._body())
+
+
+@api("POST", "/v1/items/([0-9a-f]{10})/restore")
+def _r_item_restore(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.restore(who, m.group(1))
+
+
+@api("GET", f"/v1/items/({ID})/related")
+def _r_item_related(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.related(who, m.group(1), num(q.get("n"), 5, "n"))
+
+
+@api("GET", f"/v1/items/({ID})/versions(?:/([0-9]{{8}}-[0-9]{{6}}(?:-[0-9]+)?))?")
+def _r_item_versions(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.item_versions(who, m.group(1), m.group(2))
+
+
+@api("GET", f"/v1/items/({ID})/assets/([^/]+)")
+def _r_item_asset(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    f, ctype = app.asset(who, m.group(1), m.group(2))
+    h._file(f, ctype)
+    return SENT
+
+
+@api("POST", f"/v1/items/({ID})/release")
+def _r_item_release(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    # 提交的人自己决定被拦下的内容怎么处理：不外发、打码、放行或丢弃
+    res = app.release(who, m.group(1), str(h._body().get("action") or ""))
+    return {k: res[k] for k in ("id", "status", "message", "category", "privacy", "title", "reasons", "trashed") if res.get(k) is not None}
+
+
+@api("POST", "/v1/find")
+def _r_find(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.find(who, h._body())
+
+
+@api("GET", "/v1/docs/(.*)")
+def _r_docs(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.read(who, m.group(1), q)
+
+
+@api("GET", "/v1/topics")
+def _r_topics(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    app.need(who, "read")
+    return {"topics": search.topics(app.cfg, app.store)}
+
+
+@api("GET", "/v1/review")
+def _r_review(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.review(who, q)
+
+
+@api("GET", "/v1/(repos|links)")
+def _r_browse(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    from . import browse
+    private = q.get("private") in ("1", "true")
+    app.need(who, "read", private)
+    page = {"n": num(q.get("n"), 50, "n"), "offset": num(q.get("offset"), 0, "offset"), "private": private}
+    if m.group(1) == "repos":
+        return browse.repos(app.cfg, app.store, q=q.get("q") or "", category=q.get("category") or "",
+                            language=q.get("language") or "", sort=q.get("sort") or "stars", **page)
+    return browse.links(app.cfg, app.store, q=q.get("q") or "", domain=q.get("domain") or "", **page)
+
+
+@api("GET", "/v1/tags")
+def _r_tags(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    app.need(who, "read")
+    idx = tagmod.load_index(app.cfg, app.store, fresh=True)
+    return tagmod.listing(app.cfg, idx if who["allow_private"] else idx.public(), q=q.get("q") or "",
+                          category=q.get("category") or "", sort=q.get("sort") or "count",
+                          limit=num(q.get("limit"), 200, "limit"), offset=num(q.get("offset"), 0, "offset"))
+
+
+@api("GET POST DELETE", "/v1/vault(/[0-9a-z/]{0,40})?")
+def _r_vault(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.vault(who, h.command, m.group(1) or "", q, h._body() if h.command == "POST" else {})
+
+
+@api("GET POST DELETE", "/v1/reminders(/[0-9a-z]{0,10})?")
+def _r_reminders(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.reminders(who, h.command, (m.group(1) or "")[1:], q, h._body() if h.command == "POST" else {})
+
+
+@api("POST", "/v1/import/preview")
+def _r_import_preview(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.import_preview(who, h._body())
+
+
+@api("POST", "/v1/add")
+def _r_add(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.add(who, h._body())
+
+
+@api("GET", "/v1/jobs/(.*)")
+def _r_job(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.job(who, m.group(1))
+
+
+@api("GET", "/v1/status")
+def _r_status(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    return app.status(who)
+
+
+@api("GET POST PUT DELETE", "/v1/admin/(.*)")
+def _r_admin(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
     from . import webadmin
+    app.need(who, "admin")
+    body = h._body() if h.command in ("POST", "PUT", "DELETE") and h._length() else {}
+    return webadmin.route(app, who, h.command, m.group(1), q, body)
+
+
+def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"kb/{__version__}"
@@ -1220,6 +1415,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
         def _body(self, limit: int = 0) -> dict[str, Any]:
             """limit：这个接口自己的上限（字节）。登录只收一个令牌，不用给它留上传那么大的地方。"""
+            if self._json is not None:               # 这个请求的正文已经读过了（带幂等键的请求先读正文再分发）
+                return self._json
             max_bytes = limit or int(app.scfg.get("max_upload_mb", 30)) * 1024 * 1024 * 4 // 3 + 65536
             n = self._length()
             if n > max_bytes:
@@ -1232,6 +1429,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 raise KBError("请求体不是合法的 JSON") from None
             if not isinstance(obj, dict):
                 raise KBError("请求体必须是 JSON 对象")
+            self._json = obj
             return obj
 
         def _session_id(self) -> str | None:
@@ -1308,6 +1506,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             who_name, code = "-", 200
             self._consumed = False
             self._drop = False
+            self._json = None
             try:
                 if self.headers.get("Transfer-Encoding"):
                     # 不认分块传输：正文多长要先说。不拒掉的话，分块的那些字节会留在连接上被当成下一个请求（T78）
@@ -1342,92 +1541,21 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     return self._mcp(who)
                 who = self._auth(method)
                 who_name = who["name"]
-                if method == "GET" and path == "/v1/me":
-                    out = {**who, "version": __version__, "categories": search.topics(app.cfg, app.store),
-                           "max_upload_mb": int(app.scfg.get("max_upload_mb", 30)),
-                           "auto_sync_seconds": int(app.scfg.get("auto_sync_seconds", 60)), "counts": app.my_counts(who),
-                           "trash_days": trash.keep_days(app.cfg),
-                           "case_sensitive_tags": sorted(tagmod.case_sensitive(app.cfg))}   # T44：网页和扩展认标签用
-                elif method == "GET" and path == "/v1/recent":
-                    out = app.recent(who, q)
-                elif (re.fullmatch(r"/v1/items/[0-9a-f]{4,10}", path) and method in ("GET", "DELETE")) \
-                        or (re.fullmatch(r"/v1/items/[0-9a-f]{4,10}/edit", path) and method == "POST"):
-                    out = app.item(who, method, path.split("/")[3], self._body() if method == "POST" else {})
-                elif method == "POST" and (m := re.fullmatch(r"/v1/items/([0-9a-f]{10})/restore", path)):
-                    out = app.restore(who, m.group(1))
-                elif method == "GET" and (m := re.fullmatch(r"/v1/items/([0-9a-f]{4,10})/related", path)):
-                    out = app.related(who, m.group(1), num(q.get("n"), 5, "n"))
-                elif method == "GET" and (m := re.fullmatch(r"/v1/items/([0-9a-f]{4,10})/versions(?:/([0-9]{8}-[0-9]{6}(?:-[0-9]+)?))?", path)):
-                    out = app.item_versions(who, m.group(1), m.group(2))
-                elif method == "GET" and (m := re.fullmatch(r"/v1/items/([0-9a-f]{4,10})/assets/([^/]+)", path)):
-                    f, ctype = app.asset(who, m.group(1), m.group(2))
-                    return self._file(f, ctype)
-                elif method == "POST" and path == "/v1/find":
-                    out = app.find(who, self._body())
-                elif method == "GET" and path.startswith("/v1/docs/"):
-                    out = app.read(who, path[len("/v1/docs/"):], q)
-                elif method == "GET" and path == "/v1/topics":
-                    app.need(who, "read")
-                    out = {"topics": search.topics(app.cfg, app.store)}
-                elif method == "GET" and path == "/v1/review":
-                    out = app.review(who, q)
-                elif method == "GET" and path in ("/v1/repos", "/v1/links"):
-                    from . import browse
-                    private = q.get("private") in ("1", "true")
-                    app.need(who, "read", private)
-                    page = {"n": num(q.get("n"), 50, "n"), "offset": num(q.get("offset"), 0, "offset"), "private": private}
-                    if path == "/v1/repos":
-                        out = browse.repos(app.cfg, app.store, q=q.get("q") or "", category=q.get("category") or "",
-                                           language=q.get("language") or "", sort=q.get("sort") or "stars", **page)
-                    else:
-                        out = browse.links(app.cfg, app.store, q=q.get("q") or "", domain=q.get("domain") or "", **page)
-                elif method == "GET" and path == "/v1/tags":
-                    app.need(who, "read")
-                    idx = tagmod.load_index(app.cfg, app.store, fresh=True)
-                    out = tagmod.listing(app.cfg, idx if who["allow_private"] else idx.public(), q=q.get("q") or "",
-                                         category=q.get("category") or "", sort=q.get("sort") or "count",
-                                         limit=num(q.get("limit"), 200, "limit"), offset=num(q.get("offset"), 0, "offset"))
-                elif method == "POST" and path in IDEM_PATHS and self.headers.get("Idempotency-Key") is not None:
-                    body = self._body()
-                    run = {"/v1/add": lambda: app.add(who, body), "/v1/reminders": lambda: app.reminders(who, "POST", "", q, body),
-                           "/v1/vault/items": lambda: app.vault(who, "POST", "/items", q, body)}[path]
-                    out, replay = app.idempotent(who, path, self.headers.get("Idempotency-Key") or "", run)
-                    if replay:
-                        return self._send(200, out, headers={"Idempotent-Replay": "true"})
-                elif re.fullmatch(r"/v1/vault(/[0-9a-z/]{0,40})?", path) and method in ("GET", "POST", "DELETE"):
-                    out = app.vault(who, method, path[len("/v1/vault"):], q, self._body() if method == "POST" else {})
-                elif re.fullmatch(r"/v1/reminders(/[0-9a-z]{0,10})?", path) and method in ("GET", "POST", "DELETE"):
-                    out = app.reminders(who, method, path[len("/v1/reminders/"):], q, self._body() if method == "POST" else {})
-                elif method == "POST" and path == "/v1/import/preview":
-                    out = app.import_preview(who, self._body())
-                elif method == "POST" and path == "/v1/add":
-                    out = app.add(who, self._body())
-                elif method == "GET" and path.startswith("/v1/jobs/"):
-                    out = app.job(who, path[len("/v1/jobs/"):])
-                elif method == "POST" and re.fullmatch(r"/v1/items/[0-9a-f]{4,10}/release", path):
-                    # 提交的人自己决定被拦下的内容怎么处理：不外发、打码、放行或丢弃
-                    res = app.release(who, path.split("/")[3], str(self._body().get("action") or ""))
-                    out = {k: res[k] for k in ("id", "status", "message", "category", "privacy", "title", "reasons", "trashed")
-                           if res.get(k) is not None}
-                elif method == "GET" and path == "/v1/status":
-                    out = app.status(who)
-                elif path.startswith("/v1/admin/"):
-                    app.need(who, "admin")
-                    body = self._body() if method in ("POST", "PUT", "DELETE") and self._length() else {}
-                    out = webadmin.route(app, who, method, path[len("/v1/admin/"):], q, body)
-                else:
-                    raise KBError("没有这个接口", 404)
-                self._send(200, out)
+                out, headers = dispatch(self, app, who, method, path, q)
+                if out is SENT:
+                    return
+                self._send(200, out, headers=headers)
             except KBError as e:
                 code = e.code
-                self._send(e.code, {"error": str(e)})
+                self._send(e.code, {"error": str(e), "code": search.error_name(e)},
+                           headers={"Allow": e.allow} if getattr(e, "allow", "") else None)
             except Exception as e:                   # 不把内部细节返回给调用方
                 code = 500
-                print(f"[error] {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-                self._send(500, {"error": "服务器内部错误"})
+                log.error(f"[error] {type(e).__name__}: {e}")
+                self._send(500, {"error": "服务器内部错误", "code": "internal"})
             finally:
                 if path not in STATIC:
-                    print(f"{time.strftime('%H:%M:%S')} {who_name} {method} {path} {code}", file=sys.stderr, flush=True)
+                    log.info(f"{time.strftime('%H:%M:%S')} {who_name} {method} {path} {code}")
 
         def do_GET(self) -> None:
             self._handle("GET")
@@ -1444,7 +1572,11 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch: bool = False) -> int:
+def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch: bool = False, log_level: str = "") -> int:
+    level = (log_level or "info").lower()
+    if level not in LOG_LEVELS:
+        raise KBError(f"日志级别只能是 {'、'.join(LOG_LEVELS)}，现在是 {level}")
+    log.setLevel(getattr(logging, level.upper()))
     app = App(cfg, store)
     fetch.GUARD_INTERNAL = not allow_internal_fetch
     tokens = store.token_list()

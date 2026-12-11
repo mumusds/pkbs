@@ -194,7 +194,7 @@ class PrivateResubmitTest(ServerCase):
     def test_sync_is_403_and_nothing_changes(self):
         code, out, _ = self.call("POST", "/v1/add", {"url": self.URL, "html": self.NEW, "no_llm": True}, token="writer")
         self.assertEqual(code, 403, out)
-        self.assertEqual(out, {"error": "这是私密文档，当前令牌没有私密权限"})
+        self.assertEqual(out, {"error": "这是私密文档，当前令牌没有私密权限", "code": "forbidden"})
         self.assertEqual(self.path.read_bytes(), self.before)
 
     def test_async_fails_without_title(self):

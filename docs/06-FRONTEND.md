@@ -106,24 +106,31 @@ hash 路由，`hashchange` 事件 → `route()`。路由表：
 
 `route()` 每次做的事，按顺序：
 1. 执行并清空 `state.cleanup` 里的所有函数（移除全局事件、停掉定时器和轮询）。
-2. 移除所有 `.overlay`、`.drawer`、`.drawer-back`。
+2. 调 `state.open` 里每个关闭函数（T82）：开着的对话框按“取消”结束（等着它的代码拿到 `null` 继续走，键盘监听摘掉），编辑抽屉不问直接关。然后移除剩下的 `.overlay`（带 `.keep` 的除外）、`.drawer`、`.drawer-back`。以前只把元素摘掉：等着对话框的代码永远等下去，键盘监听留在 `document` 上。
 3. 进 `admin` 前：没登录就把 hash 改成 `#/`；登录了但 `can('admin')` 不够，显示空态“这个令牌没有管理权限”（写着当前设备名和权限，以及怎么生成管理令牌）和“回到主页”；窗口宽度小于 `ADMIN_MIN_WIDTH`（1000）时显示“管理功能请在电脑上使用”。
 4. `$app.replaceChildren(...)` 整页重画。
 
 没有局部更新机制：切换路由就是销毁重建。组件里注册的全局监听、定时器**必须**把清理函数推进 `state.cleanup`，否则会泄漏并重复触发。
+
+读列表和轮询各有一个统一的写法（T82），新的视图用它们，不要自己记序号和定时器：
+
+- `latest()`：每个视图建一个，每次读之前取一张票 `const ok = fresh()`；请求回来后 `ok()` 是假就什么都不做（后发的请求先回来了，或者已经换了页面）。回收站、全部内容和待处理、查询统计、标签页的两张卡片用它。
+- `poll(step)`：`step(alive)` 做一次，返回过多少毫秒再来，返回 0 就停；换了页面自动停，包括请求还在路上的那一次（以前概览和后台任务页在这种时候会把定时器又排上，离开之后一直在后台读）。返回 `{stop, now}`，`now()` 马上再做一次。任务进度（`watchJob`）、概览、后台任务用它。
 
 `?share=1&…` 查询参数不属于路由，由 `readShare()` 在启动时读一次后用 `history.replaceState` 清掉（第 3.12 节）。
 
 ### 1.6 全局状态 `state`
 
 ```js
-const state = { me: null, cleanup: [], share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
+const state = { me: null, cleanup: [], open: new Set(), unsaved: new Set(), share: null, installPrompt: null, mini: new URLSearchParams(location.search).get('mini') === '1' };
 ```
 
 | 字段 | 内容 | 谁写 |
 |---|---|---|
 | `me` | `GET /v1/me` 的结果：`name`、`scope`（`read`/`write`/`admin`）、`allow_private`、`via`、`version`、`categories`（`[{name, count, description, local_only}]`，含内置的 `_collections`、`_memo`、`_links`，仅当有文档时）、`max_upload_mb`、`auto_sync_seconds`、`counts`（`{items, later, week_added}`，主页的空库引导和待看数用）、`trash_days`、`case_sensitive_tags`（T44，认标签时不改大小写的那些）。未登录是 `null` | `boot()`；`api()` 收到 401 时清空；`Categories` 保存后刷新 |
 | `cleanup` | 当前页面的清理函数数组 | 各组件 push，`route()` 清空 |
+| `open` | 开着的对话框和编辑抽屉各自的关闭函数（T82） | `dialog()`（不是 `sticky` 的）、`editDrawer()` 开的时候加、关的时候删；`route()` 逐个调 |
+| `unsaved` | 一个个“现在有没有没保存的东西”的函数（T77），关页面、刷新前问一句 | 编辑抽屉、输入框 |
 | `share` | 分享带进来的 `{title, text, url, files}` | `readShare()` 写，`takeShare()` 取走并清空 |
 | `installPrompt` | 浏览器的 `beforeinstallprompt` 事件 | 全局监听写，`mobileHelp()` 用 |
 | `mini` | 地址带 `?mini=1`：扩展调出的小窗口（第 8.2 节 M6）。为真时 `<html>` 加类 `mini` | 页面加载时读一次，之后换路由不丢 |

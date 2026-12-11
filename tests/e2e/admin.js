@@ -37,6 +37,70 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T82：读列表“过期就丢”、轮询换了页面就停、换页面时调对话框和抽屉自己的关闭函数 */
+  async t82(page, job) {
+    const out = {};
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    await go(page, job, '', '.tiles');
+    out.latest = await page.evaluate(async () => {
+      const fresh = latest(), a = fresh(), b = fresh(), first = [a(), b()];
+      const c = fresh();
+      location.hash = '#/admin/tasks';
+      await new Promise(r => setTimeout(r, 150));
+      return [...first, c()];
+    });
+    out.poll = await page.evaluate(async () => {
+      let n = 0;
+      const p = poll(async () => { n++; await new Promise(r => setTimeout(r, 40)); return 10; });
+      await new Promise(r => setTimeout(r, 400));
+      const before = n;
+      p.now(); p.now();                                   // 正在做的时候再催：不会变成两条线
+      await new Promise(r => setTimeout(r, 300));
+      const rate = n - before;
+      location.hash = '#/admin/trash';
+      await new Promise(r => setTimeout(r, 150));
+      const at = n;
+      await new Promise(r => setTimeout(r, 500));
+      return { before, rate, grew: n - at };
+    });
+    out.dialog = await page.evaluate(async () => {
+      const p = dialog('测试', h('p', {}, '内容'), [{ label: '好', value: 1 }]);
+      const open = state.open.size;
+      location.hash = '#/admin/tokens';
+      const v = await Promise.race([p, new Promise(r => setTimeout(() => r('没有结束'), 1500))]);
+      return { open, v, left: state.open.size, overlays: document.querySelectorAll('.overlay').length };
+    });
+    await page.evaluate(id => { editDrawer(id, () => {}); }, job.id);
+    await page.waitForSelector('.drawer .drawer-body input');
+    out.drawerOpen = await page.evaluate(() => state.open.size);
+    await page.evaluate(() => { location.hash = '#/admin/stats'; });
+    await page.waitForSelector('.drawer', { state: 'detached' });
+    out.drawerLeft = await page.evaluate(() => [state.open.size, state.unsaved.size]);
+    /* 回收站：先发的请求（筛“发”）晚回来，不能盖掉后发的（筛“发票”） */
+    await page.route(/\/v1\/admin\/trash\?q=%E5%8F%91$/, async r => { await nap(900); await r.continue(); });
+    await go(page, job, '/trash', '.table.trash tbody tr');
+    const box = 'input[aria-label="按标题或来源筛选"]';
+    await page.fill(box, '发');
+    await nap(350);                                        // 过了 250 毫秒的防抖：第一个请求已经发出去，被拖着
+    await page.fill(box, '发票');
+    await page.waitForFunction(() => document.querySelectorAll('.table.trash tbody tr').length === 2);
+    await nap(1200);                                       // 等被拖着的那个回来
+    out.trashRows = await page.locator('.table.trash tbody tr td:nth-child(2)').evaluateAll(tds => tds.map(td => td.textContent));
+    /* 概览页：请求还在路上时换了页面，回来之后不画、也不再排下一次 */
+    let overview = 0;
+    await page.route(/\/v1\/admin\/overview$/, async r => { overview++; await nap(500); await r.continue(); });
+    await page.clock.install();                            // 页面里的定时器换成假的：下面一下子拨过去一分钟
+    await page.evaluate(() => { location.hash = '#/admin'; });
+    await nap(150);
+    await page.evaluate(() => { location.hash = '#/admin/tasks'; });
+    await page.waitForSelector('.page .card');
+    await nap(900);                                        // 概览的那次请求这时候才回来
+    const asked = overview;                                // 左边栏的数字每次进后台也读一次概览，所以不是 1
+    await page.clock.fastForward(60000);
+    await nap(700);
+    out.overview = { later: overview - asked, title: await page.textContent('.main-head h2'), tiles: await page.locator('.tiles').count() };
+    return out;
+  },
   /* T56：编辑抽屉没有正文时说清楚为什么；图片的来源页面和代码段数；后台“已入库”的标签框有提示 */
   async t56(page, job) {
     const out = {};
