@@ -328,7 +328,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 
 1. 找 `kb.toml`：`--config` → 环境变量 `KB_CONFIG` → 从当前目录向上找（`find_config`）。
 2. `DEFAULTS` 深拷贝后被 `kb.toml` 逐层覆盖（`_merge`）。
-3. 再被 `.kb/settings.json`（和状态库同目录）覆盖，**只认 `pipeline` 和 `categories` 两个键**。
+3. 再被 `.kb/settings.json`（和状态库同目录）覆盖，**只认 `pipeline`、`categories` 和 `trash` 三个键**。
 4. 配了 `[mirror] url` 时：`paths.ready` 和 `paths.library` 都指向 `<mirror.dir>/docs`，分类表和 ID 对照来自 `mirror.json`。
 5. 既没有分类、又不是客户端或镜像时报错退出。
 
@@ -354,7 +354,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[trash]` | `keep_days = 30` | 删除的内容在回收站里留几天；0 表示不用回收站，删除就是直接删 | 否 |
 | `[vault]` | `web_unlock = false` | 是否允许在网页里输主密码 | 否 |
 | `[remind]` | `webhook`、`webhook_env`、`content = "full"`、`title = "kb 提醒"` | 提醒推送 | 否 |
-| `[fetch]` | `min_interval = 1.0`、`proxies = []`、`proxy_attempts = 3`、`user_agent = ""`、`[fetch.per_host]`、`[[fetch.fallback]]`（每项可带 `timeout`，默认取抓取超时和 60 秒里大的那个） | 限速、代理、备用抓取接口 | 否 |
+| `[fetch]` | `min_interval = 1.0`、`proxies = []`、`proxy_attempts = 3`、`user_agent = ""`、`[fetch.per_host]`（默认 `"mp.weixin.qq.com" = 5.0`）、`[[fetch.fallback]]`（每项可带 `timeout`，默认取抓取超时和 60 秒里大的那个） | 限速、代理、备用抓取接口 | 否 |
 | | 〔T78〕`max_mb = 30`、`max_seconds = 120` | 抓一个页面最多读多大、整次最多多久（`timeout` 只管每一次读）。超了报“页面超过 … MB”“… 秒还没传完”，不换线路重试 | 否 |
 | | 〔T6a〕`images = true`、`image_max_mb = 5`、`images_per_doc = 40` | 入库网页时把正文图片存到本地；每张和每篇的上限。`images = false` 整步跳过 | 否 |
 | `[github]` | `token_env = "GITHUB_TOKEN"`、`api_base` | GitHub API | 否 |
@@ -368,7 +368,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `[categories.<名称>]` | `description`、`local_only` | 分类表，模型只能从里面选 | **能**：新增分类、改说明和 `local_only`。名字要匹配 `[a-z][a-z0-9_-]{1,30}`。后台不能删分类；`kb.toml` 里写的分类标 `from_file` |
 | `[tags]`、`[tags.aliases]`〔T7〕 | `max_candidates = 40`、`stop = []`、〔T34〕`case_sensitive = []`；`[tags.aliases]` 是“别名 = 规范写法”，左边不分大小写，右边原样使用 | 交给模型的候选标签个数、追加的停用词、追加的“大小写不同就是不同的词”（内置 ReAct、LoRA、LoRa、PaLM）、手工维护的别名表。别名成环时启动报错（`docs/04-PIPELINE.md` 6.4） | 否（后台的合并结果记在状态库 `meta.tag_aliases` 里，不写这里） |
 
-`.kb/settings.json` 的形状：`{"pipeline": {"min_quality": 4, …}, "categories": {"<名称>": {"description": "…", "local_only": false}}}`。它优先于 `kb.toml`，会进备份。
+`.kb/settings.json` 的形状：`{"pipeline": {"min_quality": 4, …}, "categories": {"<名称>": {"description": "…", "local_only": false}}, "trash": {"keep_days": 30}}`。它优先于 `kb.toml`，会进备份。
 
 ---
 

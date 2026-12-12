@@ -408,3 +408,13 @@ button.chip.accent:hover { background: var(--accent-soft); }
   .related li .when, .rel-list li .when { margin-left: 0; }
   .result.rank { padding-left: 32px; } .rank-no { width: 22px; }
 }
+
+/* 出错的提示条上的关闭按钮；手机上添加模式的操作条在底下时，提示条挪到它上面（T84） */
+.toast .tclose { width: 24px; height: 24px; margin: 0 -6px 0 4px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; opacity: .8; }
+.toast .tclose:hover { opacity: 1; background: color-mix(in srgb, currentColor 18%, transparent); }
+@media (max-width: 640px) { .has-addbar .toasts { bottom: calc(72px + var(--kb-inset, 0px) + env(safe-area-inset-bottom)); } }
+/* 手指点的设备：小圆钮看起来不变，能点中的范围放大到 40 像素左右（T84） */
+@media (pointer: coarse) {
+  .cmdchip button, .remind .tick, .toast .tclose { position: relative; }
+  .cmdchip button::after, .remind .tick::after, .toast .tclose::after { content: ''; position: absolute; inset: -10px; }
+}

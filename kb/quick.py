@@ -340,7 +340,7 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     """给一条刚存的网址补写一句简介和几个标签，写成那一行下面的续行。调用方在写入锁里。
     不报错：没有可用的模型、命中隐私或敏感规则、模型失败时都只是不写，原因放在 reasons 里。"""
     from . import sensitive, usage
-    from .pipeline import pick_models, private_by_rule, update_frontmatter
+    from .pipeline import pick_models, private_by_rule
     url, doc_id = str(opts.get("url") or ""), str(opts.get("doc") or "")
     out = {"id": doc_id, "status": "done", "url": url, "summary": "", "tags": [], "reasons": []}
     done = lambda why="": {"results": [{**out, "reasons": [why] if why else []}], "total": 1}      # noqa: E731

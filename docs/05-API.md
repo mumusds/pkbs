@@ -3363,3 +3363,34 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 ```
 
 返回文本，每篇两行：`标题（分类 · 类型）` 和 `引用 <ID> · 原因：…`；没有时返回“库里没有和这篇相关的文档”。权限和私密规则同 `kb_read`。`kb/mcp.py` 开头的说明文字里“只提供三个只读工具”改成四个。回顾、排行、回收站不进 MCP。
+
+## 8. T84 审核之后的行为变化
+
+没有新接口。下面是已有接口和命令变了的地方。
+
+| 接口或命令 | 改动 |
+|---|---|
+| `POST /v1/find` | `days` 只收 0–36500，超出回 400（以前太大的数会让服务器出错）；`n` 这类数字参数是 `1e999`、数组、布尔时回 400。没有私密权限时，状态库或文档头部任一边标了私密的结果都不给 |
+| `POST /v1/find`（语义检索） | 常驻 QMD 超时回 504 `检索超时…`，不再悄悄退回命令行再等一遍。只查关键词（`lex_daemon`）的超时仍旧退回命令行 |
+| `GET /v1/docs/<引用>` | 引用是空白时回 400 |
+| `GET /v1/tags`、`GET /v1/admin/tags`、`tags/check` | 没有私密权限时，只在私密文档上用过的标签不出现，次数里不算私密文档 |
+| `POST /v1/admin/tags/merge`、`remove` | 没有私密权限的管理令牌：计划和执行都跳过私密文档 |
+| `GET /v1/admin/queue`、`GET /v1/jobs/<id>` | 没有私密权限时，私密任务的 `label` 是“（私密内容）”，`results` 里每项只留 `id`、`status`、`privacy` |
+| `POST /v1/add`（上传文件） | 结果里的 `source` 只有文件名，不带服务器上的临时路径 |
+| `GET /v1/admin/items…` | `source_key` 对本机文件是 `file:<文件名>` |
+| `POST /v1/reminders/<id>` | `snooze` 的 `minutes` 上限 5256000（十年），`due` 是 NaN、无穷大或超出范围回 400；`edit` 的 `text` 不是字符串回 400 |
+| `POST /v1/items/<id>/edit`、后台的编辑 | `title`、`note`、`body`、`tags`、`category` 类型不对回 400 |
+| `POST /v1/admin/items/bulk` | `ids` 不是数组回 400 |
+| `POST /v1/admin/items/<id>/release` | 没放行成（网页抓不到、模型出错）时条目留在 `blocked_sensitive`，`message` 是“没有放行成功：…。条目还在‘已拦下’里，可以再试一次” |
+| `/mcp` | `params` 不是对象回 JSON-RPC 错误 -32602 |
+| 所有接口 | 请求头在 `[server] request_timeout` 秒（默认 30）内没发完，连接被断开 |
+| `kb`（客户端模式） | 中心机回了 200 却不是 JSON 时报“…回的不是知识库的响应（多半是前面的代理给的登录页或错误页）”（502）；读超时报 504“可能还在处理，稍后用 kb status 看” |
+| `kb sync` | 没有外部模型的密钥时不调用模型（等于 `--max-calls 0`），先说缺哪个环境变量；流程卡和索引照常 |
+| `kb restore` | 目标是文件 → 报错；目标里有同名文件且没有 `--force` → 拒绝并列出前几个；`--force` 先验证备份，没过不动；恢复到已有的知识库时拿写入锁 |
+| `kb backup` | 数据目录是符号链接 → 报错（以前跳过不说） |
+| `kb trash list` / `show` | 不拿写入锁（`kb serve` 忙的时候也能看）；`restore`、`purge`、`empty` 照旧拿 |
+| `kb find --tag X`（不带查询词） | 不要求装了 `qmd` |
+| `kb watch --interval`、`kb refresh --older-than`、`kb trash empty --older-than`、`kb backup --keep` | 小于下限（1、0、0、0）时报参数错误 |
+| `kb remind` | `--done` 和 `--delete` 一次只能用一个 |
+| `kb init` | `--local-model`、`--local-url` 里的引号和反斜杠写进 `kb.toml` 时转义；`--admin-token` 的名字先校验 |
+| 任何命令 | `kb.toml` 语法错、是目录、读不了：一行 `[错误] …`，退出码 1；输出被管道关掉（`| head`）安静退出；Ctrl-C 退出码 130 |

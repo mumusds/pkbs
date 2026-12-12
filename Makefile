@@ -1,7 +1,7 @@
 # 常用的开发命令。每一条都只是把 README 和 docs/11-AI-DEV-GUIDE.md 里的命令起了个名字。
 PY ?= python3
 
-.PHONY: help install test e2e sync check build ext bench accept clean
+.PHONY: help install test e2e lint sync check build ext bench accept clean
 
 help:            ## 列出这些命令
 	@grep -E '^[a-z0-9]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## */\t/'
@@ -9,11 +9,14 @@ help:            ## 列出这些命令
 install:         ## 以可编辑方式安装，带全部转换库和保险箱依赖
 	$(PY) -m pip install -e ".[dev]"
 
-test:            ## 全部测试，浏览器测试跳过（约 5 分钟，不联网）
+test:            ## 全部测试，浏览器测试跳过（约 12 分钟，不联网）
 	$(PY) -m unittest discover -s tests
 
-e2e:             ## 连浏览器测试一起跑（要 Node 的 Playwright 和 Chromium，约 9 分钟）
+e2e:             ## 连浏览器测试一起跑（要 Node 的 Playwright 和 Chromium，约 16 分钟）
 	KB_E2E=1 $(PY) -m unittest discover -s tests
+
+lint:            ## 静态检查：没用到的导入和变量、写错的名字（要先 pip install ruff；CI 里的同一步）
+	ruff check --select F kb scripts tests
 
 sync:            ## 改了 design/*.css、kb/web 的 sodium.js 和 vault.js、代码块规则之后同步各份副本
 	$(PY) scripts/sync_templates.py

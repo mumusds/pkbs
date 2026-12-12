@@ -14,10 +14,11 @@
 | `07-EXTENSION.md` | 浏览器扩展 |
 | `08-SECURITY.md` | 安全设计 |
 | `09-TESTING.md` | 测试和验收 |
-| `10-WORKPACKAGES.md` | 开发任务：0.4.0 和 0.5.0 的 T0–T14（已完成），0.6.0 的 T15–T24（待做） |
+| `10-WORKPACKAGES.md` | 开发任务：T0 到现在的每一个任务和它的状态块（做了的 / 和规格不同的 / 没验证的） |
 | `11-AI-DEV-GUIDE.md` | 给 AI 开发者的工作指南 |
 | `12-HANDOFF.md` | 交接记录：现在做到哪、定过的事、环境的限制 |
 | `13-TRIAL.md` | 用 40 篇真实网页试用一轮的记录：数字和问题清单（T32） |
+| `14-VERIFY.md` | 留给仓库主人在真实环境里验证的清单 |
 | `DEPLOY.md` | 部署和运维手册 |
 | `DESIGN-0.3.md`、`mockup-0.3.html` | 0.3 的设计记录（历史，供参考） |
 
@@ -25,4 +26,4 @@
 
 规则类行为的验收用例在 `tests/vectors/`（0.6 起）。
 
-**要开始做 0.6 的开发者**按这个顺序读：`11-AI-DEV-GUIDE.md`（含第 9 节）→ `00-PLAN.md` 第 8 节和 7.3 → `10-WORKPACKAGES.md` 的“0.6 工作包” → 任务指向的 `04` 第 10 节、`05` 第 7 节 → `design/home.html` 的 I 区、`design/admin.html` 的 K 区。
+**接手开发**按这个顺序读：`12-HANDOFF.md`（现在做到哪、定过的事）→ `11-AI-DEV-GUIDE.md` → `10-WORKPACKAGES.md` 里要做的那个任务 → 任务指向的规格章节。

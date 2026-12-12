@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import http.server
 import io
-import json
 import os
 import socket
 import sqlite3

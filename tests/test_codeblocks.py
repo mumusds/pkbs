@@ -777,7 +777,7 @@ class ExtensionRules(unittest.TestCase):
 
     def test_extension_sends_the_flag(self):
         for name in ("popup.js", "background.js"):
-            self.assertIn("code_normalized: page.codeNormalized === true" if name == "background.js" else
+            self.assertIn("code_normalized: part ? picked.norm : page.codeNormalized === true" if name == "background.js" else
                           "body.code_normalized = page.codeNormalized === true", (self.ROOT / "extension" / name).read_text(encoding="utf-8"))
 
     def test_ready_block_is_taken_verbatim_only_with_flag(self):

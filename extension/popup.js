@@ -97,10 +97,18 @@ async function init() {
       $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
     }
     if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌只有读权限，不能保存。在中心机上生成一个能写的令牌（kb token add 设备名 --scope write），填到设置里。', 'warn', button('去设置', settings)); }
-  } catch (e) { readOnly = true; refresh(); notice(e.message, 'bad', e.status === 401 ? button('检查设置', settings) : null); }
+  } catch (e) {
+    readOnly = true; refresh();
+    notice(e.message + (e.network ? '。先看中心机是不是开着、这台设备连不连得上它；地址换过的话到设置里重新保存一次。' : ''), 'bad', e.status === 401 || e.network ? button('检查设置', settings) : null);
+  }
   try {
     const [{ result: got }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: KB.capture });
     page = got;
+    if (page.contentType && !/html|xml/i.test(page.contentType)) {       // 浏览器自己打开的文件（PDF 等）：没有网页内容可取，交给中心机按地址去取（0.3.6）
+      page = null;
+      if (!readOnly) notice('这是浏览器直接打开的文件，不是网页。保存时只把地址交给中心机，由它自己去取内容。', 'info');
+      return setMode(mode, false);
+    }
     if (page.codePartial && !page.selectionHtml && !readOnly) notice(KB.PARTIAL, 'warn');
     if (page.icon) { const img = $('icon'); img.addEventListener('load', () => { img.dataset.ok = '1'; refresh(); }); img.src = page.icon; }
     if (page.selectionHtml) {

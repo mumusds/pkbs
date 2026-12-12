@@ -1,6 +1,6 @@
 # 浏览器扩展规格
 
-用途：浏览器扩展的完整规格。写的时候是“把 `extension/` 从 0.2.0 改到 0.3.0”的规格，现在都已实现，扩展是 0.3.3；文中的“现状”指 0.2.0 时的样子，“目标”就是现在的样子。读者：扩展开发者和 AI 开发者。
+用途：浏览器扩展的完整规格。写的时候是“把 `extension/` 从 0.2.0 改到 0.3.0”的规格，现在都已实现，扩展是 0.3.6（0.3.5、0.3.6 的改动在第 14、15 节）；文中的“现状”指 0.2.0 时的样子，“目标”就是现在的样子。读者：扩展开发者和 AI 开发者。
 本文描述的新功能属于 `docs/00-PLAN.md` 的 WP1（扩展端代码归一化）和 WP3。**0.4.0 发版时的状态：T4（第 3 节的代码归一化，请求带 `code_normalized: true`）已经实现，随 0.4.0 发的扩展是 0.2.1；T10（四种动作）、T11（调出输入框、`save-selection` 快捷键）、T12（Chromium 和 Firefox 两个包）在 0.5.0 里实现，随 0.5.0 发的扩展是 0.3.0；之后的改动在第 9–11 节，现在的扩展是 0.3.3。本文没有尚未实现的内容。Firefox 的包没有在真实的 Firefox 里试过；`web-ext lint` 在 T48 跑过，没有错误，两条警告（见 `docs/12-HANDOFF.md` 第 6 节）。**“现状”一节是已有的。界面样子以 `design/extension.html` 和 `design/SPEC.md` 为准；数据、接口、行为以 `docs/` 为准。
 
 任务分工（`docs/10-WORKPACKAGES.md`）：
@@ -325,3 +325,15 @@ GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页�
 - 弹窗里权限不够的提示不再写 `write` 这个内部名字。
 
 测试：`tests/test_e2e.py::ExtensionE2E.test_stale_work_badge`、`test_big_page_by_menu`。没有试过的：真的让浏览器把后台脚本停掉（测试里是直接写一条旧的“处理中”再调 `sweepStale`）；Firefox。
+
+## 15. 0.3.6 的改动〔T84〕
+
+- **Firefox 上申请权限。** 设置页“保存并测试”里，`permissions.request` 之前不再有别的 `await`（以前先 `await permissions.contains`，Firefox 在第一个 `await` 之后就不认这是用户的操作，申请直接失败）。已经有权限时 `request` 直接返回 true，不弹提示。
+- **换了中心机地址**，保存成功后把旧地址的访问权限交回去（`permissions.remove`）。连不上时的提示多了三条该检查的事；弹窗里连不上时也有“检查设置”按钮。
+- **选中的内容在内嵌框架里**（右键“保存选中的内容”）：顶层页面取不到选区时，到 `info.frameId` 那个框架里再取一次；还取不到就用浏览器给的 `info.selectionText`（纯文字，按行成段）。以前这种情况悄悄存成了整页。
+- **读不到内容的页面、浏览器直接打开的文件（PDF 等）**：右键“保存此页面”改成只把地址交给中心机（`{url, async: true}`），由它自己去取；弹窗里说明一句。`KB.capture` 的返回值多了 `contentType`。以前是直接报错，或者存下一个只有播放器外壳的页面。
+- **等结果时网络抖动**：`KB.waitJob` 里单次连不上不算失败，连着 5 次才不等了（返回 null，和“等太久”一样的提示）。
+- **不带走表单里看不见的东西**：`input[type=hidden]`、`input[type=password]`、名字里带 `csrf` / `token` 的 `<meta>`、输入框的 `value` 属性，在取页面时去掉。
+- 右键菜单在浏览器每次启动时重建一遍（`runtime.onStartup`）。
+
+测试：`tests/test_e2e.py::ExtensionE2E.test_selection_text_fallback`、`test_hidden_fields_are_not_captured`。没有试过的：真实的 Firefox（申请权限那一条只在这里读代码确认过）；真的内嵌框架（测试里是直接给 `selectionText`）；Chrome 自带的 PDF 查看器。

@@ -20,7 +20,7 @@ from typing import Any
 from . import __version__, client, convert, fetch, github, linklist, search
 from .config import Config, ConfigError, find_config, private_dir, private_file
 from .linklist import LinkList
-from .pipeline import (SUSPECT_END, SUSPECT_START, Options, merge_note, outside_lock, private_by_rule, process_source, read_frontmatter,
+from .pipeline import (Options, merge_note, outside_lock, private_by_rule, process_source, read_frontmatter,
                        render_doc, slugify, update_frontmatter)
 from . import usage
 from .manage import write_lock

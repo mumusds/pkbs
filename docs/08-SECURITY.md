@@ -395,6 +395,8 @@ connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; 
 
 T79 起 `api_key` 还认：Stripe（`sk_live_`、`rk_live_`）、GitLab（`glpat-`）、Hugging Face（`hf_`）、npm（`npm_`）、AWS 临时凭据（`ASIA…`）、`Authorization: Bearer <值>`、Slack webhook 地址、Telegram 机器人令牌；`private_key` 认 PGP 私钥块，只有开头行没有结尾行的私钥只算到紧跟着的那几行密钥（以前一直吃到文末，打码会把后面的正文全换掉），文章里只提到开头那一行不算；`password` 的值是 base64 样子（带 `/`、`+`）的也算，以斜杠开头的路径不算。短输入的提示（`sensitive.hint`）里只贴了私钥开头一行仍然提醒。放行或重试一篇被拦下的文档时模型出了错（包括配额用完），条目和草稿都不动，仍然在“被拦下”里，可以再点一次（以前变成“失败”，放行按钮就没了）。“疑似重复”的原因里，对方是私密文档时只写“一篇私密文档”，不带标题和编号。
 
+T84 起还认写在命令里的密码：`curl -u 用户:密码`（`--user`）、`sshpass -p`、`redis-cli -a`、`mysql -p密码`（这四种要值看起来像密码才算，`mysql -proot` 这类示例不拦）、`Authorization: Basic <base64>`、Azure 存储连接串里的 `AccountKey=`。规则在 `kb/sensitive.py: _CLI_PASS`。
+
 ### 5.2 规则列表
 
 默认启用 `DEFAULT_RULES`：`id_card`、`bank_card`、`private_key`、`api_key`、`password`，0.6.0 起加上 `conn_string`、`credential`。`kb.toml` 里显式写了 `scan_rules` 的以它为准，不会自动加上新的两条；`kb doctor` 和后台“系统”页会指出缺了哪条。`[privacy] scan_rules` 可以改成别的组合；`phone` 和 `email` 有实现但默认不启用。
@@ -1113,3 +1115,19 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 - [ ] `restore` 拒绝 `doc_path` 指向 `raw_mds/`、`review/` 之外的 `info.json`。
 - [ ] 提醒推送遇到 302 不跟随。
 - [ ] 带 `Idempotency-Key` 的重放不会跨令牌。
+
+### 12.8 T84 审核之后补的
+
+- **“私密”只有一个判断。** 状态库里 `privacy = 'local'`，或者文档头部写着 `privacy: local`，任何一边成立就算私密（`kb/tags.py: private_ids`、`kb/store.py: private_ids`）。查找（`search.find`、`tag_scope`）、标签列表（`TagIndex.public`）、回顾、相关链接的第 1 步、统计、评测、`kb publish` 都用它。以前有的地方只看一边，两边不一致时（手改过头部、状态库是旧的）私密文档会从那一边漏出去。
+- **没有私密权限的管理令牌**：`GET /v1/admin/queue`、`GET /v1/jobs/<id>` 里私密任务的标题换成“（私密内容）”，结果里只留 `id`、`status`、`privacy`（`server.task_view(r, private=False)`）；`POST /v1/admin/tags/merge`、`remove`（含 `dry_run`）跳过私密文档，数量里也不算它们。
+- **请求头的总期限。** 每个连接从等请求行到读完请求头一共最多 `[server] request_timeout` 秒（默认 30；`Server.pending` 和 `_reap`），到时直接断开。以前只有“两次读之间”的超时，每 9 秒发一个字节可以一直占着一个线程。
+- **访问日志**里的路径、令牌名先转义不可打印字符再写，最长 300 字符：请求里带换行造不出假的日志行。
+- **结果里不带本机路径**：上传文件的结果里 `source` 只给文件名；后台条目的 `source_key` 对本机文件只给 `file:<文件名>`。
+- **图片**：私密页面里的图片只在和页面同一个主机时才带 `Referer`，第三方图床看不到私密页面的地址。本地模型的请求不走环境变量里的代理（`llm._DIRECT`）。
+- **扩展**取页面时去掉隐藏字段、密码框、防跨站令牌的 `<meta>` 和输入框的值（07 第 15 节）。
+- **状态库升级前的备份**先写成 `.part`（权限 0600）再改名，不会留下半个备份。
+
+上线前检查清单再补两条：
+
+- [ ] 用一个没有私密权限的管理令牌看“后台任务”和“标签”页，看不到任何私密文档的标题。
+- [ ] `kb publish` 之后在镜像仓库里搜一个私密文档的标题，搜不到。

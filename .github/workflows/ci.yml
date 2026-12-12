@@ -29,6 +29,8 @@ jobs:
         run: python3 -m unittest discover -s tests
       - name: Firefox 扩展包的 web-ext lint 真的跑了（没装的话测试只是跳过）
         run: web-ext --version && python3 -m unittest -v tests.test_extension_build.ExtensionBuildTest.test_web_ext_lint 2>&1 | tee lint.log && ! grep -q skipped lint.log
+      - name: 静态检查（没用到的导入和变量、写错的名字）
+        run: pip install ruff && ruff check --select F kb scripts tests
       - name: 生成的副本和来源一致
         run: python3 scripts/sync_templates.py && git diff --exit-code
       - name: 打包并在全新环境里冒烟

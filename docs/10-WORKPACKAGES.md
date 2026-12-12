@@ -3283,6 +3283,43 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - 扩展的“后台脚本被浏览器停掉”没有真的造出来：测试是写一条旧的“处理中”再调 `sweepStale`。保活那一下（`getPlatformInfo`）管不管用只能在真实的 Chrome 里长时间等一次才知道；Firefox 没试。
     - 304 和 gzip 只在测试里对着响应头看了，没有在 Caddy、Tailscale Serve 这类反向代理后面看过（代理自己也可能压一遍或改 `ETag`）。
 
+## WP20 再审一遍（T84）
+
+主人 2026-12-12 说：“对整个项目进行一次全面的代码审核，发现问题就修复问题……先把项目打磨到生产级水平。”分六块读了一遍代码并动手试（入库流水线、存储和检索、服务端和权限、命令行和运维、网页、扩展和文档），核实之后修。没有新功能。
+
+### T84 全面代码审核之后的修复
+
+1. 私密：状态库和文档头部两边的“私密”统一成一个判断，查找、标签、回顾、链接、统计、评测、镜像都用它；没有私密权限的管理令牌看不到私密任务、动不了私密文档的标签。
+2. 命令行：配置写错、文件错误、管道断开不出栈；没有密钥时 `kb sync` 不发请求；`kb restore` 不悄悄覆盖、`--force` 先验证；几处参数下限。
+3. 服务端：请求头总期限；访问日志转义；写错的参数回 400 而不是 500；结果里不带本机路径。
+4. 入库：放行、重抓失败不丢草稿；`#/` 路由的地址；图片下载总时限；私密页面的 Referer；命令行里的密码；UTF-16、`.mhtml`、假 `.pdf`。
+5. 网页：长笔记清空前确认；添加部分失败不丢输入；回收站天数改小前确认；防连点；过期响应不画；出错提示可关；正文渲染两处；手机点按范围。
+6. 扩展 0.3.6：Firefox 申请权限；框架里的选区；读不到的页面和 PDF 交给中心机；等结果时容忍网络抖动；不带走隐藏字段。
+7. 文档对上现状；加 `make lint` 和 CI 的静态检查。
+
+- **状态（2026-12-12）：做完了。**
+  - 做了的：
+    1. 私密：`Store.private_ids()`、`tags.private_ids(cfg, store)`（任一边标了就算）；`TagIndex.public(hidden)`、`candidates / examples / prompt_sections(hidden=)`、`merge / remove(private=)`；`search.find`、`tag_scope`、`browse.links`、`review`、`stats`、`evalset`、`mirror.publish` 都接上。`server.task_view(r, private)`：没有私密权限时私密任务只留占位。
+    2. 命令行：`config.ConfigError`；`__main__.main` 统一接 `KBError / ConfigError / KeyboardInterrupt / BrokenPipeError / OSError`；`cmd_sync` 没密钥时 `--max-calls 0`；`backup.restore` 的三种拒绝和 `--force` 先 `verify`；备份遇到符号链接的数据目录报错；`kb trash list` 不拿写入锁；`_at_least`；`kb init` 的两处转义和校验；`publish.yml` 不把 `.dev` 版本传到正式的 PyPI。
+    3. 服务端：`Server.pending` + `_reap`（请求头总期限）；日志转义；`num` 拒绝非数字和溢出；提醒的 `due / minutes` 范围；编辑、批量、MCP 的类型校验；`source` 和 `source_key` 只给文件名；体检日志那一行写错的参数；`quick.save_links` 取标题时不拿写入锁；`qmdd.query` 超时回 504；客户端两种更清楚的报错。
+    4. 入库：`pipeline.KEEP_ON_FAIL`（抓取失败、要识图而没有模型时，已拦下的草稿不动）；选了“不外发”而没有本地模型时草稿删掉、条目停在“私密未处理”（T35 的设计没变）；`convert.canonical_url` 留 `#/`、`#!`；`from_mhtml`；UTF-16 BOM；按 `%PDF-` 认 PDF；`pdftotext / pandoc` 加超时；`fetch.fetch_image` 总时限；`assets` 的 Referer；`sensitive._CLI_PASS`；`refresh` 发现新密钥时不动库里那份；本地模型不走环境代理；状态库升级前的备份先写 `.part`；读不了的 `.md` 不再让标签缓存的快路径失效；流程卡工具临时文件名带进程号。
+    5. 网页：`discard()`（200 字以上先问）；添加部分失败不 `reset()`，重试沿用重复提交的键；回收站天数改小先 `confirmBox`；`fresh()` 票（/提醒、/加密、/最近、/回顾、/排行、/网址 共用）和 `stopOut()`；“完成”“标为已读”“放进待看”“再显示”“生成令牌”防连点；出错的 `toast` 带关闭按钮；`md()` 的 `ol start` 和连续引用；退出登录时清相关缓存和标题里的数字；未知状态不露英文代号；分段按钮 `aria-pressed`、分类表输入框的名字；手指设备上小圆钮的点按范围放大；手机上提示条不盖住添加条。
+    6. 扩展 0.3.6：见 07 第 15 节。
+    7. 文档：README（从哪拿源码、`kb sync` 的位置、T84 一节）、02（依赖栏、`settings.json` 认 `trash`、`per_host` 默认值）、05 第 8 节、08 的 12.8、07 第 15 节、14（2.2b、3.1）、DEPLOY 1.3、docs/README、CONTRIBUTING。`make lint`（`ruff check --select F`），CI 的 3.12 那一项里跑；清掉 20 来处没用到的导入。
+    - 测试：`tests/test_t84.py` 35 项；浏览器测试 3 项（`PolishE2E.test_t84`、`ExtensionE2E.test_selection_text_fallback`、`test_hidden_fields_are_not_captured`）。改了 4 个旧测试的断言（`test_trash` 的提示文字、`test_tags_manage` 里没有私密权限的管理员只看到 1 篇、`test_idem` 的超时码 503 → 504、`test_remember` 去掉一个没用的变量）。
+  - 和规格不同的：
+    - 审核列出的网页问题没有全做。没做的：文案统一（保险箱的“标签”改“名称”、“说明”改“备注”、“移除”改“删除”这一组——牵涉几十处测试断言和设计稿，值得单开一个任务并让主人先看一眼用词表）；命令菜单的 `aria-activedescendant`；抽屉读取失败的“重试”；`*斜体*`；出错的提示条仍然 8 秒后自己消失（只加了关闭按钮；改成不消失会在连着出错时把按钮盖住）；按“/”回到输入框时那个“/”仍然会打进去（它正好打开命令菜单，像是有意的）。
+    - 手机上的点按范围是用看不见的伪元素放大的，按钮看起来没变；没有逐个量过后台表格里的小链接。
+    - “私密未处理”一行不再留着被拦下的草稿（以前草稿留在 `review/` 里没人指着）。原件还在 `sources/`。
+    - 把一个分类改成“仅本地”之后，以前入库的文档不会回头标成私密——这一条没改，留给主人定（改的话要扫全库并重建两套检索文件）。
+    - 审核时一个只读的子任务在临时目录里跑了 `kb sync` 和 `kb doctor --quick`，各向默认的外部模型接口发了一次请求，内容只有它自己造的测试笔记。没有碰真实的知识库。记在这里是因为“测试不碰真实网络”这条被碰了一下。
+  - 没验证的：
+    - 扩展 0.3.6 的 Firefox 申请权限只读代码确认过；内嵌框架用的是直接给 `selectionText` 的测试，没有真的框架；Chrome 自带的 PDF 查看器里 `document.contentType` 是不是 `application/pdf` 没有试（14 的 2.2b 让主人试）。
+    - 请求头总期限只在测试里用一个慢慢发的套接字试过，没有在反向代理后面试。
+    - `kb restore --force` 拿写入锁：没有真的开着 `kb serve` 对着同一个目录恢复过。
+    - `_CLI_PASS` 的几种写法是照常见命令拼的假值测的；会不会在真实的运维笔记上误拦太多，要用起来才知道（误拦了在“已拦下”里点“误报”）。
+    - 手机上的改动（提示条位置、点按范围）只在桌面浏览器的窄窗口里看过。
+
 ## 每个任务的完成定义
 
 1. 规格里的行为都实现了，或者明确写出了没实现的部分和原因。

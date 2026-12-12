@@ -521,6 +521,29 @@ class ExtensionE2E(ServerCase):
                                tags="quickbase, QuickBase, React, ReAct, react")
         self.assertRegex(out["first"], r"标签：quickbase、QuickBase、React、ReAct(?!、)")
 
+    def test_selection_text_fallback(self):
+        """0.3.6：选中的内容扩展读不到（在内嵌的框架里）时，用浏览器给的纯文字，不再悄悄存成整页。"""
+        text = "框架里选中的一句话，写得足够长，才不会被当成太短的内容。" * 30 + "\n第二段 <b>不是标签</b>"
+        out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=page(self.CODE), info={"selectionText": text})
+        self.assertRegex(out["menu"]["text"], r"^选中的 \d+ 个字", out)
+        self.assertEqual([o["excerpt"] for _, o in seen], [True])
+        (row,) = self.items()
+        body = self.body_of(row)[1]
+        self.assertIn("框架里选中的一句话", body)
+        self.assertIn("不是标签", body)
+        self.assertNotIn("def one", body)
+
+    def test_hidden_fields_are_not_captured(self):
+        """0.3.6：隐藏字段、防跨站的令牌、输入框里填的值不随页面传上去。"""
+        form = ('<form><input type="hidden" name="csrf" value="tok-zzz-1"><input type="text" name="q" value="typed-zzz-2">'
+                '<input type="password" value="pw-zzz-3"></form>')
+        out, _ = self.run_case("menu", menu="kb-page", url=self.URL, html=page(form + self.CODE))
+        self.assertEqual(out["menu"]["level"], "ok", out)
+        kept = "".join(f.read_text(encoding="utf-8", errors="replace") for f in self.cfg.path("sources").rglob("*") if f.is_file())
+        self.assertIn("def one", kept)
+        for leaked in ("tok-zzz-1", "typed-zzz-2", "pw-zzz-3"):
+            self.assertNotIn(leaked, kept)
+
     def test_selection_menu_without_selection_saves_page(self):
         out, seen = self.run_case("menu", menu="kb-selection", url=self.URL, html=page(self.CODE))
         self.assertRegex(out["menu"]["text"], "^页面已入库")
@@ -1637,6 +1660,30 @@ class PolishE2E(HomeCase):
         self.assertEqual(sorted(self.store.get(p["id"])["status"] for p in (p1, p2)), ["archived", "rejected"])
         self.assertEqual(out["unnamed"], [])
         self.assertEqual(out["afterLogout"], 401)
+
+    def test_t84(self):
+        with mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t84", as_="admin", doc1=self.doc("第一篇", "两个文件里的第一个。"), doc2=self.doc("第二篇", "两个文件里的第二个，内容不一样。"))
+        self.assertIn('<ol start="3">', out["md"])
+        self.assertEqual(out["md"].count("<blockquote>"), 1, out["md"])
+        self.assertIn("甲<br>乙", out["md"])
+        self.assertIn("<ol><li>一</li></ol>", out["md"])                      # 从 1 开始的不写 start
+        self.assertEqual(out["toastLeft"], 0)
+        self.assertIn("清空输入的内容？", out["askText"])
+        self.assertEqual(out["addKept"], 1)
+        self.assertEqual((out["keptLen"], out["clearedLen"]), (320, 0))
+        self.assertEqual((out["shortAsk"], out["shortLen"]), (0, 0))
+        self.assertIn("有一部分没有提交成功", out["partText"])
+        self.assertIn("已经成的不会重复", out["partText"])
+        self.assertTrue(out["filesKept"])
+        self.assertEqual(len(out["keys"]), 4, out["keys"])
+        self.assertEqual(out["keys"][:2], out["keys"][2:])                    # 重试沿用同一组键：成了的那个不会存两遍
+        self.assertNotEqual(out["keys"][0], out["keys"][1])
+        self.assertTrue(out["afterRetryCleared"])
+        self.assertEqual(sum(1 for r in self.store.list() if (r["title"] or "") in ("第一篇", "第二篇")), 2)
+        self.assertIn("关闭回收站？", out["trashAsk"])
+        self.assertNotEqual(out["trashDays"], 0)
+        self.assertEqual(out["segPressed"], 1)
 
 
 class AdminE2E(HomeCase):

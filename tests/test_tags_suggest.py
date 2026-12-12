@@ -6,7 +6,7 @@ import time
 from unittest import mock
 
 from kb import __main__ as cli
-from kb import manage, pipeline, server
+from kb import manage, pipeline
 from kb import tags as T
 from kb.pipeline import Options, process_source
 from kb.search import KBError

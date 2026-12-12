@@ -37,6 +37,74 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T84：正文里的编号和引用、出错的提示能关、写了一大段再按 Esc 先问、对话框开着时 Ctrl+I 不动输入框、
+     添加到一半失败内容不丢且重试用同一个键、回收站天数改小先问 */
+  async t84(page, job) {
+    const out = {};
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    const ta = '.sbox textarea';
+    await page.goto(job.base + '/#/');
+    await page.waitForSelector(ta);
+    out.md = await page.evaluate(() => md('3. 三\n4. 四\n\n> 甲\n> 乙\n\n1. 一').innerHTML);
+    await page.evaluate(() => { toast('坏了', true); });
+    await page.click('.toast.bad .tclose');
+    out.toastLeft = await page.locator('.toast.bad').count();
+    /* 写了一大段：Esc 先问 */
+    await page.keyboard.press('Control+i');
+    await page.waitForSelector('.sbox.add');
+    await page.fill(ta, '很长的一段笔记。'.repeat(40));
+    /* Esc 是一层一层退的：先收起命令菜单、放大的输入框，再轮到清空 */
+    const escToDialog = async () => { for (let i = 0; i < 4 && !(await page.locator('.dialog').count()); i++) { await page.press(ta, 'Escape'); await nap(200); } await page.waitForSelector('.dialog'); };
+    await escToDialog();
+    out.askText = await page.textContent('.dialog');
+    await page.keyboard.press('Control+i');                 // 对话框开着：不切换添加模式
+    out.addKept = await page.locator('.sbox.add').count();
+    await page.click('.dialog .btn:not(.danger)');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.keptLen = (await page.inputValue(ta)).length;
+    await page.focus(ta);
+    await escToDialog();
+    await page.click('.dialog .btn.danger');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.clearedLen = (await page.inputValue(ta)).length;
+    /* 短的照旧直接清 */
+    await page.fill(ta, '短短一句');
+    await page.press(ta, 'Escape');
+    await nap(150);
+    out.shortAsk = await page.locator('.dialog').count();
+    out.shortLen = (await page.inputValue(ta)).length;
+    /* 两个文件，第二个发不出去：输入的还在；重试时两个请求用的还是原来的键 */
+    const keys = [];
+    let n = 0;
+    await page.route('**/v1/add', async r => { keys.push(r.request().headers()['idempotency-key']); if (++n === 2) await r.abort(); else await r.continue(); });
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', [
+      { name: '第一篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.doc1, 'utf8') },
+      { name: '第二篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.doc2, 'utf8') }]);
+    await page.waitForFunction(() => /2 个文件|第二篇/.test(document.querySelector('.setup').textContent));
+    await page.click('.setup-foot .btn.primary');
+    await page.waitForSelector('.banner.bad');
+    out.partText = await page.textContent('.banner.bad');
+    out.filesKept = await page.evaluate(() => /第二篇/.test(document.querySelector('.setup').textContent) && !document.querySelector('.setup').hidden);
+    await page.click('.banner.bad .btn');
+    await page.waitForFunction(() => !document.querySelector('.banner.bad') && /第二篇/.test((document.querySelector('.tasks') || {}).textContent || ''), null, { timeout: 60000 });
+    await page.unroute('**/v1/add');
+    out.keys = keys;
+    out.afterRetryCleared = await page.evaluate(() => document.querySelector('.setup').hidden || !/第二篇/.test(document.querySelector('.setup').textContent));
+    /* 回收站天数改成 0：先问；点取消就不改 */
+    await go(page, job, '/settings', '.card h3');
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: '回收站' }) });
+    await card.locator('input').fill('0');
+    await card.locator('.btn.primary').click();
+    await page.waitForSelector('.dialog');
+    out.trashAsk = await page.textContent('.dialog');
+    await page.click('.dialog .btn:not(.danger)');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.trashDays = await page.evaluate(async () => (await api('GET', '/v1/admin/settings')).trash.keep_days);
+    out.pressed = await page.evaluate(() => { location.hash = '#/admin/items'; return true; });
+    await page.waitForSelector('.seg button[aria-pressed]');
+    out.segPressed = await page.locator('.seg button[aria-pressed="true"]').count();
+    return out;
+  },
   /* T83：查找取消前一次、对话框圈住 Tab、密码框回车、上传、表头键盘排序、没保存的修改不被冲掉、筛选变了清选中、出错有“重试”、
      待处理的通过和丢弃、输入框都有名字、退出登录 */
   async t83(page, job) {
@@ -341,6 +409,9 @@ const CASES = {
     out.keepDays = await page.inputValue('input[aria-label="回收站保留天数"]');
     await page.fill('input[aria-label="回收站保留天数"]', '0');
     await page.click('.card:has(input[aria-label="回收站保留天数"]) .btn.primary');
+    await page.waitForSelector('.dialog');                  // 关掉回收站之前先问一句（T84）
+    out.closeAsk = await page.textContent('.dialog');
+    await page.click('.dialog .btn.danger');
     await page.waitForSelector('.toast');
     await go(page, job, '/trash', '.page .empty');
     out.closed = await page.textContent('.page .empty');

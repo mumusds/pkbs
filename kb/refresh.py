@@ -11,7 +11,6 @@ from __future__ import annotations
 import datetime
 import shutil
 import time
-from pathlib import Path
 from typing import Any, Callable
 
 from . import convert, fetch, similar

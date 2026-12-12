@@ -90,7 +90,7 @@ class AllowTest(RememberCase):
         self.assertEqual(self.again(self.doc(extra=OLD + "\n\n" + NEW + "\n\n第三次。"))["status"], "archived")
 
     def test_held_draft_force_is_not_turned_private(self):
-        res = self.add(self.doc(extra=OLD))
+        self.add(self.doc(extra=OLD))
         out = self.again(self.doc(extra=OLD + "\n\n改了一句。"))
         self.held(out)                                                # 草稿头部的 privacy: local 不是用户的选择
         self.assertNotIn("这篇以前是私密的，照旧按私密处理", out["reasons"])

@@ -52,8 +52,8 @@ class ExtensionBuildTest(unittest.TestCase):
 
     def test_build_makes_two_packages(self):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()),
-                         ["kb-extension-chromium", "kb-extension-chromium-0.3.5.zip", "kb-extension-firefox", "kb-extension-firefox-0.3.5.zip",
-                          "kb-extension-source-0.3.5.zip"])
+                         ["kb-extension-chromium", "kb-extension-chromium-0.3.6.zip", "kb-extension-firefox", "kb-extension-firefox-0.3.6.zip",
+                          "kb-extension-source-0.3.6.zip"])
         files = lambda d: sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
         self.assertEqual(files(self.c), files(self.f))
         names = files(self.c)
@@ -68,7 +68,7 @@ class ExtensionBuildTest(unittest.TestCase):
                 self.assertEqual((self.c / n).read_bytes(), (EXT / n).read_bytes(), n)
         self.assertNotEqual(self.mc, self.mf)
         for browser, d in (("chromium", self.c), ("firefox", self.f)):
-            with zipfile.ZipFile(self.tmp / f"kb-extension-{browser}-0.3.5.zip") as z:
+            with zipfile.ZipFile(self.tmp / f"kb-extension-{browser}-0.3.6.zip") as z:
                 self.assertEqual(sorted(z.namelist()), names)               # 清单在压缩包最外层
                 self.assertEqual(z.read("manifest.json"), (d / "manifest.json").read_bytes())
                 self.assertIsNone(z.testzip())
@@ -116,8 +116,8 @@ class ExtensionBuildTest(unittest.TestCase):
             self.assertNotIn("host_permissions", m)
 
     def test_versions_agree(self):
-        self.assertEqual((self.mc["version"], self.mf["version"]), ("0.3.5", "0.3.5"))
-        self.assertEqual(json.loads((EXT / "manifest.base.json").read_text(encoding="utf-8"))["version"], "0.3.5")
+        self.assertEqual((self.mc["version"], self.mf["version"]), ("0.3.6", "0.3.6"))
+        self.assertEqual(json.loads((EXT / "manifest.base.json").read_text(encoding="utf-8"))["version"], "0.3.6")
 
     def test_referenced_files_exist(self):
         for m, d in ((self.mc, self.c), (self.mf, self.f)):

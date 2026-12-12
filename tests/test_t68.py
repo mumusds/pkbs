@@ -14,7 +14,6 @@ from kb.pipeline import read_frontmatter, render_doc, update_frontmatter
 from kb.related import (MAX_REASONS, MAX_SCORE, MIN_SCORE, N_DEFAULT, N_MAX, SKIP_TYPES, _page, mentions, resolve, same_page,
                         same_site, same_tags, similar_text)
 from kb.search import KBError
-from kb.store import Store
 from tests.test_scale import bench
 
 

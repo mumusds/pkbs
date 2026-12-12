@@ -57,6 +57,9 @@ const KB = {
     const abs = (el, attr) => { try { el.setAttribute(attr, new URL(el.getAttribute(attr), location.href).href); } catch (e) { /* 保留原值 */ } };
     const clean = root => {
       root.querySelectorAll('script,style,noscript,iframe,svg,canvas,video,audio,template,link[rel="stylesheet"]').forEach(n => n.remove());
+      /* 表单里看不见的东西不带走（0.3.6）：隐藏字段和防跨站的令牌是这次登录用的，不是页面内容；输入框里填的值也不带 */
+      root.querySelectorAll('input[type="hidden"],input[type="password"],meta[name*="csrf" i],meta[name*="token" i]').forEach(n => n.remove());
+      root.querySelectorAll('input[value]').forEach(n => n.removeAttribute('value'));
       root.querySelectorAll('img').forEach(img => {
         const lazy = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-lazy-src');
         if (lazy) img.setAttribute('src', lazy);
@@ -438,7 +441,7 @@ const KB = {
       icon = l ? new URL(l.getAttribute('href'), location.href).href : location.origin + '/favicon.ico';
       if (!/^https?:/.test(icon)) icon = '';
     } catch (e) { /* 留空 */ }
-    return { url, title: document.title, html: '<!doctype html>' + clean(root).outerHTML,
+    return { url, title: document.title, contentType: document.contentType || '', html: '<!doctype html>' + clean(root).outerHTML,
       selectionHtml, selectionChars: selectionText.length, selectionPreview: selectionText.replace(/\s+/g, ' ').slice(0, 240),
       codeNormalized: normalized, codeBlocks: items.length, codePartial: partial, description, excerpt, icon };
   },
@@ -476,10 +479,13 @@ const KB = {
   /* 等后台任务出结果。返回第一条结果；等不到返回 null（任务还在跑）。
      tick：每等一轮调一次（后台脚本用它碰一下扩展接口，免得等的时候被浏览器当成空闲停掉，0.3.5）。 */
   async waitJob(cfg, job, tries, tick) {
+    let misses = 0;
     for (let i = 0; i < (tries || 200); i++) {
       await new Promise(r => setTimeout(r, 1200));
       if (tick) { try { await tick(i); } catch (e) { /* 碰不到不影响等结果 */ } }
-      const j = await KB.api('GET', '/v1/jobs/' + job, undefined, cfg);
+      let j;
+      try { j = await KB.api('GET', '/v1/jobs/' + job, undefined, cfg); misses = 0; }
+      catch (e) { if (!e.network || ++misses >= 5) { if (e.network) return null; throw e; } continue; }   // 网络抖一下不算失败：连着 5 次连不上才不等了（0.3.6）
       if (!j.done) continue;
       const t = j.tasks[0] || {};
       return (t.results || [])[0] || { status: 'failed', error: t.error || '没有结果' };

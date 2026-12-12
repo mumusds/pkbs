@@ -1,7 +1,6 @@
 """T71：Firefox 上架之前要改的。不需要浏览器的检查（截图和图标在 tests/test_e2e.py 的 test_store_shots_and_icons）。"""
 import hashlib
 import importlib.util
-import json
 import re
 import subprocess
 import sys

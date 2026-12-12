@@ -25,7 +25,7 @@ from typing import Any
 from . import assets, codeblocks, convert, fetch, github, linklist, sensitive, similar, usage
 from . import tags as tagmod
 from .config import Config
-from .llm import LLM, NoKey, key_missing   # key_missing 给 server 用（启动时的提醒）
+from .llm import LLM, NoKey, key_missing   # noqa: F401 —— key_missing 给 server 用（启动时的提醒）
 from .store import Store
 
 ANALYZE_SYSTEM = """你是个人知识库的入库编辑。你会收到一篇已转成 Markdown 的文档，正文被切成带编号的段落。

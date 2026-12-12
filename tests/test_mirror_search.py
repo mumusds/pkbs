@@ -1,7 +1,6 @@
 import shutil
 import subprocess
 import unittest
-from pathlib import Path
 
 from kb import mirror, search
 from kb.config import Config

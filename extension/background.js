@@ -14,10 +14,14 @@ const MENUS = [
 const IDLE_TITLE = '保存到知识库';
 const COLORS = { work: '#6b6a65', ok: '#18794e', warn: '#9a6100', bad: '#c22f2f' };
 
+function buildMenus() {
+  chrome.contextMenus.removeAll(() => { for (const [id, title, ctx] of MENUS) chrome.contextMenus.create({ id, title, contexts: [ctx] }, () => void chrome.runtime.lastError); });
+}
 chrome.runtime.onInstalled.addListener(details => {
-  chrome.contextMenus.removeAll(() => { for (const [id, title, ctx] of MENUS) chrome.contextMenus.create({ id, title, contexts: [ctx] }); });
+  buildMenus();
   if (details.reason === 'install') chrome.runtime.openOptionsPage();
 });
+chrome.runtime.onStartup.addListener(buildMenus);        // 浏览器重开后菜单偶尔会丢（停用再启用、换了配置目录）：每次启动重建一遍（0.3.6）
 
 /* 角标。level：work（处理中，一直留着）、ok（4 秒）、warn 和 bad（15 秒）。同时记下来给弹窗用。
    “处理中”最多留 WORK_MAX：等结果的时候后台脚本被浏览器停掉的话，没有人来把“…”换掉（0.3.5）。
@@ -129,16 +133,33 @@ async function handleMenu(id, info, tab) {
       out = await saveLink(cfg, { url: page ? page.url : tab.url, title: (page ? page.title : tab.title) || '', note: '' }, page);
     } else if (id === 'kb-page' || id === 'kb-selection') {
       if (!tab || !isWeb(tab.url)) throw new Error('这个页面不能保存');
-      const page = await inject(tabId, KB.capture);
-      const part = id === 'kb-selection' && !!page.selectionHtml;
-      const html = part ? KB.wrapSelection(page.title, page.selectionHtml) : page.html;
+      let page = null;
+      try { page = await inject(tabId, KB.capture); } catch (e) { /* 浏览器不让扩展读这个页面 */ }
+      /* 选中的内容在内嵌的框架里（0.3.6）：顶层页面看不到它，到那个框架里再取一次；还取不到就用浏览器给的纯文字 */
+      let picked = page ? { html: page.selectionHtml, chars: page.selectionChars, norm: page.codeNormalized === true } : { html: '', chars: 0, norm: false };
+      if (id === 'kb-selection' && !picked.html && info.frameId) {
+        try { const sub = await inject(tabId, KB.capture, [], info.frameId); if (sub && sub.selectionHtml) picked = { html: sub.selectionHtml, chars: sub.selectionChars, norm: sub.codeNormalized === true }; } catch (e) { /* 框架不让读 */ }
+      }
+      if (id === 'kb-selection' && !picked.html && (info.selectionText || '').trim()) {
+        const text = info.selectionText.trim(), esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        picked = { html: text.split(/\n+/).map(l => '<p>' + esc(l) + '</p>').join(''), chars: text.length, norm: false };
+      }
+      const part = id === 'kb-selection' && !!picked.html;
+      /* 读不到内容的页面、浏览器自己打开的文件（PDF 等）：只把地址交给中心机，让它自己去取（0.3.6；以前直接报错，或者存下一个空壳） */
+      if (!part && (!page || (page.contentType && !/html|xml/i.test(page.contentType)))) {
+        out = await submit(cfg, { url: tab.url, async: true }, '页面', tabId, '已提交，中心机自己去取这个页面');
+        await badge(tabId, out.level, out.text);
+        return { ...out, via: 'hub' };
+      }
+      const title = page ? page.title : (tab.title || ''), url = page ? page.url : tab.url;
+      const html = part ? KB.wrapSelection(title, picked.html) : page.html;
       if (KB.bytes(html) > 1024 * 1024) {                // 大页面先问一下上限（0.3.5；以前右键存不查，传完才被拒）。小的不多问这一次
         const me = await KB.api('GET', '/v1/me', undefined, cfg);
         if (KB.bytes(html) > (me.max_upload_mb || 30) * 1024 * 1024) throw new Error(`这个页面太大，超过了中心机的上传上限（${me.max_upload_mb || 30} MB）。可以右键“只收藏此页面的网址”，或者先选中要存的部分`);
       }
-      out = await submit(cfg, { url: page.url, title: page.title, async: true, selection: part, code_normalized: page.codeNormalized === true,
-        html }, part ? `选中的 ${page.selectionChars} 个字` : '页面', tabId);
-      if (page.codePartial && !part && out.level !== 'bad') out = { ...out, level: 'warn', text: out.text + '。' + KB.PARTIAL };
+      out = await submit(cfg, { url, title, async: true, selection: part, code_normalized: part ? picked.norm : page.codeNormalized === true,
+        html }, part ? `选中的 ${picked.chars} 个字` : '页面', tabId);
+      if (page && page.codePartial && !part && out.level !== 'bad') out = { ...out, level: 'warn', text: out.text + '。' + KB.PARTIAL };
     } else throw new Error('不认识的菜单项 ' + id);
   } catch (e) {
     out = { level: 'bad', text: '保存失败：' + e.message, setup: !!e.setup };

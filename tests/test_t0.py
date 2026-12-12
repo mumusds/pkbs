@@ -10,8 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from kb import __main__ as cli
-from kb import convert, fetch, manage, mirror, pipeline, quick, search, server
-from kb.config import Config
+from kb import fetch, manage, mirror, pipeline, quick, search, server
 from kb.pipeline import Options, process_source
 from kb.search import KBError
 from tests.support import VALID_ID, KBCase

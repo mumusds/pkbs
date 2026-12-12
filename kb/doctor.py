@@ -260,7 +260,6 @@ def _test_image() -> bytes | None:
 
 def check_library(cfg: Config, rep: Report) -> None:
     """目录、状态库、QMD 集合、索引是否跟得上、待处理的数量、令牌。"""
-    import json
     import os
     import re
     import subprocess
@@ -427,7 +426,6 @@ def check_push(cfg: Config, rep: Report) -> None:
 
 def check_sharing(cfg: Config, rep: Report) -> None:
     """中心机：常驻 QMD 和 Git 镜像发布的状态。"""
-    import json
     from . import mirror, qmdd
     from .store import Store
     print("\n检索加速与镜像")

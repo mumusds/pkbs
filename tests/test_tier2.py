@@ -1,9 +1,7 @@
 """片段单独成篇与历史版本、相近内容提醒、网页更新检查、备份恢复、状态库升级、入库与同步互不等待。"""
 import io
-import json
 import sqlite3
 import tarfile
-import tempfile
 import threading
 import time
 from pathlib import Path

@@ -1,7 +1,7 @@
 # 开发说明
 
 这个仓库是 pkbs（命令行 `kb`）的源码。用法见 [README.md](README.md)，部署见 [docs/DEPLOY.md](docs/DEPLOY.md)，
-规格和任务见 `docs/00`–`docs/11`（改代码前先读 [docs/11-AI-DEV-GUIDE.md](docs/11-AI-DEV-GUIDE.md)）。
+规格和任务见 `docs/00`–`docs/14`（改代码前先读 [docs/12-HANDOFF.md](docs/12-HANDOFF.md) 和 [docs/11-AI-DEV-GUIDE.md](docs/11-AI-DEV-GUIDE.md)）。
 
 ## 准备环境
 
@@ -19,6 +19,7 @@ npm install -g playwright && npx playwright install chromium   # 只有跑浏览
 |---|---|
 | `make test` | 全部测试，浏览器测试跳过。不联网，不调用真实模型 |
 | `make e2e` | 连浏览器测试一起跑；截图在 `tests/e2e/_out/` |
+| `make lint` | 静态检查：没用到的导入和变量、写错的名字（要先 `pip install ruff`；CI 里有同一步） |
 | `make sync` | 同步样式、加密代码和代码块规则的各份副本（见下） |
 | `make accept` | 在临时知识库里把入库、检索、服务、备份、提醒走一遍，出一份报告（`scripts/acceptance.py`）。不带参数时不用模型 |
 | `make build` | 打发版包并冒烟，产物在 `dist/`。先跑全部测试（条件具备时带浏览器），输出在系统临时目录的 `pkbs-build-tests.log`，没通过时打印最后 60 行 |

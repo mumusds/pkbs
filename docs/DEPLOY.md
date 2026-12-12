@@ -82,7 +82,7 @@ qmd --version
 
 ### 1.3 安装 kb
 
-把发版包 `pkbs-<版本>.zip`（`scripts/build_release.py` 生成在 `dist/` 下）解压到一个固定位置（下面用 `~/pkbs`）。这是程序目录，之后升级就是替换它。
+把发版包 `pkbs-<版本>.zip` 解压到一个固定位置（下面用 `~/pkbs`）。发版包从仓库的 Releases 页下载；也可以 `git clone https://github.com/mumusds/pkbs ~/pkbs` 直接用源码，或者在源码目录里运行 `scripts/build_release.py` 自己打一个（生成在 `dist/` 下）。这是程序目录，之后升级就是替换它。
 知识库的数据放在另一个目录（下面用 `~/kb`），两者分开。
 
 ```bash

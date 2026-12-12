@@ -213,7 +213,7 @@ OUTSIDE = '<div class="tool-box"><div class="snippet"><pre>out_of_scope_should_n
 
 
 def body(scope_open: str, scope_close: str, *blocks: str, after: str = "") -> str:
-    parts = [f"<h1>样本页</h1>", para(1), para(2)]
+    parts = ["<h1>样本页</h1>", para(1), para(2)]
     for i, b in enumerate(blocks):
         parts += [b, para(3 + i)]
     return scope_open + "\n".join(parts) + scope_close + after + OUTSIDE
