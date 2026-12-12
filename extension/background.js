@@ -98,13 +98,13 @@ async function saveImage(cfg, info, tab) {
   const me = await KB.api('GET', '/v1/me', undefined, cfg);
   const max = (me.max_upload_mb || 30) * 1024 * 1024;
   let got = { error: 'fetch' };
-  try { got = await inject(tab.id, KB.grabImage, [src, max], info.frameId) || got; } catch (e) { /* 页面不让注入：退回让中心机抓 */ }
+  try { if (tab && tab.id != null) got = await inject(tab.id, KB.grabImage, [src, max], info.frameId) || got; } catch (e) { /* 页面不让注入：退回让中心机抓 */ }
   if (got.error === 'too_big') throw new Error('图片太大，超过了中心机的上传上限（' + (me.max_upload_mb || 30) + ' MB）');
   let body;
   if (!got.error) body = { filename: got.filename, content_b64: got.content_b64, ...origin, async: true };
   else if (isWeb(src)) body = { url: src, ...origin, async: true };                       // 页面里读不到：让中心机自己去抓
   else throw new Error('这张图片取不到');
-  const out = await submit(cfg, body, '图片', tab.id, '已收下，正在识别文字');
+  const out = await submit(cfg, body, '图片', tab && tab.id, '已收下，正在识别文字');
   return { ...out, via: got.error ? 'hub' : 'page' };
 }
 

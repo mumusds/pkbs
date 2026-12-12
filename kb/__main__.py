@@ -28,6 +28,7 @@ from .search import KBError
 from .store import Store
 
 SKIP_DIRS = {"_done", "_failed"}
+SCOPE_LABEL = {"read": "只读", "write": "读写", "admin": "管理"}      # 令牌的权限给人看时的叫法（06 的用词表）；--scope 的取值不变
 LABEL = {"archived": "已入库", "review": "待确认", "rejected": "已丢弃", "unchanged": "未变化", "duplicate": "重复",
          "blocked_private": "私密未处理", "failed": "失败", "gone": "已失效", "would_process": "将处理",
          "blocked_sensitive": "已拦下", "removed": "已删除"}
@@ -691,7 +692,7 @@ def cmd_token(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             return 1
         tok, sha = server.new_token()
         store.token_add(args.name, sha, args.scope, args.allow_private)
-        print(f"设备 {args.name} 的令牌（权限：{args.scope}{'，可访问私密文档' if args.allow_private else ''}）：\n")
+        print(f"设备 {args.name} 的令牌（权限：{SCOPE_LABEL.get(args.scope, args.scope)}{'，可访问私密文档' if args.allow_private else ''}）：\n")
         print(f"  {tok}\n")
         print("它只显示这一次。在那台设备上放进环境变量 KB_TOKEN，不要写进 kb.toml 或提交到 Git。")
         return 0
@@ -704,7 +705,7 @@ def cmd_token(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         print("还没有令牌。")
     for t in rows:
         used = time.strftime("%Y-%m-%d %H:%M", time.localtime(t["last_used"])) if t["last_used"] else "从未使用"
-        print(f"{t['name']:<20}{t['scope']:<7}{'私密 ' if t['allow_private'] else '     '}"
+        print(f"{t['name']:<20}{SCOPE_LABEL.get(t['scope'], t['scope'])}   {'私密 ' if t['allow_private'] else '     '}"
               f"创建于 {time.strftime('%Y-%m-%d', time.localtime(t['created_at']))}  最近使用 {used}")
     return 0
 
@@ -1525,7 +1526,7 @@ def _parser_quick(sub: Any) -> None:
     rc.set_defaults(fn=cmd_recent)
     vt = sub.add_parser("vault", help="保险箱（端到端加密）：init、add、list、show、rm、passwd、recover、recovery、status")
     vt.add_argument("action", choices=["status", "init", "add", "list", "show", "rm", "passwd", "recover", "recovery"])
-    vt.add_argument("args", nargs="*", help="add <标签> [内容|-]；list [关键词]；show <id>；rm <id>...")
+    vt.add_argument("args", nargs="*", help="add <名称> [内容|-]；list [关键词]；show <id>；rm <id>...")
     vt.set_defaults(fn=cmd_vault)
     rm = sub.add_parser("remind", help="提醒：kb remind \"明天 9 点 给服务器续费\"；不带内容时列出未完成的")
     rm.add_argument("text", nargs="*", help="一句带时间的话，例如：周五 下午两点 评审、每月 1 号 备份")

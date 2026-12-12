@@ -485,7 +485,11 @@ const KB = {
       if (tick) { try { await tick(i); } catch (e) { /* 碰不到不影响等结果 */ } }
       let j;
       try { j = await KB.api('GET', '/v1/jobs/' + job, undefined, cfg); misses = 0; }
-      catch (e) { if (!e.network || ++misses >= 5) { if (e.network) return null; throw e; } continue; }   // 网络抖一下不算失败：连着 5 次连不上才不等了（0.3.6）
+      catch (e) {      // 网络抖一下、前面的代理临时回 502/503/504/429 都不算失败：连着 5 次才不等了（0.3.6、0.3.8）
+        const soft = e.network || [429, 502, 503, 504].includes(e.status);
+        if (!soft || ++misses >= 5) { if (soft) return null; throw e; }
+        continue;
+      }
       if (!j.done) continue;
       const t = j.tasks[0] || {};
       return (t.results || [])[0] || { status: 'failed', error: t.error || '没有结果' };

@@ -1120,7 +1120,7 @@ AAD  = UTF-8( "kb-vault:v1:" + 用途字符串 )
 
 - **“私密”只有一个判断。** 状态库里 `privacy = 'local'`，或者文档头部写着 `privacy: local`，任何一边成立就算私密（`kb/tags.py: private_ids`、`kb/store.py: private_ids`）。查找（`search.find`、`tag_scope`）、标签列表（`TagIndex.public`）、回顾、相关链接的第 1 步、统计、评测、`kb publish` 都用它。以前有的地方只看一边，两边不一致时（手改过头部、状态库是旧的）私密文档会从那一边漏出去。
 - **没有私密权限的管理令牌**：`GET /v1/admin/queue`、`GET /v1/jobs/<id>` 里私密任务的标题换成“（私密内容）”，结果里只留 `id`、`status`、`privacy`（`server.task_view(r, private=False)`）；`POST /v1/admin/tags/merge`、`remove`（含 `dry_run`）跳过私密文档，数量里也不算它们。
-- **请求头的总期限。** 每个连接从等请求行到读完请求头一共最多 `[server] request_timeout` 秒（默认 30；`Server.pending` 和 `_reap`），到时直接断开。以前只有“两次读之间”的超时，每 9 秒发一个字节可以一直占着一个线程。
+- **请求头的总期限。** 每个连接从等请求行到读完请求头一共最多 `[serve] request_timeout` 秒（默认 30；`Server.pending` 和 `_reap`），到时直接断开。以前只有“两次读之间”的超时，每 9 秒发一个字节可以一直占着一个线程。
 - **访问日志**里的路径、令牌名先转义不可打印字符再写，最长 300 字符：请求里带换行造不出假的日志行。
 - **结果里不带本机路径**：上传文件的结果里 `source` 只给文件名；后台条目的 `source_key` 对本机文件只给 `file:<文件名>`。
 - **图片**：私密页面里的图片只在和页面同一个主机时才带 `Referer`，第三方图床看不到私密页面的地址。本地模型的请求不走环境变量里的代理（`llm._DIRECT`）。

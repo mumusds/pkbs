@@ -261,6 +261,11 @@ def private_by_rule(cfg: Config, source: str) -> bool:
 KEEP_ON_FAIL = ("archived", "review", "blocked_sensitive")
 
 
+def keeps_doc(row: Any) -> bool:
+    """这一行是不是指着一份要护着的文档或草稿。“已失效”的仓库文档也算：原仓库没了，库里这份是唯一的副本（T87）。"""
+    return bool(row) and (row["status"] in KEEP_ON_FAIL or (row["status"] == "gone" and bool(row["doc_path"])))
+
+
 def error_text(exc: BaseException) -> str:
     """失败原因怎么写给人看。自己写的中文说明（没有密钥、页面太大）原样给；别的带上异常的类名，方便查。"""
     return str(exc) if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig)) else f"{type(exc).__name__}: {exc}"
@@ -660,9 +665,25 @@ def forget_origin(store: Store, item_id: str) -> None:
         store.meta_set("pending_origin", json.dumps(table, ensure_ascii=False))
 
 
+def _saved_excerpt(cfg: Config, store: Store, source: str, opts: Options) -> Options:
+    """重试一段网页节选（来源带 #sel-）而手里没有内容时：行上留着内容指纹的，从 sources/ 里取回保存时的那一段（T87）。
+    被拦下的节选选了“不外发”而没有本地模型，就停在这样一行上；以前它没法重试。"""
+    base, mark, tail = source.partition(EXCERPT_MARK)
+    if opts.prefetched is not None or not mark or not convert.is_url(base) or not re.fullmatch(r"[0-9a-f]{10}", tail):
+        return opts
+    key = convert.canonical_url(base) + EXCERPT_MARK + tail
+    row = store.get(hashlib.sha256(key.encode("utf-8")).hexdigest()[:10])
+    sha = str(row["content_sha"] or "") if row else ""
+    raw = cfg.path("sources") / f"{sha[:16]}.html"
+    if not re.fullmatch(r"[0-9a-f]{64}", sha) or not raw.is_file():
+        return opts
+    return replace(opts, prefetched=raw.read_bytes(), excerpt=True)
+
+
 def process_source(cfg: Config, store: Store, source: str, opts: Options) -> dict[str, Any]:
     """处理一个网址或一个文件。返回 {status, id, source, ...}。
     图片的来源页面（origin_url）：这一次没写出文档（没有识图模型、被拦下、出错）时先记在 meta.pending_origin 里，重试时取回。"""
+    opts = _saved_excerpt(cfg, store, source, opts)
     if opts.dry_run:
         return _process_guarded(cfg, store, source, opts)
     try:
@@ -705,7 +726,7 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
         key = source_key(source, opts)[0]
         item_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
         existing = store.get(item_id)
-        if not existing or existing["status"] not in ("archived", "review", "blocked_sensitive"):      # 已经入库的那份不动
+        if not keeps_doc(existing):      # 已经入库的那份不动
             store.upsert(id=item_id, source_key=key, content_sha="", kind=(existing["kind"] if existing else "?"),
                          status="failed", error=usage.QUOTA_PREFIX + str(exc))
         return {"id": item_id, "source": source, "status": "failed", "error": str(exc), "reasons": [str(exc)]}
@@ -715,7 +736,7 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
             key = source_key(source, opts)[0]
             item_id = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
             existing = store.get(item_id)
-            if not existing or existing["status"] not in ("archived", "review", "blocked_sensitive"):
+            if not keeps_doc(existing):
                 private = wants_private(cfg, source, is_url, opts)
                 store.upsert(id=item_id, source_key=key, content_sha="", kind="?",
                              status="blocked_private" if private else "failed",
@@ -996,14 +1017,16 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     def park_private() -> dict[str, Any]:
         """私密内容而没有本地模型：停下，什么都不外发。"""
         settle()
-        if existing and existing["status"] in ("archived", "review"):
+        if existing and (existing["status"] in ("archived", "review") or (existing["status"] == "gone" and existing["doc_path"])):
             # 已经入库的私密文档：库里那份不动（不然状态库里就找不到它了），等本地模型可用了再处理
             return {**result, "status": "blocked_private", "private": True,
                     "reasons": [*remembered, "私密内容，但没有配置本地模型；未向任何接口发送，库里保留着以前的版本"]}
         if existing and existing["status"] == "blocked_sensitive" and existing["doc_path"]:
             # 被拦下的草稿选了“不外发”：这一行改成“私密未处理”（T35），草稿不再有人指着它，删掉；原件还在 sources/ 里
             (cfg.root / existing["doc_path"]).unlink(missing_ok=True)
-        store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status="blocked_private",
+        # 网页节选没法重新抓：把内容指纹留在行上，重试时靠它从 sources/ 里取回保存时的那一段（T87）
+        store.upsert(id=item_id, source_key=key, content_sha=(existing["content_sha"] or "") if existing and excerpt else "",
+                     kind="?", status="blocked_private",
                      privacy="local", reasons="；".join([*remembered, "私密内容，但没有配置本地模型；未向任何接口发送"]))
         return {**result, "status": "blocked_private", "private": True, "reasons": remembered}
 
@@ -1046,7 +1069,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     except (fetch.FetchGone, fetch.FetchBlocked) as e:
         gone = isinstance(e, fetch.FetchGone)
         settle()
-        if existing and existing["status"] in KEEP_ON_FAIL:
+        if keeps_doc(existing):
             # 以前抓到过：保留已有的文档，不让一次失败的重抓覆盖它（原文被删除时，库里这份更有价值）
             return {**result, "status": "gone" if gone else "failed",
                     "error": f"{'原文已失效' if gone else '重新抓取被限制'}：{e}；库里保留着以前抓到的版本"}
@@ -1063,7 +1086,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         held_back = pre_private or (vision_llm is None and (route == "local" or vision_local_only(cfg)))
         status = "blocked_private" if held_back else "failed"
         msg = str(e) + ("；图片只允许交给本地模型，而本地模型没有配置 vision_model，没有发给任何外部接口" if held_back and not pre_private else "")
-        if existing and existing["status"] in KEEP_ON_FAIL:       # 已有的那份（入库的、待确认的、被拦下的草稿）不动
+        if keeps_doc(existing):       # 已有的那份（入库的、待确认的、被拦下的草稿）不动
             return {**result, "status": status, "error": msg + "；库里保留着以前的版本"}
         store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status=status,
                      privacy="local" if held_back else None, error=msg)

@@ -93,9 +93,10 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
             store.set_fields(r["id"], checked_at=time.time())
             return {"result": "shrunk", "message": "新抓到的正文不到原来的一半，可能变成了登录页或提示页；没有覆盖，请打开原链接看一下"}
 
-    if old_md is not None and new_md:
+    if old_md is not None and new_md and not private and cfg["privacy"].get("scan", True):
         # 网页上新出现了密钥、密码这类东西：照常重新入库的话会被敏感扫描拦下，库里好好的那一篇就被挪进“已拦下”了（T84）。
         # 这里先看一眼：比旧版本多出来的才算，多出来就不动库里的，说清楚。
+        # 私密文档、关了敏感扫描的库，入库时本来就不扫，这里也不挡（T87）。
         from . import sensitive
         rules = tuple(cfg["privacy"].get("scan_rules") or sensitive.DEFAULT_RULES)
         seen = {sensitive.fingerprint(f) for f in sensitive.scan(old_md, rules)}

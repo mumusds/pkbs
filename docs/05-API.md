@@ -3387,12 +3387,12 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | `POST /v1/admin/items/bulk` | `ids` 不是数组回 400 |
 | `POST /v1/admin/items/<id>/release` | 没放行成（网页抓不到、模型出错）时条目留在 `blocked_sensitive`，`message` 是“没有放行成功：…。条目还在‘已拦下’里，可以再试一次” |
 | `/mcp` | `params` 不是对象回 JSON-RPC 错误 -32602 |
-| 所有接口 | 请求头在 `[server] request_timeout` 秒（默认 30）内没发完，连接被断开 |
+| 所有接口 | 请求头在 `[serve] request_timeout` 秒（默认 30）内没发完，连接被断开 |
 | `kb`（客户端模式） | 中心机回了 200 却不是 JSON 时报“…回的不是知识库的响应（多半是前面的代理给的登录页或错误页）”（502）；读超时报 504“可能还在处理，稍后用 kb status 看” |
 | `kb sync` | 没有外部模型的密钥时不调用模型（等于 `--max-calls 0`），先说缺哪个环境变量；流程卡和索引照常 |
 | `kb restore` | 目标是文件 → 报错；目标里有同名文件且没有 `--force` → 拒绝并列出前几个；`--force` 先验证备份，没过不动；恢复到已有的知识库时拿写入锁 |
 | `kb backup` | 数据目录是符号链接 → 报错（以前跳过不说） |
-| `kb trash list` / `show` | 不拿写入锁（`kb serve` 忙的时候也能看）；`restore`、`purge`、`empty` 照旧拿 |
+| `kb trash list` | 不拿写入锁（`kb serve` 忙的时候也能看）；`restore`、`purge`、`empty` 照旧拿 |
 | `kb find --tag X`（不带查询词） | 不要求装了 `qmd` |
 | `kb watch --interval`、`kb refresh --older-than`、`kb trash empty --older-than`、`kb backup --keep` | 小于下限（1、0、0、0）时报参数错误 |
 | `kb remind` | `--done` 和 `--delete` 一次只能用一个 |

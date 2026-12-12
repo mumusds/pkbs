@@ -27,7 +27,7 @@ from xml.etree import ElementTree
 from . import codeblocks, media
 
 EXT_KIND = {
-    ".html": "html", ".htm": "html", ".mhtml": "html",
+    ".html": "html", ".htm": "html", ".mhtml": "html", ".mht": "html",
     ".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".text": "txt",
     ".md": "md", ".markdown": "md",
     ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
@@ -103,13 +103,22 @@ def from_mhtml(raw: bytes) -> bytes:
                 body = part.get_payload(decode=True)
                 if body:
                     charset = part.get_content_charset()
-                    return body.decode(charset, errors="replace").encode("utf-8") if charset else body
+                    if not charset:
+                        return body
+                    # 转成 UTF-8 并带上 BOM：后面 decode_bytes 先信页面里 <meta charset> 写的编码，
+                    # 单字节编码（windows-1252 之类）解什么都不报错，已经转好的字会被再解一遍变成乱码（T87）
+                    return b"\xef\xbb\xbf" + body.decode(charset, errors="replace").encode("utf-8")
     except Exception:
         pass
     return raw
 
 
 def decode_bytes(data: bytes, content_type: str = "") -> str:
+    if data[:3] == b"\xef\xbb\xbf":                  # 带 UTF-8 的 BOM：就是 UTF-8，不看里面 <meta> 写的什么
+        try:
+            return data[3:].decode("utf-8")
+        except UnicodeDecodeError:
+            pass
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):       # 记事本存的“Unicode”、PowerShell 重定向出来的文本：UTF-16，带 BOM
         try:
             return data.decode("utf-16")

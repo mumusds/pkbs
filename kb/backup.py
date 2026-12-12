@@ -525,6 +525,13 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         blocked = [m.name for m in members if m.isfile() and (root / m.name).is_dir()]
         if blocked:
             raise KBError(f"{root} 里的 {blocked[0]} 是一个目录，备份里它是文件。没有写入任何文件；换一个空目录")
+        # 反过来也一样：备份里是目录（或文件要落在这个目录里），这里却有个同名的文件。加了 --force 也不行，
+        # 不然写到一半才出错，留下半个库（T87）
+        dirs = {d.as_posix() for m in members if m.name not in META
+                for d in ([Path(m.name)] if m.isdir() else []) + list(Path(m.name).parents) if d.as_posix() != "."}
+        wrong = sorted(d for d in dirs if os.path.lexists(root / d) and not (root / d).is_dir())
+        if wrong:
+            raise KBError(f"{root} 里的 {wrong[0]} 是一个文件，备份里它是目录。没有写入任何文件；换一个空目录")
         root.mkdir(parents=True, exist_ok=True)
         state_name = str(manifest.get("state") or ".kb/state.db")
         for m in members:

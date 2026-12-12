@@ -255,7 +255,8 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
             for p in _ready_copies(cfg, r["doc_path"]):
                 p.unlink()
                 removed.append(p.relative_to(cfg.root).as_posix())
-            trashed = not purge and trash.put(cfg, store, r, r["status"], by)
+            # “已失效”的文档（原仓库没了，库里这份是唯一的副本）和已入库的一样进回收站；恢复回来算已入库（T87）
+            trashed = not purge and trash.put(cfg, store, r, "archived" if r["status"] == "gone" else r["status"], by)
             if not trashed:
                 doc.unlink()
             removed.append(r["doc_path"])
@@ -293,7 +294,8 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     src = cfg.root / r["doc_path"]
     if not src.is_file():
         raise KBError(f"文档文件已不存在：{r['doc_path']}", 404)
-    privacy = "local" if (cfg.local_only(category) or (r["privacy"] == "local" and not make_public)) else "external"
+    was_private = r["privacy"] == "local" or read_frontmatter(src)[0].get("privacy") == "local"      # 头部手工标的私密也算（T87）
+    privacy = "local" if (cfg.local_only(category) or (was_private and not make_public)) else "external"
     if category == r["category"] and privacy == r["privacy"]:
         return {"id": r["id"], "status": "archived", "category": category, "message": "分类没有变化"}
     for p in _ready_copies(cfg, r["doc_path"]):
@@ -488,7 +490,8 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
             rest = [f for f in re.findall(r'"([^"]*)"', m.group(1)) if f != "injection_suspect"]
             return "flags: [" + ", ".join(f'"{f}"' for f in rest) + "]\n" if rest else ""
         text = re.sub(r"^flags: (.*)\n", unflag, text, count=1, flags=re.MULTILINE)
-    privacy = "local" if (cfg.local_only(category) or r["privacy"] == "local") else "external"
+    head_private = re.search(r'^privacy: "?local"?\s*$', text.split("\n---", 1)[0], flags=re.MULTILINE) is not None
+    privacy = "local" if (cfg.local_only(category) or r["privacy"] == "local" or head_private) else "external"      # 头部标了私密的不降（T87）
     text = re.sub(r"^status: .*$", 'status: "active"', text, count=1, flags=re.MULTILINE)
     text = re.sub(r"^category: .*$", f'category: "{category}"', text, count=1, flags=re.MULTILINE)
     text = re.sub(r"^privacy: .*$", f'privacy: "{privacy}"', text, count=1, flags=re.MULTILINE)

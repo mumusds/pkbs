@@ -96,7 +96,7 @@ async function init() {
       if (c.name === '_collections') continue;
       $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
     }
-    if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌只有读权限，不能保存。在中心机上生成一个能写的令牌（kb token add 设备名 --scope write），填到设置里。', 'warn', button('去设置', settings)); }
+    if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌是只读的，不能保存。在中心机上生成一个能写的令牌（kb token add 设备名 --scope write），填到设置里。', 'warn', button('去设置', settings)); }
   } catch (e) {
     readOnly = true; refresh();
     notice(e.message + (e.network ? '。先看中心机是不是开着、这台设备连不连得上它；地址换过的话到设置里重新保存一次。' : ''), 'bad', e.status === 401 || e.network ? button('检查设置', settings) : null);
@@ -117,8 +117,10 @@ async function init() {
       $('selQuote').textContent = page.selectionPreview || '';
     }
   } catch (e) {
-    page = null; articleOff = true;
-    if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它），只能存为网址。', 'warn');
+    page = null;
+    /* 网页地址而读不到（Firefox 自带的 PDF 查看器等）：和右键一样，把地址交给中心机去取，不是只能收藏网址（0.3.8） */
+    if (/^https?:/i.test(tab.url || '')) { if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它）。保存时只把地址交给中心机，由它自己去取内容。', 'info'); }
+    else { articleOff = true; if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它），只能存为网址。', 'warn'); }
   }
   setMode(mode, false);
 }

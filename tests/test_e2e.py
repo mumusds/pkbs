@@ -668,7 +668,7 @@ class ExtensionE2E(ServerCase):
 
     def test_readonly_token(self):
         out, seen = self.run_case("readonly_token", as_="reader", url=self.URL, html=page(self.CODE))
-        self.assertIn("只有读权限", out["notice"])
+        self.assertIn("只读的", out["notice"])
         self.assertEqual((out["disabled"], out["disabledInLinkMode"]), (True, True))
         self.assertEqual(out["menu"]["level"], "bad")
         self.assertEqual((seen, self.items()), ([], []))
