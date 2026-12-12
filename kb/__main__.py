@@ -595,7 +595,7 @@ def cmd_related(cfg: Config, store: Store | None, args: argparse.Namespace) -> i
     """kb related <ID>：库里和这篇相关的文档，每篇带理由。镜像客户端查本机副本（没有“内容相近”这一种）。"""
     from . import related
     if store is None and via_hub(cfg, args):
-        items = client.call(cfg, "GET", f"/v1/items/{args.ref}/related", query={"n": args.n})["items"]
+        items = client.call(cfg, "GET", f"/v1/items/{args.ref}/related", query={"n": args.n, "private": "1" if args.private else "0"})["items"]
     else:
         if args.private and store is None:
             raise KBError("镜像里没有私密文档")
@@ -916,8 +916,8 @@ def cmd_restore(args: argparse.Namespace) -> int:
         if args.force and (target / "kb.toml").is_file():      # 盖掉一个现有的库：和它上面开着的 kb serve、别的命令错开
             try:
                 held.enter_context(write_lock(Config(target / "kb.toml"), "kb restore", wait=30, notice=True))
-            except ConfigError:
-                pass                                           # 那边的 kb.toml 读不了：反正要被换掉
+            except (ConfigError, SystemExit):
+                pass                                           # 那边的 kb.toml 读不了、没有分类：反正要被换掉
         res = backup.restore(args.file, args.dir, force=args.force)
     root, m = Path(res["root"]), res["manifest"]
     here = shlex.quote(str(root))                              # 目录名里有空格时，照抄下面的命令也能用
@@ -1451,7 +1451,7 @@ def _parser_service(sub: Any) -> None:
     """服务和维护：serve、token、init、doctor、backup、restore。"""
     sv = sub.add_parser("serve", help="在中心机上启动服务，供其他机器查询和提交")
     sv.add_argument("--host", help="监听地址（默认 127.0.0.1；多机使用时填 Tailscale 地址）")
-    sv.add_argument("--port", type=int, help="端口（默认 8765）")
+    sv.add_argument("--port", type=_port, help="端口（默认 8765）")
     sv.add_argument("--allow-internal-fetch", action="store_true",
                     help="允许抓取内网地址（默认拒绝，防止有人借中心机访问内部服务）")
     sv.add_argument("--log-level", choices=["debug", "info", "warning", "error"],
@@ -1632,6 +1632,17 @@ def _parser_browse(sub: Any) -> None:
     ta.add_argument("alias", metavar="别名")
     ta.add_argument("tag", metavar="标签")
     sub.add_parser("sync", help="生成流程卡并更新 QMD 索引").set_defaults(fn=cmd_sync)
+
+
+def _port(text: str) -> int:
+    """--port：0 到 65535。超出的以前带着往下跑，绑定端口时出一屏栈（T87）。"""
+    try:
+        v = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"要写一个数字，现在是 {text!r}") from None
+    if not 0 <= v <= 65535:
+        raise argparse.ArgumentTypeError(f"端口要在 0 到 65535 之间，现在是 {text}")
+    return v
 
 
 def _at_least(low: float, kind: type = int):

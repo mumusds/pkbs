@@ -166,7 +166,10 @@ def query(cfg: Config, text: str, coll: str, n: int, flt: dict | None, *, rerank
 def warm(cfg: Config) -> None:
     """发一次查询，让向量模型提前加载；这样第一次真正的语义检索不用等。
     顺便测一次重排序要多久：[qmd] rerank = "auto" 靠这个数字决定用不用重排序。"""
-    query(cfg, "warm up", cfg["qmd"]["collection"], 1, None, rerank=False, timeout=120)
+    try:                                   # 第一次加载向量模型可能超过两分钟：超时不算预热失败，常驻进程照样起来了（T87）
+        query(cfg, "warm up", cfg["qmd"]["collection"], 1, None, rerank=False, timeout=120)
+    except Exception:
+        return
     try:
         measure_rerank(cfg)
     except Exception:

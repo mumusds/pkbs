@@ -465,8 +465,13 @@ class Store:
 
     def items_page(self, status: str | None, q: str | None, limit: int, offset: int, kinds: tuple[str, ...] = (),
                    sort: str = "updated", desc: bool = True, category: str | None = None,
-                   hide_private: bool = False, also_ids: tuple[str, ...] = ()) -> tuple[list[sqlite3.Row], int]:
+                   hide_private: bool = False, also_ids: tuple[str, ...] = (),
+                   hide_ids: tuple[str, ...] = ()) -> tuple[list[sqlite3.Row], int]:
+        """hide_ids：另外要藏起来的几篇（只在文档头部标了私密、状态库里没标的，T87）。"""
         where, args = [], []
+        if hide_ids:
+            where.append(f"id NOT IN ({', '.join('?' * len(hide_ids))})")
+            args += list(hide_ids)
         if kinds:
             where.append(f"kind IN ({', '.join('?' * len(kinds))})")
             args += list(kinds)

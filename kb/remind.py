@@ -289,7 +289,10 @@ def create(store: Store, text: str, due: float | None = None, recur: str | None 
     if not text:
         raise KBError("提醒是空的")
     now = datetime.now(tz) if tz else datetime.now().astimezone()
-    p = parse(text, now)
+    try:
+        p = parse(text, now)
+    except (ValueError, OverflowError):        # 0000 年、9999 年年底再加一天：日历上没有（T87）
+        raise KBError("这个时间不对。写上“明天 9 点”“周五”“12-25 14:00”这样的时间") from None
     when = due if due else p["due"]
     if not when:
         raise KBError("没有看出时间。写上“明天 9 点”“周五”“12-25 14:00”“每月 1 号”这样的时间，或手动选一个")

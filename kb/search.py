@@ -612,6 +612,8 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
     if not m:
         raise KBError("要给出文档的 ID 或路径")
     ref, start_s, count_s = m.group(1), m.group(2), m.group(3)
+    if "\x00" in ref or len(ref) > 500:        # 这样的引用不会是哪篇文档；往下走会在文件系统那里出错（T87）
+        raise KBError("没有这篇文档", 404)
     path, private = _resolve(cfg, store, ref)
     if private and not allow_private:
         raise KBError("这是私密文档。本机读取请加 --private；远程读取需要带私密权限的令牌", 403)

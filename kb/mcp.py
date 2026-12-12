@@ -203,7 +203,7 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
 
     def related_(ref: str, n: int, private: bool) -> list:
         if hub(private):
-            return client.call(cfg, "GET", f"/v1/items/{urllib.parse.quote(ref)}/related", query={"n": n})["items"]
+            return client.call(cfg, "GET", f"/v1/items/{urllib.parse.quote(ref)}/related", query={"n": n, "private": "1" if private else "0"})["items"]
         from . import related
         return related.related(state["cfg"], store, ref, n=n, private=private)
 

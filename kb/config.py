@@ -63,6 +63,8 @@ class Config:
                 loaded = tomllib.load(f)
         except tomllib.TOMLDecodeError as e:    # 新手第一步就是改 kb.toml：写错了说在哪一行，不给一屏栈
             raise ConfigError(f"{self.file} 的写法有错：{e}。改好再运行") from None
+        except UnicodeDecodeError:              # 用记事本存成了 GBK 之类
+            raise ConfigError(f"{self.file} 不是 UTF-8 编码。用编辑器另存为 UTF-8 再运行") from None
         except IsADirectoryError:
             raise ConfigError(f"{self.file} 是一个目录，不是配置文件。--config 和 KB_CONFIG 要指到 kb.toml 这个文件") from None
         except FileNotFoundError:
@@ -72,6 +74,9 @@ class Config:
         for key, default in DEFAULTS.items():   # 该是一节（[paths] 这样）的地方写成了一个值
             if isinstance(default, dict) and key in loaded and not isinstance(loaded[key], dict):
                 raise ConfigError(f"{self.file} 里的 {key} 应该是一节（写成 [{key}]，下面一行一项），现在是 {key} = {loaded[key]!r}")
+        for name, one in (loaded.get("categories") or {}).items():      # dev = "编程" 这样：每个分类要是一节
+            if not isinstance(one, dict):
+                raise ConfigError(f'{self.file} 里的分类 {name} 应该是一节（写成 [categories.{name}]，下面写 description = "…"），现在是 {name} = {one!r}')
         self.data = _merge(copy.deepcopy(DEFAULTS), loaded)      # 深拷贝：后面会改动其中的嵌套项
         self.file_categories = set(self.data["categories"])      # kb.toml 里写的分类；其余是网页上加的
         self.overlay = self._load_overlay()

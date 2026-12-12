@@ -62,7 +62,10 @@ def guard(app: Any, who: dict[str, Any], item_id: str) -> None:
     if who["allow_private"]:
         return
     rows = app.store.find_prefix(item_id)
-    if len(rows) == 1 and rows[0]["privacy"] == "local" and rows[0]["status"] not in ("blocked_sensitive", "blocked_private"):
+    if len(rows) != 1 or rows[0]["status"] in ("blocked_sensitive", "blocked_private"):
+        return
+    from . import tags as T
+    if T.private_doc(app.cfg, app.store, row=rows[0]):          # 头部和状态库任何一边写着私密都算（T87）
         raise KBError("这是私密文档，当前令牌没有私密权限", 403)
 
 
@@ -447,7 +450,7 @@ def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[st
             typ, lo, hi = THRESHOLDS[k]
             try:
                 v = typ(v)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise KBError(f"{k} 的值不合法") from None
             if not lo <= v <= hi:
                 raise KBError(f"{k} 要在 {lo} 到 {hi} 之间")
@@ -456,7 +459,7 @@ def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[st
     if isinstance(body.get("trash"), dict):
         try:
             days = int(body["trash"].get("keep_days"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise KBError("回收站保留天数要是整数") from None
         if not 0 <= days <= 365:
             raise KBError("回收站保留天数要在 0 到 365 之间（0 是关闭回收站）")
@@ -689,11 +692,15 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
             index = T.load_index(app.cfg, app.store)
             info = index.tags.get(index.key(word))
             tagged = tuple(info.docs) if info else ()
+        hide: tuple[str, ...] = ()
+        if not who["allow_private"]:                       # 只在头部标了私密的：状态库筛不掉，这里补上（通常一篇都没有）
+            from . import tags as T
+            hide = tuple(sorted(T.private_ids(app.cfg, app.store) - app.store.private_ids()))[:900]
         rows, total = app.store.items_page(q.get("status") or None, word or None,
-                                           limit, max(0, num(q.get("offset"), 0, "offset")),
+                                           limit, min(10 ** 9, max(0, num(q.get("offset"), 0, "offset"))),
                                            kinds=TYPE_KINDS.get(kind, (kind,) if kind else ()),
                                            sort=q.get("sort") or "updated", desc=q.get("dir") != "asc",
-                                           category=q.get("category") or None, hide_private=not who["allow_private"], also_ids=tagged)
+                                           category=q.get("category") or None, hide_private=not who["allow_private"], also_ids=tagged, hide_ids=hide)
         return {"total": total, "items": [_item(r) for r in rows]}
     if path == "items/bulk" and method == "POST":
         return bulk(app, who, body)
@@ -751,7 +758,7 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
         return action(app, who, parts[1], body)
     if method == "GET" and path == "queue":
         from .server import task_view
-        return {"tasks": [task_view(r, bool(who["allow_private"])) for r in app.store.queue_recent(40)]}
+        return {"tasks": [task_view(r, bool(who["allow_private"]), app.cfg) for r in app.store.queue_recent(40)]}
     if path == "tokens" and method == "GET":
         return tokens_get(app)
     if path == "tokens" and method == "POST":

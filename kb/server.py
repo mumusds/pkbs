@@ -560,6 +560,9 @@ class App:
         from . import usage
         for r in rows:
             r["error"] = (r.get("error") or "").removeprefix(usage.QUOTA_PREFIX) or None
+            key = r.get("source_key") or ""
+            if key.startswith("file:"):                  # 本机文件：只给文件名，服务器上的绝对路径不回给调用方（T84 漏的一处，T87）
+                r["source_key"] = "file:" + Path(key[5:]).name
         return {"counts": self.store.counts(), "pending": [{k: r.get(k) for k in keep} for r in rows],
                 "llm": usage.summary(self.cfg, self.store)}
 
@@ -822,7 +825,7 @@ class App:
             rows = [r for r in rows if r["device"] == who["name"]]
         if not rows:
             raise KBError("没有这个任务", 404)
-        tasks = [task_view(r, bool(who["allow_private"]) or who["scope"] != "admin") for r in rows]     # 自己提交的照常看；管理员看别人的要有私密权限
+        tasks = [task_view(r, bool(who["allow_private"]) or who["scope"] != "admin", self.cfg) for r in rows]     # 自己提交的照常看；管理员看别人的要有私密权限
         return {"job": job, "done": all(t["status"] in ("done", "failed") for t in tasks), "tasks": tasks}
 
     def worker(self) -> None:
@@ -1064,7 +1067,7 @@ def utf8_html(html: str) -> bytes:
     return ((head if n else tag + head) + rest).encode("utf-8")
 
 
-def task_view(r: Any, private: bool = True) -> dict[str, Any]:
+def task_view(r: Any, private: bool = True, cfg: Any = None) -> dict[str, Any]:
     """一条任务给调用方看的样子。private=False（没有私密权限的管理员）：私密的任务不给标题、路径和来源（T84）。"""
     res = json.loads(r["result"]) if r["result"] else {}
     results, label = res.get("results") or [], r["label"]
@@ -1072,7 +1075,10 @@ def task_view(r: Any, private: bool = True) -> dict[str, Any]:
         opts = json.loads(r["opts"] or "{}")
     except (ValueError, TypeError, IndexError, KeyError):
         opts = {}
-    if not private and (opts.get("private") or any(isinstance(x, dict) and x.get("privacy") == "local" for x in results)):
+    # “仅本地”分类的、搁置成“私密未处理”的也算私密：前一种排队时还没有结果，后一种的结果里不带 privacy（T87）
+    local_cat = cfg is not None and isinstance(opts.get("category"), str) and cfg.local_only(opts["category"])
+    if not private and (opts.get("private") or local_cat or any(
+            isinstance(x, dict) and (x.get("privacy") == "local" or x.get("private") or x.get("status") == "blocked_private") for x in results)):
         label = "（私密内容）"
         results = [{k: x.get(k) for k in ("id", "status", "privacy") if x.get(k) is not None} if isinstance(x, dict) else {} for x in results]
     return {"id": r["id"], "kind": r["kind"], "label": label, "status": r["status"], "device": r["device"],
@@ -1233,7 +1239,10 @@ def _r_item_restore(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m:
 
 @api("GET", f"/v1/items/({ID})/related")
 def _r_item_related(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
-    return app.related(who, m.group(1), num(q.get("n"), 5, "n"))
+    # ?private=0/1：命令行和 MCP 明说要不要私密的（没加 --allow-private 的 kb mcp 不能凭令牌的权限拿到私密文档的标题，T87）；
+    # 网页不带这个参数，照令牌的权限来
+    private = None if q.get("private") is None else q.get("private") in ("1", "true")
+    return app.related(who, m.group(1), num(q.get("n"), 5, "n"), private)
 
 
 @api("GET", f"/v1/items/({ID})/versions(?:/([0-9]{{8}}-[0-9]{{6}}(?:-[0-9]+)?))?")
@@ -1587,9 +1596,14 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._send(200, reply)
 
         def _handle(self, method: str) -> None:
-            u = urllib.parse.urlsplit(self.path)
-            path = urllib.parse.unquote(u.path).rstrip("/") or "/"
-            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            try:
+                u = urllib.parse.urlsplit(self.path)
+                path = urllib.parse.unquote(u.path).rstrip("/") or "/"
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            except ValueError:                       # http://[::1/… 这样写坏的地址：以前连接直接断掉，日志里一整段栈（T87）
+                self._consumed, self._drop, self._json = False, True, None
+                self.close_connection = True
+                return self._send(400, {"error": "请求的地址不合法", "code": "bad_request"})
             who_name, code = "-", 200
             self._consumed = False
             self._drop = False
