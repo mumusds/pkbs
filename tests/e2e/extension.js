@@ -77,6 +77,17 @@ const { chromium } = require('playwright');
       await helper.click('button[type=submit]');
       await helper.waitForFunction(() => document.getElementById('msg').textContent.includes('不合法'));
       out.bad = await text(helper, '#msg');
+      /* 0.3.8：等结果时代理临时回 502 不算失败；别的错照旧抛出 */
+      out.soft = await helper.evaluate(async () => {
+        const real = KB.api; let n = 0;
+        KB.api = async () => { if (n++ < 2) { const e = new Error('请求失败（502）'); e.status = 502; throw e; } return { done: true, tasks: [{ results: [{ status: 'archived' }] }] }; };
+        try { return [(await KB.waitJob({}, 'x', 10)).status, n]; } finally { KB.api = real; }
+      });
+      out.hard = await helper.evaluate(async () => {
+        const real = KB.api;
+        KB.api = async () => { const e = new Error('没有这个任务'); e.status = 404; throw e; };
+        try { await KB.waitJob({}, 'x', 10); return ''; } catch (e) { return e.message; } finally { KB.api = real; }
+      });
 
     } else if (job.case === 'menu') {                 // 右键菜单的一项：job.menu 是编号，job.info 是浏览器给的点击信息
       out.menu = await menu(job.menu, job.info);

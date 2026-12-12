@@ -37,6 +37,55 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T87：表格里带竖线的格子、不认识的状态、重试沿用任务号、等提交时新写的字不清、回收站天数留空 */
+  async t87(page, job) {
+    const out = {};
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    const ta = '.sbox textarea';
+    await page.goto(job.base + '/#/');
+    await page.waitForSelector(ta);
+    out.cells = await page.evaluate(() => [...md('| a \\| b | c |\n|---|---|\n| 1 | 2 |').querySelectorAll('th')].map(x => x.textContent));
+    out.status = await page.evaluate(() => [statusName('archived'), statusName('没见过的')]);
+    /* 两个文件，第二个发不出去：重试时四个请求带的是同一个任务号 */
+    const jobs = [];
+    let n = 0;
+    await page.keyboard.press('Control+i');
+    await page.waitForSelector('.sbox.add');
+    await page.route('**/v1/add', async r => { jobs.push((r.request().postDataJSON() || {}).job); if (++n === 2) await r.abort(); else await r.continue(); });
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', [
+      { name: '甲篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.doc1, 'utf8') },
+      { name: '乙篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.doc2, 'utf8') }]);
+    await page.waitForFunction(() => /2 个文件|乙篇/.test(document.querySelector('.setup').textContent));
+    await page.click('.setup-foot .btn.primary');
+    await page.waitForSelector('.banner.bad');
+    await page.click('.banner.bad .btn');
+    await page.waitForFunction(() => !document.querySelector('.banner.bad') && /乙篇/.test((document.querySelector('.tasks') || {}).textContent || ''), null, { timeout: 60000 });
+    await page.unroute('**/v1/add');
+    out.jobs = jobs;
+    /* 提交要等一会儿，这时候又写了一句：成了之后新写的还在 */
+    await page.route('**/v1/add', async r => { await nap(1500); await r.continue(); });
+    await page.fill(ta, '');
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', [{ name: '丙篇.md', mimeType: 'text/markdown', buffer: Buffer.from(job.doc3, 'utf8') }]);
+    await page.waitForFunction(() => /丙篇/.test(document.querySelector('.setup').textContent));
+    await page.click('.setup-foot .btn.primary');
+    await nap(300);
+    await page.fill(ta, '等的时候又写的一句');
+    await page.waitForFunction(() => /丙篇/.test((document.querySelector('.tasks') || {}).textContent || ''), null, { timeout: 60000 });
+    await page.unroute('**/v1/add');
+    await nap(300);
+    out.typed = await page.inputValue(ta);
+    out.fileGone = await page.evaluate(() => document.querySelector('.setup').hidden || !/丙篇/.test(document.querySelector('.setup').textContent));
+    /* 回收站天数留空：不当成 0（那等于关掉回收站），直接说要填什么 */
+    await go(page, job, '/settings', '.card h3');
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: '回收站' }) });
+    await card.locator('input').fill('');
+    await card.locator('.btn.primary').click();
+    await page.waitForSelector('.toast.bad');
+    out.daysToast = await page.textContent('.toast.bad');
+    out.daysAsk = await page.locator('.dialog').count();
+    out.trashDays = await page.evaluate(async () => (await api('GET', '/v1/admin/settings')).trash.keep_days);
+    return out;
+  },
   /* T86：把分类改成“仅本地”——先说会动多少篇，确认后里面已有的文档标成私密；T85：头像菜单里的权限叫法 */
   async t86(page, job) {
     const out = {};

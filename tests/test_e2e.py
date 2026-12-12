@@ -459,6 +459,8 @@ class ExtensionE2E(ServerCase):
         self.assertTrue(out["describeDefault"])
         self.assertEqual(out["stored"], {"url": self.base, "token": self.tokens["writer"], "describe": False})
         self.assertIn("不合法", out["bad"])
+        self.assertIn("权限：读写", out["msg"])                               # 0.3.8：不写 write
+        self.assertEqual((out["soft"], out["hard"]), (["archived", 3], "没有这个任务"))
 
     def test_big_page_by_menu(self):
         """0.3.5：右键存页面先看大小，超过中心机的上限就不传。"""
@@ -1684,6 +1686,21 @@ class PolishE2E(HomeCase):
         self.assertIn("关闭回收站？", out["trashAsk"])
         self.assertNotEqual(out["trashDays"], 0)
         self.assertEqual(out["segPressed"], 1)
+
+    def test_t87(self):
+        with mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t87", as_="admin", doc1=self.doc("甲篇", "两个文件里的第一个。"), doc2=self.doc("乙篇", "两个文件里的第二个，内容不一样。"),
+                                doc3=self.doc("丙篇", "等的时候又写了别的。"))
+        self.assertEqual(out["cells"], ["a | b", "c"])
+        self.assertEqual(out["status"], ["已入库", "其他状态"])
+        self.assertEqual(len(out["jobs"]), 4, out["jobs"])
+        self.assertEqual(len(set(out["jobs"])), 1, out["jobs"])                # 重试沿用原来的任务号：成了的那份还挂在它下面
+        self.assertRegex(out["jobs"][0], r"^[0-9a-f]{12}$")
+        self.assertEqual(out["typed"], "等的时候又写的一句")
+        self.assertTrue(out["fileGone"])
+        self.assertIn("0 到 365 的整数", out["daysToast"])
+        self.assertEqual(out["daysAsk"], 0)
+        self.assertNotEqual(out["trashDays"], 0)
 
     def test_t86(self):
         d = self.upload("a.md", self.doc("开发笔记"), category="dev")[1]["results"][0]
