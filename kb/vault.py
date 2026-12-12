@@ -1,4 +1,4 @@
-"""保险箱：端到端加密的一小段文字（密码、密钥、证件号）。服务器只存密文和你写的明文标签。
+"""保险箱：端到端加密的一小段文字（密码、密钥、证件号）。服务器只存密文和你写的明文名称。
 
 这个文件有两部分：
   - 上半部分是服务器端：只做存取和校验格式，不接触密钥，也不需要任何加密库；
@@ -149,7 +149,7 @@ def _view(r: Any, full: bool = False) -> dict[str, Any]:
 
 
 def items(store: Store, q: str = "") -> list[dict[str, Any]]:
-    """按标签找。只有标签是明文，内容服务器看不到，所以搜不到内容里的字。"""
+    """按名称找。只有名称是明文，内容服务器看不到，所以搜不到内容里的字。"""
     words = q.lower().split()
     rows = [r for r in store.vault_items() if all(w in r["label"].lower() for w in words)]
     return [_view(r) for r in rows]
@@ -165,12 +165,12 @@ def get(store: Store, vid: str) -> dict[str, Any]:
 def _label(v: Any) -> str:
     label = re.sub(r"\s+", " ", str(v or "")).strip()
     if not label:
-        raise KBError("要写一个标签，以后靠它找这一条（标签是明文，别把密码本身写进去）")
+        raise KBError("要写一个名称，以后靠它找这一条（名称是明文，别把密码本身写进去）")
     return label[:200]
 
 
 def put(store: Store, body: dict[str, Any], vid: str = "") -> dict[str, Any]:
-    """新建（不带 vid）或修改一条。修改时可以只改标签，也可以连密文一起换。"""
+    """新建（不带 vid）或修改一条。修改时可以只改名称，也可以连密文一起换。"""
     if not record(store):
         raise KBError("还没有保险箱：先在浏览器扩展或命令行（kb vault init）里设一个主密码", 409)
     old = store.vault_item(vid) if vid else None

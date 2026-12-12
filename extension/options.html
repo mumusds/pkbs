@@ -5,7 +5,7 @@
   <p>填写你自己的中心机地址和这台设备的令牌。令牌只保存在这个浏览器里，只会发给下面这个地址。</p>
   <form id="form" class="card">
     <label class="field"><span>中心机地址</span><input id="url" class="input lg" type="url" required placeholder="http://hub:8765 或 https://kb.example.net"></label>
-    <label class="field"><span>访问令牌（需要 write 权限）</span><input id="token" class="input lg mono" type="password" required placeholder="kb_…" autocomplete="off"></label>
+    <label class="field"><span>访问令牌（需要读写权限）</span><input id="token" class="input lg mono" type="password" required placeholder="kb_…" autocomplete="off"></label>
     <div class="row"><button class="btn primary" type="submit">保存并测试</button><span id="state" class="help"></span></div>
     <div id="msg" class="msg" hidden></div>
   </form>

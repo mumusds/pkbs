@@ -38,7 +38,7 @@ $('form').addEventListener('submit', async e => {
     /* 换了地址：旧地址的访问权限交回去，扩展手里只留现在用的这一个（0.3.6） */
     try { const was = old ? new URL(old).origin + '/*' : ''; if (was && was !== origins[0]) await chrome.permissions.remove({ origins: [was] }); } catch (err) { /* 交不回去不影响使用 */ }
     const plain = u.protocol === 'http:' && !isOwnNetwork(u.hostname);
-    if (me.scope === 'read') show(`已连接，设备名 ${me.name}。但这个令牌只有读权限，不能保存页面；请换一个 write 权限的令牌。`, 'warn');
+    if (me.scope === 'read') show(`已连接，设备名 ${me.name}。但这个令牌只有读权限，不能保存页面；请换一个读写权限的令牌。`, 'warn');
     else if (plain) show(`已连接，设备名 ${me.name}。注意：这是公网上的明文 HTTP 地址，令牌和页面内容在传输中没有加密。请在中心机前面加 HTTPS。`, 'warn');
     else show(`已连接，设备名 ${me.name}，权限 ${me.scope}。现在可以点工具栏上的图标保存页面了。`, 'ok');
   } catch (err) { show(err.message + (err.status === 401 ? '。请检查令牌是否粘贴完整、是否已被吊销。' : err.network ? '。检查三件事：地址和端口对不对；中心机上 kb serve 是不是在运行；这台设备和中心机是不是在同一个网络里。' : ''), 'bad'); }

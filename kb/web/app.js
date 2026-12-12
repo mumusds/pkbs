@@ -8,7 +8,7 @@ if (state.mini) document.documentElement.classList.add('mini');
 const STATUS = {
   archived: ['已入库', 'ok'], review: ['待确认', 'warn'], failed: ['失败', 'bad'], blocked_private: ['私密未处理', 'private'],
   blocked_sensitive: ['已拦下', 'warn'], removed: ['已删除', ''],
-  unchanged: ['已存在', ''], duplicate: ['内容重复', ''], gone: ['原文已失效', 'bad'], rejected: ['已丢弃', ''],
+  unchanged: ['已存在', ''], duplicate: ['内容重复', ''], gone: ['已失效', 'bad'], rejected: ['已丢弃', ''],
   queued: ['排队中', ''], running: ['处理中', 'info'], done: ['完成', 'ok'],
 };
 const KIND = { web: '网页', html: '网页', pdf: 'PDF', image: '图片', docx: 'Word', txt: '文本', md: '笔记', repo: '开源', collection: '清单', memo: '备忘', link: '网址' };
@@ -409,7 +409,7 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); shortcutsHelp();
 });
 const ADMIN_MIN_WIDTH = 1000;
-const SCOPE = { read: '只读', write: '可提交', admin: '管理员' };
+const SCOPE = { read: '只读', write: '读写', admin: '管理' };       // 和后台“访问令牌”页是同一套叫法（T85）
 function Avatar() {
   if (!state.me) return h('button', { class: 'btn sm', onclick: () => loginDialog() }, '登录');
   const name = state.me.name || '?';
@@ -665,7 +665,7 @@ function Home() {
   const kindChip = h('span', { class: 'chip accent', title: '点开可以改' }, kindName, icon('down', 's14'), kindSel);
   const vLabel = h('input', { class: 'input', placeholder: '例如：公司 VPN 账号', maxlength: 200, oninput: () => update() });
   const vHint = h('div', { class: 'help' });
-  const vaultRow = h('div', { class: 'stack', hidden: true }, field('标签', vLabel), vHint);
+  const vaultRow = h('div', { class: 'stack', hidden: true }, field('名称', vLabel), vHint);
   let vState = null;
   const rDue = h('input', { class: 'input', type: 'datetime-local', oninput: () => { rEdited = true; update(); } });
   const rRecur = h('select', { class: 'select', onchange: () => { rEdited = true; } },
@@ -728,7 +728,7 @@ function Home() {
   const secBtn = h('button', { class: 'btn sm primary', onclick: () => {
     const lines = ta.value.trim().split('\n'), first = lines[0].trim().slice(0, 200);
     cmd = findCmd('加密');
-    /* 第一行当标签——前提是它本身不像密码（标签是明文）。只有一行时留给人自己写 */
+    /* 第一行当名称——前提是它本身不像密码（名称是明文）。只有一行时留给人自己写 */
     if (!vLabel.value && lines.length > 1 && first && !secretHint(first)) vLabel.value = first;
     drawChips(); update(); (vLabel.value ? ta : vLabel).focus();
   } }, '改为加密');
@@ -844,7 +844,7 @@ function Home() {
         if (!vState) { vState = {}; api('GET', '/v1/vault').then(r => { vState = r; update(); }).catch(e => { vState = { error: e.message }; update(); }); }
         vHint.textContent = !window.isSecureContext ? '页面不是通过 HTTPS 或 localhost 打开的，不能加密' : vState.error ? vState.error
           : vState.exists === false ? (vState.web_unlock ? '还没有保险箱，点“添加”时先设主密码' : '还没有保险箱：先在浏览器扩展里建，或在命令行运行 kb vault init')
-          : '标签是明文，靠它搜索——别把密码本身写进标签';
+          : '名称是明文，靠它搜索——别把密码本身写进名称';
       }
       if (isR) { bits.push(remindIsPast() ? '认出的时间已经过了' : '不进知识库，Agent 查不到'); drawPast(); scheduleRemind(p.text); rExamples.hidden = !p.text || !!rDue.value || rPending; }
       catRow.hidden = direct; privRow.hidden = direct; topicRow.hidden = kind !== '网址'; noteRow.hidden = kind === '备忘' || kind === '笔记';
@@ -871,7 +871,7 @@ function Home() {
       }
       fileChips.hidden = !files.length;
       fileChips.replaceChildren(...files.map((f, i) => h('span', { class: 'chip' }, h('span', {}, f.name),
-        h('button', { 'aria-label': '移除 ' + f.name, onclick: () => { files.splice(i, 1); update(); } }, icon('x', 's14')))));
+        h('button', { 'aria-label': '去掉 ' + f.name, onclick: () => { files.splice(i, 1); update(); } }, icon('x', 's14')))));
       addBtn.disabled = busy || (kind === '开源' && !repos && !files.length) || (kind === '网址' && !p.urls.length && !files.length) || (isR && (!p.text || !rDue.value || remindIsPast()))
         || (isV && (!p.text || !vLabel.value.trim() || !window.isSecureContext || !vState || vState.exists === undefined || (vState.exists === false && !vState.web_unlock)));
       barAdd.disabled = addBtn.disabled;
@@ -938,7 +938,7 @@ function Home() {
     } catch (e) { out.replaceChildren(failNote(e, () => doReminders(q, all))); }
     busy = false; update();
   }
-  /* /加密：只能按标签找。内容是密文，服务器和这个页面（没解锁时）都看不到 */
+  /* /加密：只能按名称找。内容是密文，服务器和这个页面（没解锁时）都看不到 */
   async function doVault(q) {
     searched = true; busy = true; update();
     try {
@@ -955,7 +955,7 @@ function Home() {
           } catch (e) { fail(e); }
         };
         const rename = async () => {
-          const got = await askSecret('修改标签', '标签是明文，别把密码本身写进去。', [{ label: it.label, plain: true }], '保存');
+          const got = await askSecret('修改名称', '名称是明文，别把密码本身写进去。', [{ label: it.label, plain: true }], '保存');
           if (got && got[0].trim()) { try { await api('POST', '/v1/vault/items/' + it.id, { label: got[0].trim() }); again(); } catch (e) { fail(e); } }
         };
         return h('div', { class: 'remind vrow' }, h('span', { class: 'lock' }, icon('lock')),
@@ -964,11 +964,11 @@ function Home() {
           h('button', { class: 'btn sm ghost', onclick: rename }, '改标签'),
           h('button', { class: 'ic sq', title: '删除', 'aria-label': '删除', onclick: async () => { if (await confirmBox('删除这一条？', `“${it.label}”会从保险箱里删掉，不能恢复。`, '删除', true)) { try { await api('DELETE', '/v1/vault/items/' + it.id); again(); } catch (e) { fail(e); } } } }, icon('x')));
       };
-      const head = h('div', { class: 'section-title' }, !st.exists ? '保险箱' : `保险箱 ${res.items.length} 条 · 只按标签找` + (st.web_unlock ? '' : ' · 内容要在浏览器扩展或命令行里查看'), h('span', { class: 'spacer' }),
+      const head = h('div', { class: 'section-title' }, !st.exists ? '保险箱' : `保险箱 ${res.items.length} 条 · 只按名称找` + (st.web_unlock ? '' : ' · 内容要在浏览器扩展或命令行里查看'), h('span', { class: 'spacer' }),
         vaultKeys ? h('button', { class: 'btn sm ghost', onclick: () => { lockVault(); again(); } }, '锁上') : null);
       out.replaceChildren(head, res.items.length ? h('div', { class: 'reminds' }, res.items.map(row))
-        : h('div', { class: 'empty' }, h('b', {}, !st.exists ? '还没有保险箱' : q ? '没有这个标签' : '保险箱是空的'),
-          !st.exists ? (st.web_unlock ? '点左边的加号，输入 /加密 存第一条时会让你设主密码。' : '先在浏览器扩展里建，或在命令行运行 kb vault init 设一个主密码。') : '点左边的加号，输入 /加密，写下内容和一个标签。'));
+        : h('div', { class: 'empty' }, h('b', {}, !st.exists ? '还没有保险箱' : q ? '没有这个名称的' : '保险箱是空的'),
+          !st.exists ? (st.web_unlock ? '点左边的加号，输入 /加密 存第一条时会让你设主密码。' : '先在浏览器扩展里建，或在命令行运行 kb vault init 设一个主密码。') : '点左边的加号，输入 /加密，写下内容和一个名称。'));
     } catch (e) { out.replaceChildren(failNote(e, () => doVault(q))); }
     busy = false; update();
   }
@@ -1316,12 +1316,12 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       else {
         const top = Math.max(1, ...(a.by_day || []));
         const pn = p ? p.review + p.failed + p.held : 0;
-        const bits = p ? [p.review ? `${p.review} 待确认` : '', p.failed ? `${p.failed} 失败` : '', p.held ? `${p.held} 拦下` : ''].filter(Boolean).join(' · ') : '';
+        const bits = p ? [p.review ? `${p.review} 待确认` : '', p.failed ? `${p.failed} 失败` : '', p.held ? `${p.held} 已拦下` : ''].filter(Boolean).join(' · ') : '';
         parts.push(h('div', { class: 'rv-nums' },
           h('div', { class: 'rv-num', 'data-num': 'added' }, h('div', { class: 'l' }, '存入'), h('div', { class: 'n' }, String(a.total)),
             a.by_day && a.by_day.length <= 7 ? h('div', { class: 'rv-spark', role: 'img', 'aria-label': '每天存入：' + a.by_day.join('、') }, a.by_day.map(n => h('i', { style: `height:${Math.max(8, n / top * 100)}%` }))) : null),
           h('div', { class: 'rv-num', 'data-num': 'later' }, h('div', { class: 'l' }, '待看还没看'), h('div', { class: 'n' }, String(l.unread)), h('div', { class: 'help' }, `${span}看完 ${l.done} 篇`)),
-          pn ? h('div', { class: 'rv-num', 'data-num': 'pending' }, h('div', { class: 'l' }, '等你处理'), h('div', { class: 'n warn' }, String(pn)),
+          pn ? h('div', { class: 'rv-num', 'data-num': 'pending' }, h('div', { class: 'l' }, '待处理'), h('div', { class: 'n warn' }, String(pn)),
             h('div', { class: 'help' }, bits, can('admin') && window.innerWidth >= ADMIN_MIN_WIDTH ? [' ', h('a', { href: '#/admin/pending' }, '去处理')] : null)) : null));
         const RV_KIND = { web: '网页', repo: '开源', note: '笔记', memo: '备忘', link: '网址' };
         parts.push(h('div', { class: 'rv-row', 'data-row': 'kinds' }, h('span', { class: 'lbl' }, '存了什么'), a.by_kind.map(k => h('span', { class: 'tag' }, `${RV_KIND[k.kind] || KIND[k.kind] || k.kind} ${k.count}`))));
@@ -1412,7 +1412,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         const shown = res.domains.filter(d => d.host).slice(0, 5), other = res.domains.reduce((a, d) => a + d.count, 0) - shown.reduce((a, d) => a + d.count, 0);
         const chip = d => h('button', { class: 'chip static' + (d.host === linkDomain ? ' accent' : ''), 'aria-pressed': String(d.host === linkDomain),
           onclick: () => { linkDomain = d.host === linkDomain ? '' : d.host; doLinks(q); } }, d.host, h('em', {}, String(d.count)));
-        out.replaceChildren(...[h('div', { class: 'section-title' }, h('span', {}, h('b', {}, `${res.total} 个网址`), linkDomain ? ` · 只看 ${linkDomain}` : ` · 在标题、网址、说明和标签里找“${q}”`)),
+        out.replaceChildren(...[h('div', { class: 'section-title' }, h('span', {}, h('b', {}, `${res.total} 个网址`), linkDomain ? ` · 只看 ${linkDomain}` : ` · 在标题、网址、备注和标签里找“${q}”`)),
           shown.length > 1 || linkDomain ? h('div', { class: 'domains', role: 'group', 'aria-label': '按网站筛选' }, h('span', { class: 'lbl' }, '网站'), shown.map(chip),
             other > 0 ? h('span', { class: 'chip static', title: '其余网站合在一起，不能筛' }, '其他', h('em', {}, String(other))) : null,
             linkDomain ? h('button', { class: 'linkbtn', onclick: () => { linkDomain = ''; doLinks(q); } }, '清除') : null) : null,
@@ -1439,7 +1439,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       h('a', { href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.title),
       h('span', { class: 'u' }, it.url.replace(/^https?:\/\//, '')),
       it.summary ? h('p', {}, it.summary) : null,
-      it.note ? h('p', { class: 'muted' }, '说明：' + it.note) : null,
+      it.note ? h('p', { class: 'muted' }, '备注：' + it.note) : null,
       it.tags.length || it.date ? h('div', { class: 'row' }, it.tags.map(t => h('span', { class: 'tag' }, t)), it.date ? h('span', { class: 'muted' }, cnDate(it.date)) : null) : null)));
   }
   function Result(r, isPrivate) {
@@ -1612,7 +1612,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     else top.remove();
     /* 有一部分没成：输入的内容留着。再点“添加”用的是同一个重复提交的键，已经成的那几份服务器不会再做一遍（T84） */
     if (failed) jobBox.before(banner('bad', [h('b', {}, '有一部分没有提交成功。'), ' ' + failed + ' 输入的内容还在；再点“添加”只补上没成的，已经成的不会重复。'], h('button', { class: 'btn sm', onclick: () => submit() }, '重试')));
-    if (direct.some(r => r.status === 'archived')) jobBox.before(banner('info', `已保存。索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
+    if (direct.some(r => r.status === 'archived')) jobBox.before(banner('info', `已入库。索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
     if (!failed) { reset(); setBig(false); }
     if (queued) watchJob(job, jobBox);
     update(); ta.focus(); refreshCounts();
@@ -2926,12 +2926,21 @@ async function Categories(page) {
     const n = h('input', { class: 'input', value: cat.name, 'aria-label': '分类的名字', placeholder: '英文小写，如 finance', disabled: !isNew, style: 'width:150px;font-family:var(--mono);font-size:13px' });
     const desc = h('textarea', { class: 'input', rows: 2, 'aria-label': '分类的说明', placeholder: '一句话说明这个分类收什么，模型靠它来分类', maxlength: 300, style: 'width:100%' }); desc.value = cat.description;
     const lo = h('input', { type: 'checkbox', checked: cat.local_only });
-    rows.push({ n, desc, lo });
+    rows.push({ n, desc, lo, was: cat });
     tbody.append(h('tr', {}, h('td', {}, n), h('td', {}, desc), h('td', {}, h('label', { class: 'check', title: '这个分类的内容只交给本地模型，不发往外部接口' }, lo, '仅本地')),
       h('td', { class: 'num' }, isNew ? '新增' : h('a', { href: '#/admin/items//' + encodeURIComponent(cat.name) }, (count[cat.name] || 0) + ' 篇'))));
     if (isNew) n.focus();
   }
   s.categories.forEach(x => addRow(x, false));
+  const sealedText = d => { const n = Object.values(d || {}).reduce((a, x) => a + x, 0); return n ? `，${n} 篇已标成私密，约 ${state.me.auto_sync_seconds || 60} 秒后检索跟上` : ''; };
+  /* 在 kb.toml 里把分类改成“仅本地”的（不是在这里改的）：以前入库的还没标私密，这里说出来并给一个按钮（T86） */
+  const leftN = Object.values(s.unsealed || {}).reduce((a, x) => a + x, 0);
+  const sealNote = leftN ? banner('warn', [h('b', {}, `“仅本地”分类里有 ${leftN} 篇还没有标成私密。`), ` ${Object.keys(s.unsealed).join('、')}：它们是分类改成仅本地之前入库的，还在普通检索里，没有私密权限的令牌也看得到。`],
+    h('button', { class: 'btn sm', onclick: async ev => {
+      if (!await confirmBox(`把这 ${leftN} 篇标成私密？`, '标了之后只有带私密权限的令牌看得到，也不再推到镜像。它们以前已经交给外部模型处理过，这一点改不回来。', '标成私密', true)) return;
+      ev.target.disabled = true;
+      try { const r = await api('PUT', '/v1/admin/settings', { seal: true }); toast('好了' + sealedText(r.sealed)); route(); } catch (e) { fail(e); ev.target.disabled = false; }
+    } }, '标成私密')) : null;
   const builtin = o.topics.filter(t => t.name[0] === '_');
   /* 模型建议的新分类：采纳 = 填成分类表的最后一行，等“保存”一起生效；忽略走建议接口 */
   const suggBox = h('div', { id: 'cat-suggestions' });
@@ -2972,12 +2981,16 @@ async function Categories(page) {
     }
     if (ok || bad) toast(`已把 ${ok} 篇归到新分类` + (bad ? `，${bad} 篇没有成功，请到“待处理”里逐篇处理` : ''), bad > 0);
   }
-  page.replaceChildren(h('p', { class: 'sub' }, '模型分类时只能从这张表里选。说明会原样发给模型，写得越具体分得越准。'), suggBox,
+  page.replaceChildren(h('p', { class: 'sub' }, '模型分类时只能从这张表里选。说明会原样发给模型，写得越具体分得越准。'), ...(sealNote ? [sealNote] : []), suggBox,
     h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', { class: 'table mid' }, h('thead', {}, h('tr', {}, h('th', {}, '分类名'), h('th', {}, '说明'), h('th', {}, '隐私'), h('th', { class: 'num' }, '文档'))), tbody)),
       h('div', { class: 'row', style: 'padding:12px 16px' }, h('button', { class: 'btn sm', onclick: () => addRow({ name: '', description: '', local_only: false }, true) }, '新增分类'), h('span', { class: 'spacer' }),
         h('button', { class: 'btn primary', onclick: async ev => {
+          /* 改成“仅本地”的分类里已经有文档：它们会跟着标成私密。先说清楚动多少篇、意味着什么（T86） */
+          const turned = rows.filter(r => r.lo.checked && !r.was.local_only && r.was.open_docs > 0);
+          if (turned.length && !await confirmBox(`把“${turned.map(r => r.was.name).join('、')}”设成仅本地？`,
+            `里面已有的 ${turned.reduce((a, r) => a + r.was.open_docs, 0)} 篇会一起标成私密：从普通检索里撤掉，只有带私密权限的令牌看得到，也不再推到镜像。它们以前已经交给外部模型处理过，这一点改不回来。`, '设成仅本地', true)) return;
           ev.target.disabled = true;
-          try { await api('PUT', '/v1/admin/settings', { categories: rows.filter(r => r.n.value.trim()).map(r => ({ name: r.n.value.trim(), description: r.desc.value, local_only: r.lo.checked })) }); toast('分类表已保存'); await moveAdopted(); state.me = await api('GET', '/v1/me'); route(); }
+          try { const r = await api('PUT', '/v1/admin/settings', { categories: rows.filter(r => r.n.value.trim()).map(r => ({ name: r.n.value.trim(), description: r.desc.value, local_only: r.lo.checked })) }); toast('分类表已保存' + sealedText(r.sealed)); await moveAdopted(); state.me = await api('GET', '/v1/me'); route(); }
           catch (e) { fail(e); ev.target.disabled = false; }
         } }, '保存'))),
     h('p', { class: 'help' }, '分类名定下后不能改名或删除（已有文档按分类名分目录存放）。保存在 ', h('code', {}, s.overlay_file), '，优先于 kb.toml。'),

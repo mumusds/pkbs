@@ -136,6 +136,54 @@ def _ready_copies(cfg: Config, doc_path: str) -> list[Path]:
     return [p for p in (cfg.path("ready") / rel, cfg.path("ready_private") / rel) if p.is_file()]
 
 
+# ---------- “仅本地”分类里以前入库的文档（T86） ----------
+# 分类改成“仅本地”之后，新来的内容自动按私密处理；改之前入库的那些，头部和状态库里还是“外部”，
+# 照样进普通检索、照样给没有私密权限的令牌看。下面两个函数把它们补标上：只变严，不放宽。
+# 标上不等于“没发过”：它们当初是交给外部模型处理的，这一点改不回来。
+
+_SEAL_STATUS = ("archived", "review", "gone")
+
+
+def unsealed(cfg: Config, store: Store) -> dict[str, int]:
+    """每个“仅本地”分类里有几篇还没标成私密。只看状态库，便宜；头部和状态库不一致的由 kb doctor 的对账去报。"""
+    out: dict[str, int] = {}
+    if not cfg.has_local_only():
+        return out
+    for r in store.list():
+        if r["status"] in _SEAL_STATUS and r["doc_path"] and r["privacy"] != "local" and cfg.local_only(r["category"]):
+            out[r["category"]] = out.get(r["category"], 0) + 1
+    return out
+
+
+def seal_doc(cfg: Config, store: Store, item_id: str) -> bool:
+    """把一篇标成私密：头部、状态库，检索目录里的副本删掉（下次同步在私密那一套里重新生成）。没有这一条或文件时返回 False。"""
+    r = store.get(item_id)
+    if not r or not r["doc_path"]:
+        return False
+    doc = cfg.root / r["doc_path"]
+    if not doc.is_file():
+        return False
+    for p in _ready_copies(cfg, r["doc_path"]):
+        p.unlink()
+    update_frontmatter(doc, {"privacy": "local"})
+    store.patch(r["id"], privacy="local")
+    return True
+
+
+def seal_local_only(cfg: Config, store: Store, only: set[str] | None = None) -> dict[str, int]:
+    """“仅本地”分类里没标私密的文档全部补标。only 给了就只管这几个分类。返回 {分类: 标了几篇}。调用方拿着写入锁。"""
+    done: dict[str, int] = {}
+    for r in store.list():
+        cat = r["category"]
+        if r["status"] not in _SEAL_STATUS or not r["doc_path"] or r["privacy"] == "local" or not cfg.local_only(cat):
+            continue
+        if only is not None and cat not in only:
+            continue
+        if seal_doc(cfg, store, r["id"]):
+            done[cat] = done.get(cat, 0) + 1
+    return done
+
+
 def _gone_message(cfg: Config, r: Any, verb: str, trashed: bool, tail: str = "") -> str:
     """删除、丢弃之后的那句话。进了回收站的要说出来：删除不等于立刻没了。"""
     name = r["title"] or r["id"]

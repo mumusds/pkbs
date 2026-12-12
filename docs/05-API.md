@@ -1133,7 +1133,7 @@ curl -s -X DELETE $KB/v1/reminders/b72f0d15 -H "Authorization: Bearer $KB_TOKEN"
 
 实现：`App.vault` → `kb/vault.py` 上半部分。权限：全部 write。
 
-服务器只存密文和明文标签。加密、解密都在调用方（浏览器、扩展、命令行）做，主密码不会发到服务器。
+服务器只存密文和明文名称。加密、解密都在调用方（浏览器、扩展、命令行）做，主密码不会发到服务器。
 要写一个新的客户端，加解密格式看 `kb/vault.py` 下半部分和 `kb/web/vault.js`，以及 `docs/08-SECURITY.md`；这里只写接口。
 
 Base64 字段都是标准 Base64，严格校验；下面写的字节数是解码后的长度。
@@ -1192,7 +1192,7 @@ curl -s $KB/v1/vault -H "Authorization: Bearer $KB_TOKEN"
 
 错误：404 `还没有保险箱`；403 `没有通过验证：...`（光有令牌换不掉，admin 也不行）；400 `没有要修改的内容`、格式不对。
 
-#### GET /v1/vault/items — 按标签找
+#### GET /v1/vault/items — 按名称找
 
 | 查询参数 | 说明 |
 |---|---|
@@ -1220,7 +1220,7 @@ curl -s "$KB/v1/vault/items?q=vpn" -H "Authorization: Bearer $KB_TOKEN"
 
 返回：`id`、`label`、`wrap`、`created_at`、`updated_at`、`message`（`已加密存入保险箱`）。
 
-错误：409 `还没有保险箱：...`、`这个 id 已经用过了`；400 `要写一个标签...`、`wrap 的格式不对`、`内容太长...`、`<字段> 的格式不对`、`id 的格式不对`。
+错误：409 `还没有保险箱：...`、`这个 id 已经用过了`；400 `要写一个名称...`、`wrap 的格式不对`、`内容太长...`、`<字段> 的格式不对`、`id 的格式不对`。
 
 #### GET /v1/vault/items/<id> — 取回密文
 
@@ -1569,7 +1569,8 @@ curl -s $KB/v1/admin/tokens -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Typ
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `pipeline` | 对象 | 三个把关阈值：`min_quality`（1–5 的整数）、`min_confidence`（0–1）、`max_drop_ratio`（0–1） |
-| `categories` | 数组 | `{name, description, local_only, from_file}`。`from_file` 表示定义在 `kb.toml` 里（否则是网页上加的） |
+| `categories` | 数组 | `{name, description, local_only, from_file, open_docs}`。`from_file` 表示定义在 `kb.toml` 里（否则是网页上加的）；`open_docs` 是这个分类里现在不是私密的文档数（已入库、待确认、已失效的）〔T86〕 |
+| `unsealed` | 对象 | `{分类名: 篇数}`：“仅本地”分类里还没标成私密的文档（分类是在 `kb.toml` 里改成仅本地的，或者改之前入库的）。没有就是 `{}`〔T86〕 |
 | `privacy_rules` | 数组 | `[privacy] rules` 原样 |
 | `scan` | 对象 | 0.6.0 起。`{enabled, rules: [{name, label}], missing: [{name, label}]}`：入库前查哪几类敏感信息；`missing` 是 `kb.toml` 显式写了 `scan_rules` 而没带上的默认规则。只读，改不了 |
 | `trash` | 对象 | `{keep_days}`：回收站保留天数，0 是关闭〔T20〕 |
@@ -1585,8 +1586,11 @@ curl -s $KB/v1/admin/tokens -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Typ
 | `pipeline` | 对象 | 只能改上面三个阈值，值要在范围内 |
 | `categories` | 数组 | 每项 `{name, description, local_only?}`：新增或覆盖一个分类。`name` 要匹配 `[a-z][a-z0-9_-]{1,30}`；`description` 必填，截到 300 字符 |
 | `trash` | 对象 | `{keep_days}`：0 到 365 的整数，0 是关闭回收站〔T20〕 |
+| `seal` | `true` | 把所有“仅本地”分类里还没标私密的文档补标上（`unsealed` 里列的那些）〔T86〕 |
 
-返回：同 `GET /v1/admin/settings`（改完之后的）。
+一个分类从不是“仅本地”改成“仅本地”时，里面已有的文档跟着标成私密（头部和状态库都改，普通检索目录里的副本删掉，随后自动同步在私密那一套里重新生成）。只变严：取消“仅本地”不会把文档改回普通。
+
+返回：同 `GET /v1/admin/settings`（改完之后的），多一个 `sealed: {分类名: 标了几篇}`。
 错误：400 `不能在网页上修改 <键>`、`<键> 的值不合法`、`<键> 要在 <下限> 到 <上限> 之间`、`分类名 ... 不合法：...`、`分类 ... 需要一句说明...`、`categories 的每一项应该是对象`、`回收站保留天数要是整数`、`回收站保留天数要在 0 到 365 之间（0 是关闭回收站）`；403 没有 `allow_private` 的令牌想把“仅本地”的分类改成可外发。
 
 ```bash
@@ -2263,7 +2267,7 @@ kb remind --done 4e9a1c07
 |---|---|---|
 | `status` | | 有没有保险箱、多少条、公钥指纹（和扩展里显示的算法相同）；客户端还说和本机记下的公钥是不是一致（T60） |
 | `init` | | 设主密码（至少 8 位），显示恢复码（只显示一次） |
-| `add` | `<标签> [内容 \| -]` | 存一条。不写内容会提示输入（不回显），`-` 从标准输入读。不用输主密码（只用公钥加密）。客户端先拿中心机给的公钥和本机记下的比：对不上时要求输主密码，解锁后用账户密钥加密（T60） |
+| `add` | `<名称> [内容 \| -]` | 存一条。不写内容会提示输入（不回显），`-` 从标准输入读。不用输主密码（只用公钥加密）。客户端先拿中心机给的公钥和本机记下的比：对不上时要求输主密码，解锁后用账户密钥加密（T60） |
 | `list` | `[关键词...]` | 按标签找 |
 | `show` | `<id>` | 输主密码，解密并打印 |
 | `rm` | `<id>...` | 删除 |

@@ -314,9 +314,8 @@ def check_library(cfg: Config, rep: Report) -> None:
 
     store = Store(cfg.path("state"))
     counts = store.counts()
-    names = {"archived": "已入库", "review": "待确认", "failed": "失败", "blocked_private": "私密未处理", "gone": "已失效",
-             "rejected": "已丢弃", "blocked_sensitive": "含敏感信息待处理", "removed": "已删除"}
-    rep.ok("入库状态：" + (" · ".join(f"{names.get(k, k)} {v}" for k, v in sorted(counts.items())) or "还没有文档"))
+    from .store import status_label                            # 各处用同一套状态叫法（T85）
+    rep.ok("入库状态：" + (" · ".join(f"{status_label(k)} {v}" for k, v in sorted(counts.items())) or "还没有文档"))
     lib = [f for f in cfg.path("library").rglob("*.md")] if cfg.path("library").is_dir() else []
     if lib:
         from . import tags as tagmod
@@ -628,6 +627,15 @@ def check_layers(cfg: Config, rep: Report, full: bool = False, sample: int = 50)
     if full:                                                                   # 9：文件和状态库逐项对账（T80）
         from . import fix
         issues, files = fix.audit(cfg, store, missing_archived=False)
+        open_docs: dict[str, int] = {}                                         # “仅本地”分类里没标私密的：一个分类说一句，不一篇一行
+        for i in issues:
+            if i.kind == "local_only":
+                cat = i.msg.split(" ")[1]
+                open_docs[cat] = open_docs.get(cat, 0) + 1
+        for cat, n in open_docs.items():
+            rep.bad(f"分类 {cat} 是“仅本地”，里面有 {n} 篇还没有标成私密（分类改成仅本地之前入库的）：它们还在普通检索里，没有私密权限的令牌也看得到",
+                    "kb doctor --fix 会把它们标成私密，然后运行 kb sync")
+        issues = [i for i in issues if i.kind != "local_only"]
         for i in issues[:20]:
             rep.bad(f"{i.where}：{i.msg}", fix.HINT if i.fix else i.advice)
         rep.fail += max(0, len(issues) - 20)

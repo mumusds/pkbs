@@ -210,7 +210,7 @@ def format_text(res: dict[str, Any]) -> str:
     p = res.get("pending")
     if p is not None:
         n = p["review"] + p["failed"] + p["held"]
-        lines.append(f"等你处理 {n} 条" + (f"：{p['review']} 待确认、{p['failed']} 失败、{p['held']} 拦下" if n else ""))
+        lines.append(f"待处理 {n} 条" + (f"：{p['review']} 待确认、{p['failed']} 失败、{p['held']} 已拦下" if n else ""))
     if a["tags"]:
         lines.append("常用标签：" + "、".join(f"{t['name']} {t['count']}" for t in a["tags"]))
     if l["oldest"]:

@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 from . import sensitive
 from .config import Config
+from .store import STATUS_LABEL as _STATUS_TEXT       # 各处用同一套状态叫法（T85）
 
 HINT = "运行 kb doctor --fix 可以自动处理"
 SHOW = 20                                   # 同一类改动最多逐条列这么多，后面的合成一句
@@ -143,8 +144,6 @@ class Issue:
 
 _LIVE = ("archived", "review", "blocked_sensitive", "gone")
 _DELETED = ("removed", "rejected")
-_STATUS_TEXT = {"archived": "已入库", "review": "待确认", "blocked_sensitive": "被拦下", "gone": "原链接失效", "removed": "已删除",
-                "rejected": "已丢弃", "failed": "失败", "blocked_private": "私密未处理"}
 
 
 def _guess_key(meta: dict[str, Any], item_id: str) -> str:
@@ -234,6 +233,12 @@ def audit(cfg: Config, store: Any, missing_archived: bool = True) -> tuple[list[
                 elif (row["category"] or "") != folder:
                     out.append(Issue("category", rel, f"分类不一样：文件在 {folder}/，状态库是 {row['category'] or '（空）'}",
                                      fix=lambda doc_id=doc_id, folder=folder: store.patch(doc_id, category=folder)))
+            here = folder if in_lib else str(row["category"] or meta.get("category") or "")
+            if cfg.local_only(here) and not head_private and row["privacy"] != "local" and row["status"] in _LIVE:
+                def seal(doc_id=doc_id) -> None:                      # 分类改成“仅本地”之前入库的：补标上（T86）
+                    from .manage import seal_doc
+                    seal_doc(cfg, store, doc_id)
+                out.append(Issue("local_only", rel, f"分类 {here} 是“仅本地”，这篇还没有标成私密（分类改成仅本地之前入库的）", fix=seal))
             if head_private != (row["privacy"] == "local"):
                 def private(doc_id=doc_id, path=path) -> None:        # 两边不一样：一律取私密
                     update_frontmatter(path, {"privacy": "local"})

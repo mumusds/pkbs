@@ -37,6 +37,7 @@ from . import trash
 from .manage import approve_item, edit_item, move_item, release_item, remove_item
 from .pipeline import read_frontmatter
 from .search import KBError
+from .store import status_label
 
 ITEM_KEYS = ("id", "status", "title", "category", "privacy", "kind", "source_key", "doc_path", "reasons", "error",
              "added_at", "updated_at")
@@ -100,7 +101,7 @@ def inbox_act(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, 
         app.schedule_sync()
     label = {"archived": "已入库", "review": "已转入待确认", "unchanged": "库里已经有同样的内容", "duplicate": "库里已经有同样的内容",
              "blocked_sensitive": "含敏感信息，已拦下，在待处理里决定怎么办", "blocked_private": "私密内容，本地模型不可用，草稿留着"}
-    return {"id": res.get("id"), "status": res.get("status"), "message": label.get(res.get("status"), str(res.get("status")))}
+    return {"id": res.get("id"), "status": res.get("status"), "message": label.get(res.get("status")) or status_label(res.get("status"))}
 
 
 def _model(c: dict | None) -> dict[str, Any] | None:
@@ -419,10 +420,19 @@ def settings_get(app: Any) -> dict[str, Any]:
     cfg: Config = app.cfg
     cats = [{"name": n, "description": c.get("description", ""), "local_only": bool(c.get("local_only")),
              "from_file": n in cfg.file_categories} for n, c in cfg.categories.items()]
+    from .manage import unsealed
+    count: dict[str, int] = {}                    # 每个分类里现在有几篇不是私密的：把分类改成“仅本地”之前，网页拿它说清楚会动多少篇（T86）
+    for r in app.store.list():
+        if r["status"] in ("archived", "review", "gone") and r["doc_path"] and r["privacy"] != "local" and r["category"]:
+            count[r["category"]] = count.get(r["category"], 0) + 1
+    for c in cats:
+        c["open_docs"] = count.get(c["name"], 0)
+    left = unsealed(cfg, app.store)
     return {"pipeline": {k: cfg["pipeline"][k] for k in THRESHOLDS}, "categories": cats,
             "privacy_rules": cfg["privacy"].get("rules") or [], "scan": _scan_settings(cfg),
             "trash": {"keep_days": trash.keep_days(cfg)},
             "models": {"external": _model(cfg.llm("external")), "local": _model(cfg.llm("local"))},
+            "unsealed": left,                     # “仅本地”分类里还没标私密的（改了 kb.toml 而不是在网页上改的）
             "config_file": str(cfg.file), "overlay_file": str(cfg.overlay_file)}
 
 
@@ -451,6 +461,7 @@ def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[st
         if not 0 <= days <= 365:
             raise KBError("回收站保留天数要在 0 到 365 之间（0 是关闭回收站）")
         overlay["trash"] = {"keep_days": days}
+    newly: set[str] = set()                       # 这次改成“仅本地”的分类：里面已有的文档跟着标成私密（T86）
     if isinstance(body.get("categories"), list):
         cats = dict(overlay.get("categories") or {})
         for c in body["categories"]:
@@ -466,12 +477,24 @@ def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[st
             if was.get("local_only") and not c.get("local_only") and not who["allow_private"]:
                 raise KBError(f"分类 {name} 现在是“仅本地模型处理”。取消它会让里面的内容可以外发，当前令牌没有私密权限，不能改", 403)
             cats[name] = {"description": desc, "local_only": bool(c.get("local_only"))}
+            if c.get("local_only") and not was.get("local_only"):
+                newly.add(name)
         overlay["categories"] = cats
     cfg.save_overlay(overlay)
     app.cfg = Config(cfg.file)                    # 重新读取，后续请求立即生效
     from . import tags as tagmod
     tagmod.drop_adopted(app.cfg, app.store)       # 采纳了的分类建议（分类表里有了同名分类）从队列里去掉
-    return settings_get(app)
+    sealed: dict[str, int] = {}
+    if body.get("seal") is True:                  # 网页上“把以前的也标成私密”：不限这次改的分类，kb.toml 里改的也一起补
+        newly = None
+    if newly is None or newly:
+        from .manage import seal_local_only
+        with app.writing():
+            sealed = seal_local_only(app.cfg, app.store, newly)
+        if sealed:
+            _reindex(app)                         # 马上从普通索引里撤掉；私密那一套由随后的同步生成
+            app.schedule_sync()
+    return {**settings_get(app), "sealed": sealed}
 
 
 def tokens_get(app: Any) -> dict[str, Any]:

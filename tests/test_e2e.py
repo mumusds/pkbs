@@ -775,7 +775,7 @@ class BrowseE2E(HomeCase):
         self.assertEqual((out["rankStray"], out["linkStray"]), ([], []))           # 没有按钮时不能漏出一个 "null"
         self.assertEqual(out["rankByAdded"], ["someone/nostars", "reviewdog/reviewdog", "astral-sh/uv"])
         self.assertEqual(out["rankFiltered"], ["reviewdog/reviewdog"])
-        self.assertIn("6 个网址 · 在标题、网址、说明和标签里找“评审”", out["linkTitle"])
+        self.assertIn("6 个网址 · 在标题、网址、备注和标签里找“评审”", out["linkTitle"])
         rows = {r[0]: r for r in out["linkRows"]}
         self.assertEqual(rows["Conventional Comments"][1:5], ["https://conventionalcomments.org/", "_blank", "noopener noreferrer", "conventionalcomments.org"])
         self.assertEqual(rows["reviewdog 书签"][5], "网址：代码评审|已入库")              # 书签那一行留着，并标出这个网址也入库了
@@ -911,7 +911,7 @@ class ReviewE2E(HomeCase):
         self.assertIn("这一周存了什么，哪些还没看", out["menu"])
         self.assertRegex(a["title"], r"^最近 7 天 · \d+ 月 \d+ 日 – \d+ 月 \d+ 日7 天30 天$")
         self.assertEqual(a["seg"], [["7 天", "true"], ["30 天", "false"]])
-        self.assertEqual(a["cards"], [["added", "存入", "4", ""], ["later", "待看还没看", "2", "这周看完 1 篇"], ["pending", "等你处理", "2", "1 待确认 · 1 失败"]])
+        self.assertEqual(a["cards"], [["added", "存入", "4", ""], ["later", "待看还没看", "2", "这周看完 1 篇"], ["pending", "待处理", "2", "1 待确认 · 1 失败"]])
         self.assertEqual(a["spark"], 7)
         self.assertRegex(a["sparkLabel"], r"^每天存入：(\d+、){6}\d+$")
         self.assertEqual(sum(map(int, a["sparkLabel"].split("：")[1].split("、"))), 4)
@@ -1684,6 +1684,21 @@ class PolishE2E(HomeCase):
         self.assertIn("关闭回收站？", out["trashAsk"])
         self.assertNotEqual(out["trashDays"], 0)
         self.assertEqual(out["segPressed"], 1)
+
+    def test_t86(self):
+        d = self.upload("a.md", self.doc("开发笔记"), category="dev")[1]["results"][0]
+        self.assertEqual((d["status"], self.store.get(d["id"])["privacy"]), ("archived", "external"))
+        with mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t86", as_="admin", cat="dev")
+        self.assertIn("把“dev”设成仅本地？", out["ask"])
+        self.assertIn("里面已有的 1 篇会一起标成私密", out["ask"])
+        self.assertIn("改不回来", out["ask"])
+        self.assertIn("1 篇已标成私密", out["toast"])
+        self.assertEqual(out["warnLeft"], 0)
+        self.assertEqual(self.store.get(d["id"])["privacy"], "local")
+        self.assertTrue(self.app.cfg.local_only("dev"))
+        self.assertIn("管理", out["who"])
+        self.assertNotIn("管理员", out["who"])
 
 
 class AdminE2E(HomeCase):

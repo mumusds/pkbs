@@ -1686,6 +1686,11 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
     if cfg.has_local_only() and not cfg.llm("local"):
         print("  警告：分类表里有“仅本地模型处理”的分类，但没有配置本地模型。"
               "提交到这些分类的内容会停在“私密未处理”；未指明分类的内容会先发给外部模型分类。")
+    from .manage import unsealed
+    left = unsealed(cfg, app.store)
+    if left:
+        print(f"  警告：“仅本地”分类里有 {sum(left.values())} 篇还没有标成私密（{'、'.join(left)}；分类改成仅本地之前入库的），"
+              "它们还在普通检索里。在后台“分类”页点“标成私密”，或者运行 kb doctor --fix。")
     threading.Thread(target=app.worker, daemon=True, name="kb-queue").start()
     httpd = Server((host, port), make_handler(app), int(app.scfg.get("max_connections", 128)))
     httpd.daemon_threads = True

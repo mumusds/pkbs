@@ -65,7 +65,7 @@ function show() {
 function draw() {
   const q = $('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rows = items.filter(it => q.every(w => it.label.toLowerCase().includes(w)));
-  $('list').replaceChildren(...(rows.length ? rows.map(row) : [el('p', { class: 'help pad' }, items.length ? '没有这个标签。' : '保险箱是空的。')]));
+  $('list').replaceChildren(...(rows.length ? rows.map(row) : [el('p', { class: 'help pad' }, items.length ? '没有这个名称的。' : '保险箱是空的。')]));
 }
 function row(it) {
   const body = el('div', { class: 'vbody', hidden: true });
@@ -80,7 +80,7 @@ function row(it) {
       body.replaceChildren(ta, el('div', { class: 'row' },
         el('button', { class: 'btn sm', type: 'button', onclick: async () => { await navigator.clipboard.writeText(ta.value); msg('已复制。用完记得清掉剪贴板。', 'ok'); } }, '复制'),
         el('button', { class: 'btn sm', type: 'button', onclick: () => run(async () => { await api('POST', '/items/' + it.id, await Vault.encrypt(keys, it.id, ta.value)); msg('已保存。', 'ok'); }) }, '保存修改'),
-        el('button', { class: 'btn sm ghost', type: 'button', onclick: () => run(async () => { const l = prompt('新的标签（明文）', it.label); if (l && l.trim()) { await api('POST', '/items/' + it.id, { label: l.trim() }); await load(); } }) }, '改标签'),
+        el('button', { class: 'btn sm ghost', type: 'button', onclick: () => run(async () => { const l = prompt('新的名称（明文）', it.label); if (l && l.trim()) { await api('POST', '/items/' + it.id, { label: l.trim() }); await load(); } }) }, '改名称'),
         el('span', { class: 'spacer' }),
         el('button', { class: 'btn sm ghost danger', type: 'button', onclick: () => run(async () => { if (confirm(`删除“${it.label}”？不能恢复。`)) { await api('DELETE', '/items/' + it.id); await load(); } }) }, '删除')));
       body.hidden = false;
@@ -135,7 +135,7 @@ $('lock').addEventListener('click', lock);
 $('q').addEventListener('input', draw);
 $('add').addEventListener('submit', e => { e.preventDefault(); run(async () => {
   const label = $('label').value.trim(), text = $('text').value.replace(/\s+$/, '');
-  if (!label || !text) throw new Error('标签和内容都要写');
+  if (!label || !text) throw new Error('名称和内容都要写');
   const id = Vault.newId();
   // 解锁了就用账户密钥包（服务器伪造不了）；没解锁用公钥，先和这台设备记下的比
   if (swapped()) throw new Error('中心机给的公钥和这台设备记下的不一样，可能被人换过。先解锁再存：解锁后用你自己的密钥加密。');

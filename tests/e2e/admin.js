@@ -37,6 +37,24 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T86：把分类改成“仅本地”——先说会动多少篇，确认后里面已有的文档标成私密；T85：头像菜单里的权限叫法 */
+  async t86(page, job) {
+    const out = {};
+    await go(page, job, '/cats', '.table.mid tbody tr');
+    const at = await page.evaluate(cat => [...document.querySelectorAll('.table.mid tbody tr')].findIndex(tr => tr.querySelector('input[aria-label="分类的名字"]').value === cat), job.cat);
+    await page.locator('.table.mid tbody tr').nth(at).locator('input[type=checkbox]').check();
+    await page.click('.card:has(.table.mid) .btn.primary');
+    await page.waitForSelector('.dialog');
+    out.ask = await page.textContent('.dialog');
+    await page.click('.dialog .btn.danger');
+    await page.waitForSelector('.toast');
+    out.toast = await page.textContent('.toast');
+    await page.waitForSelector('.table.mid tbody tr');
+    out.warnLeft = await page.locator('.banner.warn').count();
+    await page.click('.avatar');
+    out.who = await page.textContent('.amenu .who');
+    return out;
+  },
   /* T84：正文里的编号和引用、出错的提示能关、写了一大段再按 Esc 先问、对话框开着时 Ctrl+I 不动输入框、
      添加到一半失败内容不丢且重试用同一个键、回收站天数改小先问 */
   async t84(page, job) {

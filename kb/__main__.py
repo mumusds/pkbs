@@ -120,7 +120,7 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
                 print(f"{head} {res['source']}: {res.get('error')}", file=sys.stderr)
             else:
                 note = f"（与 {res['of']} 相同）" if res.get("of") else ("（私密）" if res.get("private") else "")
-                note += "（已合并新的标签和说明）" if res.get("merged") else ""
+                note += "（已合并新的标签和备注）" if res.get("merged") else ""
                 print(f"{head} {res['source']}{note}")
                 for r in res.get("reasons") or []:
                     print(f"        - {r}")
@@ -284,7 +284,7 @@ def cmd_approve(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     from .manage import approve_item
     res = approve_item(cfg, store, args.id, args.category, args.reject, args.keep_suspicious)
     if res.get("removed"):
-        print(f"已移除 {res['removed']} 个疑似注入段落")
+        print(f"已去掉 {res['removed']} 个疑似注入段落")
     print(res["message"] + (f"（kb trash restore {res['id']}）" if res.get("trashed") else ""))
     return 0
 
@@ -1154,7 +1154,7 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
             print(f"{r['id']}  {time.strftime('%Y-%m-%d', time.localtime(r['updated_at']))}  {r['label']}")
     elif act == "add":
         if not args.args:
-            raise KBError("用法：kb vault add <标签> [内容 | -]；不写内容会提示输入（不回显），- 表示从标准输入读")
+            raise KBError("用法：kb vault add <名称> [内容 | -]；不写内容会提示输入（不回显），- 表示从标准输入读")
         label, rest = args.args[0], args.args[1:]
         text = sys.stdin.read() if rest == ["-"] else " ".join(rest) if rest else getpass.getpass("内容（不回显，一行）：")
         if not text.strip():
@@ -1511,7 +1511,7 @@ def _parser_quick(sub: Any) -> None:
     lk = sub.add_parser("link", help="只收藏网址本身（书签），不抓全文：网址、网址清单文件或浏览器导出的书签文件")
     lk.add_argument("sources", nargs="+")
     lk.add_argument("--topic", help="归到哪个主题（默认“未分组”；书签文件按文件夹分）")
-    lk.add_argument("--note", help="说明（只对直接写的网址有效）")
+    lk.add_argument("--note", help="备注（只对直接写的网址有效）")
     lk.add_argument("--tags", help="给这些网址加标签，逗号分隔；也可以直接写成一段文字：kb link \"rag 评测 https://…\"")
     lk.add_argument("--describe", action="store_true",
                     help="让模型给新收藏的网址写一句简介和几个标签（一次最多 20 条；默认不生成）")
@@ -1583,7 +1583,7 @@ def _parser_browse(sub: Any) -> None:
     rp.add_argument("--category", help="只看这个分类")
     rp.add_argument("--lang", help="只看这种主要语言")
     lk = sub.add_parser("links", help="网址逐条查找：kb links [词…] --domain github.com")
-    lk.add_argument("words", nargs="*", help="只要带这些词的（标题、网址、说明、简介、标签、主题；多个词是“且”）")
+    lk.add_argument("words", nargs="*", help="只要带这些词的（标题、网址、备注、简介、标签、主题；多个词是“且”）")
     lk.add_argument("--domain", help="只要这个网站的（含子域名）")
     for p_ in (rp, lk):
         p_.add_argument("-n", type=int, default=50, help="最多列出多少条")
