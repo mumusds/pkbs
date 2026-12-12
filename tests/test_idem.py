@@ -193,4 +193,4 @@ class ClientTest(ServerCase):
             with self.assertRaises(KBError) as cm:                            # 不认键的接口：超时不重发
                 client.call(self.cfg, "POST", "/v1/find", {"query": "x"})
             time.sleep(1.2)
-        self.assertEqual((cm.exception.code, len(seen), seen[0][1]), (503, 1, None))
+        self.assertEqual((cm.exception.code, len(seen), seen[0][1]), (504, 1, None))   # 等不到回答是 504“可能还在处理”，不是“连不上”

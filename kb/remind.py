@@ -307,6 +307,18 @@ def create(store: Store, text: str, due: float | None = None, recur: str | None 
     return view(store.reminder_get(rid))
 
 
+def _when(value: Any) -> float:
+    """请求里给的时间（秒）。不是数、无穷大、2100 年以后的都拒绝：以前 act 不查，一个 inf 写进库，
+    提醒列表的 JSON 里出现 Infinity，所有设备的提醒页都打不开（T84）。"""
+    try:
+        when = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise KBError("时间不对") from None
+    if not 0 < when < 4102444800:               # 2100 年以前；NaN 两头的比较都是假
+        raise KBError("时间不对")
+    return when
+
+
 def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | None = None, text: str | None = None) -> dict[str, Any]:
     r = store.reminder_get(rid)
     if not r:
@@ -325,15 +337,17 @@ def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | No
         store.reminder_update(r["id"], status="todo", done_at=None)
         msg = "已恢复"
     elif action == "snooze":
-        when = float(due) if due else time.time() + max(1.0, float(minutes or 60)) * 60
+        when = _when(due) if due else _when(time.time() + max(1.0, min(float(minutes or 60), 5256000.0)) * 60)
         store.reminder_update(r["id"], status="todo", due_at=when, notified_at=None)
         msg = f"已推迟到 {fmt(when)}"
     elif action == "edit":
         f: dict[str, Any] = {}
+        if text is not None and not isinstance(text, str):
+            raise KBError("text 应该是一段文字")
         if text is not None and text.strip():
             f["text"] = text.strip()[:500]
         if due:
-            f.update(due_at=float(due), notified_at=None)
+            f.update(due_at=_when(due), notified_at=None)
         if not f:
             raise KBError("没有要修改的内容")
         store.reminder_update(r["id"], **f)

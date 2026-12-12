@@ -135,6 +135,8 @@ def handle(msg: Any, backend: Backend) -> dict[str, Any] | None:
     mid, method, params = msg.get("id"), msg["method"], msg.get("params") or {}
     if "id" not in msg:
         return None
+    if not isinstance(params, dict):            # 规范允许数组，这里的方法都按名字取参数：说清楚，不让进程带着栈退出
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "Invalid params: params 应该是一个对象"}}
 
     def ok(result: dict[str, Any]) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": mid, "result": result}

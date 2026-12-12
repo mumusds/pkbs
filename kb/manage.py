@@ -180,7 +180,11 @@ def release_item(cfg: Config, store: Store, item_id: str, action: str, by: str =
     res = process_source(cfg, store, key[5:] if is_file else key, opts)
     label = {"archived": "已入库", "review": "已转入待确认", "blocked_private": "已转为私密，但没有可用的本地模型，暂未处理"}
     extra = {"local": "（按私密处理）", "redact": "（已打码）", "allow": ""}[action]
-    res["message"] = f"{label.get(res['status'], res['status'])}{extra}"
+    if res["status"] in ("failed", "gone", "blocked_sensitive"):      # 没放行成：条目和草稿都还在，说原因和下一步
+        why = res.get("error") or "；".join(res.get("reasons") or []) or status_label(res["status"])
+        res["message"] = f"没有放行成功：{why}。条目还在“已拦下”里，可以再试一次"
+    else:
+        res["message"] = f"{label.get(res['status'], status_label(res['status']))}{extra}"
     return res
 
 
@@ -259,6 +263,11 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
 def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None, note: str | None = None,
               tags: list[str] | None = None, body: str | None = None) -> dict[str, Any]:
     """改标题、备注、标签或正文。改了正文的文档算用户确认过（trust: own），下一次同步会重新生成流程卡。"""
+    for name, value in (("title", title), ("note", note), ("body", body)):
+        if value is not None and not isinstance(value, str):
+            raise KBError(f"{name} 应该是文字")
+    if tags is not None and not isinstance(tags, (list, tuple)):
+        raise KBError("tags 应该是数组或逗号分隔的文字")
     r = _one(store, item_id)
     if r["status"] not in ("archived", "review") or not r["doc_path"]:
         raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”，没有可以修改的文档", 409)

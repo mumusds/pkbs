@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -73,7 +75,7 @@ def _init_mirror(args: argparse.Namespace, root: Path, toml: Path) -> int:
         return 1
     print("  " + res["message"])
     print("\n接下来：")
-    print(f"  1. cd {root} && kb pull          # 生成向量（语义检索用；只用关键词查找可以跳过）")
+    print(f"  1. cd {shlex.quote(str(root))} && kb pull          # 生成向量（语义检索用；只用关键词查找可以跳过）")
     print("  2. kb find <词>                  # 查本机副本，断网也能用；kb pull 更新")
     if hub:
         print("  3. 入库要经过中心机：在中心机上 kb token add <设备名> --scope write，这台机器上 export KB_TOKEN=<令牌>")
@@ -103,7 +105,7 @@ def run(args: argparse.Namespace) -> int:
         print("\n接下来：")
         print("  1. 在中心机上运行 kb token add <这台设备的名字> --scope write，得到令牌")
         print("  2. 在这台机器上设置环境变量：export KB_TOKEN=<令牌>（写进 shell 的启动文件）")
-        print(f"  3. cd {root} && kb doctor      # 检查能否连上中心机")
+        print(f"  3. cd {shlex.quote(str(root))} && kb doctor      # 检查能否连上中心机")
         return 0
 
     if not (SRC / "kb.toml").is_file():
@@ -112,8 +114,9 @@ def run(args: argparse.Namespace) -> int:
     new_config = not toml.exists()
     text = (SRC / "kb.toml").read_text(encoding="utf-8") if new_config else toml.read_text(encoding="utf-8")
     if args.local_model:
-        block = (f'api          = "ollama"\nbase_url     = "{args.local_url.rstrip("/")}"\napi_key_env  = ""\n'
-                 f'model        = "{args.local_model}"\nvision_model = "{args.local_model}"\n')
+        q = lambda v: json.dumps(v, ensure_ascii=False)      # noqa: E731  带引号、反斜杠的值也写成合法的 TOML 字符串
+        block = (f'api          = "ollama"\nbase_url     = {q(args.local_url.rstrip("/"))}\napi_key_env  = ""\n'
+                 f'model        = {q(args.local_model)}\nvision_model = {q(args.local_model)}\n')
         text, n = re.subn(r'(?m)^base_url     = ""\napi_key_env  = ""\nmodel        = ""\nvision_model = ""\n',
                           lambda m: block, text, count=1)
         if n and not new_config:
@@ -158,7 +161,12 @@ def run(args: argparse.Namespace) -> int:
             print(f"  QMD：集合 {coll} → {cfg['paths'][key]}/" + ("" if rc == 0 else f"  [失败] {out[-200:]}"))
 
     if args.admin_token:
-        from .server import new_token
+        from .server import check_token_name, new_token
+        try:
+            check_token_name(args.admin_token)
+        except Exception as e:                  # 名字里有不收的字符：说清楚，别的照常建好
+            print(f"  [错误] 没有生成管理令牌：{e}")
+            return 1
         from .store import Store
         store = Store(cfg.path("state"))
         if any(t["name"] == args.admin_token for t in store.token_list()):
@@ -183,6 +191,6 @@ def run(args: argparse.Namespace) -> int:
         print(f"  {step}. 分类表里有“仅本地”分类：安装 Ollama 并 ollama pull qwen3.5:9b，"
               "然后重新运行 kb init --local-model qwen3.5:9b，或手动填写 [llm.local]")
         step += 1
-    print(f"  {step}. cd {root} && kb doctor      # 逐项检查")
+    print(f"  {step}. cd {shlex.quote(str(root))} && kb doctor      # 逐项检查")
     print(f"  {step + 1}. kb add <网址或文件>，然后 kb sync；多机或网页使用：kb serve")
     return 0

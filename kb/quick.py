@@ -21,7 +21,7 @@ from typing import Any
 from . import convert, linklist
 from . import tags as tagmod
 from .config import Config
-from .pipeline import read_frontmatter, render_doc, slugify, write_atomic
+from .pipeline import outside_lock, read_frontmatter, render_doc, slugify, write_atomic
 from .search import KBError
 from .store import Store
 
@@ -236,6 +236,14 @@ def save_links(cfg: Config, store: Store, links: list[Link], topic: str = "", fe
     new: list[dict[str, str]] = []            # 这次新增的链接：要不要补写简介由调用方决定（enrich_link）
     budget = 10 if fetch_titles else 0
     index = tagmod.load_index(cfg, store, fresh=True) if any(ln.tags for ln in links) else None
+    # 取标题要联网（每个最多 8 秒）：先在写入锁外面取好（T84；以前拿着锁取，十个慢网站能把别的写操作卡一分多钟）。
+    # 放在读“网址”文档之前：让出锁的这段时间里别人改了那篇文档，下面读到的就是改过的。
+    fetched: dict[str, tuple[str, str]] = {}
+    if budget:
+        with outside_lock():
+            for ln in [x for items in groups.values() for x in items if not x.title][:budget]:
+                if ln.url not in fetched:
+                    fetched[ln.url] = _page_info(cfg, ln.url)
     for name, items in groups.items():
         doc_id = hashlib.sha256(("links:" + name).encode()).hexdigest()[:10]
         out = cfg.path("library") / LINKS_CATEGORY / f"{slugify(name)}-{doc_id[:6]}.md"
@@ -252,7 +260,7 @@ def save_links(cfg: Config, store: Store, links: list[Link], topic: str = "", fe
             label, desc = ln.title, ln.description
             if not label and budget > 0:
                 budget -= 1
-                label, found = _page_info(cfg, ln.url)
+                label, found = fetched.get(ln.url) or _page_info(cfg, ln.url)
                 desc = desc or found
             icon = ln.icon.strip()[:500]
             icon = icon if re.fullmatch(r"https?://[^\s<>\"']+", icon) and "--" not in icon else ""
@@ -361,6 +369,7 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     index = tagmod.load_index(cfg, store, fresh=True)
     text = "\n".join((desc, note, excerpt))
     cands = tagmod.candidates(cfg, index, text, title, external=llm.name == "external",
+                              hidden=store.private_ids() if llm.name == "external" else (),
                               limit=int(cfg["tags"].get("max_candidates") or 40))
     user = ("【已有标签】\n" + "、".join(n for n, _ in cands) + "\n\n" if cands else "")
     user += f"【网址】{url}\n"

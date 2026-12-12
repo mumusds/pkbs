@@ -134,7 +134,8 @@ def lex(cfg: Config, text: str, coll: str, n: int, flt: dict | None, timeout: fl
 
 def query(cfg: Config, text: str, coll: str, n: int, flt: dict | None, *, rerank: bool, timeout: float,
           kinds: tuple[str, ...] = ("lex", "vec")) -> list[dict] | None:
-    """用后台进程做一次“关键词 + 向量”的混合检索。后台进程不在或出错时返回 None，由调用方退回命令行。"""
+    """用后台进程做一次“关键词 + 向量”的混合检索。后台进程不在或出错时返回 None，由调用方退回命令行。
+    超时不算“不在”：直接报 504（只问关键词的那种除外，它本来就只等 5 秒，超时照旧退回命令行）。"""
     st = info(cfg)
     if not st:
         return None
@@ -147,7 +148,11 @@ def query(cfg: Config, text: str, coll: str, n: int, flt: dict | None, *, rerank
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             rows = json.loads(r.read()).get("results")
-    except (OSError, ValueError, urllib.error.URLError):
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        if kinds != ("lex",) and (isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)):
+            # 它在，只是这一次没算完（T84）。以前当成“不在”，调用方再起一个命令行从头算一遍，同样的超时再等一次
+            from .search import KBError
+            raise KBError(f"检索超时了（等了 {int(timeout)} 秒）。换个短一点的问法，或者只用关键词找", 504) from None
         return None
     if not isinstance(rows, list):
         return None

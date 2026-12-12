@@ -64,6 +64,9 @@ def _listing(cfg: Config, with_sources: bool, dest_dir: Path) -> list[tuple[Path
 
     for rel in _members(cfg, with_sources):
         top = cfg.root / rel
+        if top.is_symlink():                    # 数据目录是一个指到别处的链接：以前不声不响地跳过，包里就没有这一块
+            raise KBError(f"{top} 是一个符号链接（指向 {os.readlink(top)}），备份不跟着链接走，这一块不会在包里。"
+                          f"把 kb.toml 的 [paths] 里这一项直接写成真实的目录，再备份")
         if not wanted(top):
             continue
         if top.is_file():
@@ -485,8 +488,15 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
     if not src.is_file():
         raise KBError(f"找不到备份文件 {src}")
     root = Path(target).expanduser().resolve()
+    if root.exists() and not root.is_dir():
+        raise KBError(f"{root} 是一个文件，不是目录。恢复要给一个目录（空的，或还不存在的）")
     if (root / "kb.toml").exists() and not force:
         raise KBError(f"{root} 里已经有一个知识库。换一个空目录，或加 --force 覆盖其中同名的文件")
+    if force:                                   # 要盖掉现有的库：先确认这份备份是好的，不然解到一半断了，原来的库也毁了
+        checked = verify(src)
+        if not checked["ok"]:
+            raise KBError("这份备份验证没过，没有动 " + str(root) + " 里的任何文件：" + "；".join(checked["problems"][:3])
+                          + "。细看：kb backup --verify " + str(src))
     try:
         tar = tarfile.open(src, "r:gz")
     except (tarfile.TarError, OSError) as e:
@@ -507,6 +517,14 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
             if not (m.isfile() or m.isdir()) or m.name.startswith(("/", "\\")) or ".." in Path(m.name).parts \
                     or (dest != root and root not in dest.parents):
                 raise KBError(f"备份里有不该出现的条目：{m.name}，已停止，没有写入任何文件")
+        clash = [m.name for m in members if m.name not in META
+                 and ((m.isfile() and os.path.lexists(root / m.name)) or (m.isdir() and os.path.lexists(root / m.name) and not (root / m.name).is_dir()))]
+        if clash and not force:                 # 目录里没有 kb.toml、但有同名的文件（自己的 AGENTS.md、.gitignore）：不声不响地换掉不行
+            raise KBError(f"{root} 里已经有 {len(clash)} 个和备份里同名的文件（{'、'.join(clash[:5])}{' 等' if len(clash) > 5 else ''}），"
+                          "没有写入任何文件。换一个空目录，或加 --force 覆盖它们")
+        blocked = [m.name for m in members if m.isfile() and (root / m.name).is_dir()]
+        if blocked:
+            raise KBError(f"{root} 里的 {blocked[0]} 是一个目录，备份里它是文件。没有写入任何文件；换一个空目录")
         root.mkdir(parents=True, exist_ok=True)
         state_name = str(manifest.get("state") or ".kb/state.db")
         for m in members:

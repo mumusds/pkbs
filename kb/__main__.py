@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, client, convert, fetch, github, linklist, search
-from .config import Config, find_config, private_dir, private_file
+from .config import Config, ConfigError, find_config, private_dir, private_file
 from .linklist import LinkList
 from .pipeline import (SUSPECT_END, SUSPECT_START, Options, merge_note, outside_lock, private_by_rule, process_source, read_frontmatter,
                        render_doc, slugify, update_frontmatter)
@@ -33,7 +33,7 @@ LABEL = {"archived": "已入库", "review": "待确认", "rejected": "已丢弃"
          "blocked_sensitive": "已拦下", "removed": "已删除"}
 TRUST_LABEL = {"own": "自己写的", "external": "外部资料"}      # 和网页上的说法一样（T41）
 # 两把互不相干的锁（见 manage.write_lock）：改文档的命令用 write，同步索引和发布镜像用 sync
-WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess", "trash"}
+WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess"}
 SYNC_CMDS = {"sync", "publish"}
 
 
@@ -83,6 +83,12 @@ def expand_sources(cfg: Config, args_sources: list[str], base: Options) -> tuple
     return list(jobs.values()), lists
 
 
+def cli_error(exc: BaseException) -> str:
+    """命令行里一条来源失败的原因。自己写的中文说明原样给；别的带上异常的类名，方便查。"""
+    from .pipeline import error_text
+    return str(exc) if isinstance(exc, (KBError, RuntimeError)) and re.search(r"[\u4e00-\u9fff]", str(exc)) else error_text(exc)
+
+
 def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], workers: int) -> dict[str, int]:
     stats: dict[str, int] = {}
 
@@ -91,7 +97,7 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
         try:
             return process_source(cfg, store, src, opts)
         except Exception as exc:  # 单个来源失败不影响其余
-            return {"source": src, "status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+            return {"source": src, "status": "failed", "error": cli_error(exc)}
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         for i, res in enumerate(pool.map(one, jobs), start=1):
@@ -332,6 +338,7 @@ def cmd_trash(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     import datetime
     from . import trash
     act = args.action or "list"
+    locked = lambda: write_lock(cfg, f"kb trash {act}", wait=300, notice=True)   # noqa: E731  只在真的动文件时拿：列出、等人输入 yes 的时候不占着
     day = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")      # noqa: E731
     if act == "list":
         if not trash.keep_days(cfg):
@@ -349,19 +356,21 @@ def cmd_trash(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         if not args.ids:
             raise KBError(f"用法：kb trash {act} <ID> [更多 ID]")
         rc = 0
-        for one in args.ids:
-            try:
-                if act == "restore":
-                    res = trash.restore(cfg, store, one)
-                    print(f"{res['message']}：{res['doc_path']}")
-                else:
-                    info = trash.purge(cfg, one)
-                    if info is None:
-                        raise KBError("回收站里没有这篇", 404)
-                    print(f"已彻底删除《{info.get('title') or one}》")
-            except KBError as e:
-                print(f"[错误] {one}：{e}", file=sys.stderr)
-                rc = 1
+        with locked():
+            for one in args.ids:
+                try:
+                    if act == "restore":
+                        res = trash.restore(cfg, store, one)
+                        # 这句话是给网页写的（kb serve 每分钟自己同步）；命令行下没有人替你同步
+                        print(f"{res['message'].replace('索引约 60 秒后更新，之后就能搜到', '运行 kb sync 之后就能搜到')}：{res['doc_path']}")
+                    else:
+                        info = trash.purge(cfg, one)
+                        if info is None:
+                            raise KBError("回收站里没有这篇", 404)
+                        print(f"已彻底删除《{info.get('title') or one}》（sources/ 里的原件没有动）")
+                except KBError as e:
+                    print(f"[错误] {one}：{e}", file=sys.stderr)
+                    rc = 1
         return rc
     cutoff = time.time() - args.older_than * 86400 if args.older_than is not None else None
     rows = [r for r in trash.entries(cfg, private=True) if cutoff is None or r["deleted_at"] < cutoff]
@@ -374,8 +383,9 @@ def cmd_trash(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         if not sys.stdin.isatty() or input(f"彻底删除这 {len(rows)} 篇？删了就找不回来了。输入 yes 继续：").strip().lower() != "yes":
             print("没有删除。确认要删就加 --yes。")
             return 1
-    n = sum(1 for r in rows if trash.purge(cfg, r["id"]))
-    print(f"已彻底删除 {n} 篇。")
+    with locked():
+        n = sum(1 for r in rows if trash.purge(cfg, r["id"]))
+    print(f"已彻底删除 {n} 篇（sources/ 里的原件没有动）。")
     return 0
 
 
@@ -771,10 +781,15 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     if not ext and not local:
         print("[错误] kb.toml 里没有可用的模型配置", file=sys.stderr)
         return 1
-    left = usage.remaining(cfg, store) if ext else None
+    from .llm import key_missing, no_key_message
+    no_key = bool(ext) and key_missing(ext)    # 公网接口却没有密钥：一个字也不发（入库那边 T73 就是这样，这里以前照发，换回一个英文的 401）
+    if no_key:
+        print(no_key_message(ext.get("api_key_env") or "").split("。")[0] + "：这次不生成新的流程卡，内容没有发给任何接口；已有的照常。"
+              "在启动 kb 的环境里设好密钥后再运行 kb sync。")
+    left = 0 if no_key else usage.remaining(cfg, store) if ext else None
     if left is not None:                       # 设了每日上限：流程卡工具最多再调用这么多次外部模型
         cmd += ["--max-calls", str(left)]
-        if left == 0:
+        if left == 0 and not no_key:
             print(f"今天的外部模型调用次数用完了（上限 {usage.limit(cfg)} 次）：这次不生成新的流程卡，已有的照常。明天再运行 kb sync。")
     report = cfg.path("state").parent / f"enrich-report-{os.getpid()}.json"
     cmd += ["--report", str(report)]
@@ -861,7 +876,8 @@ def cmd_backup(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         for p in checked["problems"]:
             print(f"  [问题] {p}")
         if not checked["ok"]:
-            print("这份备份可能恢复不出完整的库。压缩包没有删，留着供检查；修好原因后重新备份一次。")
+            print("这份备份不能放心用来恢复。换一份别的备份。" if args.verify else
+                  "这份备份可能恢复不出完整的库。压缩包没有删，留着供检查；修好原因后重新备份一次。")
         print(backup.verify_message(checked))             # 最后一行：已验证：N 个文件，M 篇文档 / 验证没过：K 个问题
         return 0 if checked["ok"] else 1
 
@@ -892,19 +908,25 @@ def cmd_backup(cfg: Config, store: Store, args: argparse.Namespace) -> int:
 def cmd_restore(args: argparse.Namespace) -> int:
     """从备份恢复到一个目录，然后重建索引。"""
     from . import backup
-    try:
+    import contextlib
+    import shlex
+    target = Path(args.dir).expanduser().resolve()
+    with contextlib.ExitStack() as held:
+        if args.force and (target / "kb.toml").is_file():      # 盖掉一个现有的库：和它上面开着的 kb serve、别的命令错开
+            try:
+                held.enter_context(write_lock(Config(target / "kb.toml"), "kb restore", wait=30, notice=True))
+            except ConfigError:
+                pass                                           # 那边的 kb.toml 读不了：反正要被换掉
         res = backup.restore(args.file, args.dir, force=args.force)
-    except KBError as e:
-        print(f"[错误] {e}", file=sys.stderr)
-        return 1
     root, m = Path(res["root"]), res["manifest"]
+    here = shlex.quote(str(root))                              # 目录名里有空格时，照抄下面的命令也能用
     print(f"已恢复 {res['files']} 个文件到 {root}（备份时间 {m.get('created_text', '?')}，"
           f"已入库 {m.get('counts', {}).get('archived', 0)} 篇" + ("" if m.get("with_sources", True) else "，不含原件") + "）")
     if args.no_index:
-        print(f"没有重建索引。之后运行：cd {root} && kb init . && kb sync")
+        print(f"没有重建索引。之后运行：cd {here} && kb init . && kb sync")
         return 0
     if not shutil.which("qmd"):
-        print(f"这台机器没有安装 qmd，索引没有重建。装好后运行：cd {root} && kb init . && kb sync")
+        print(f"这台机器没有安装 qmd，索引没有重建。装好后运行：cd {here} && kb init . && kb sync")
         return 0
     from . import initkb
     initkb.run(argparse.Namespace(dir=str(root), mirror=None, client=None, local_model=None, local_url="",
@@ -914,7 +936,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
     for step in (["qmd", "update"], ["qmd", "embed"]):
         rc = subprocess.run(step, cwd=root, env=search.qmd_env(root), capture_output=True).returncode or rc
     print("索引已重建。" if rc == 0 else "[注意] 索引重建有步骤失败，进入目录后运行 kb sync 查看原因。")
-    print(f"接下来：cd {root} && kb doctor；密钥在环境变量里，不在备份里，换了机器要重新设置。")
+    print(f"接下来：cd {here} && kb doctor；密钥在环境变量里，不在备份里，换了机器要重新设置。")
     return rc
 
 
@@ -1180,6 +1202,8 @@ def cmd_remind(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     from . import remind
     text = " ".join(args.text).strip()
     off = int(-datetime.now().astimezone().utcoffset().total_seconds() // 60)
+    if args.done and args.delete:
+        raise KBError("--done 和 --delete 一次只能用一个")
     rid = args.done or args.delete
     if cfg.remote:
         from . import client
@@ -1320,7 +1344,7 @@ def _parser_ingest(sub: Any) -> None:
     w = sub.add_parser("watch", help="监视文件夹，自动入库放进去的文件")
     w.add_argument("directory")
     _common_options(w)
-    w.add_argument("--interval", type=int, default=10, help="检查间隔秒数")
+    w.add_argument("--interval", type=_at_least(1), default=10, help="检查间隔秒数")
     w.add_argument("--settle", type=int, default=3, help="文件最后修改后等待多少秒再处理")
     w.add_argument("--once", action="store_true", help="只扫描一次后退出")
     w.add_argument("--workers", type=int, default=4)
@@ -1331,7 +1355,7 @@ def _parser_ingest(sub: Any) -> None:
     rf.add_argument("--type", choices=["repo", "web", "all"], default="repo",
                     help="repo：GitHub 项目的星标数、最近提交时间、归档状态；web：网页正文有没有变化、原链接是否失效")
     rf.add_argument("--full", action="store_true", help="repo：连 README 一起重新抓取并重新分析")
-    rf.add_argument("--older-than", type=float, metavar="天数", help="web：只检查这么多天没检查过的网页（默认 30）")
+    rf.add_argument("--older-than", type=_at_least(0, float), metavar="天数", help="web：只检查这么多天没检查过的网页（默认 30）")
     rf.add_argument("--limit", type=int, metavar="N", help="web：一次最多检查多少个，最久没检查的优先（默认 50，0 不限）")
     rf.set_defaults(fn=cmd_refresh)
 
@@ -1366,7 +1390,7 @@ def _parser_manage(sub: Any) -> None:
     tr = sub.add_parser("trash", help="回收站：列出、放回去、彻底删除。kb trash | kb trash restore <ID> | kb trash purge <ID> | kb trash empty")
     tr.add_argument("action", nargs="?", choices=["list", "restore", "purge", "empty"], help="不写就是 list")
     tr.add_argument("ids", nargs="*", help="restore、purge 用：条目 ID（10 位）")
-    tr.add_argument("--older-than", type=float, metavar="天数", help="empty 用：只清删除超过这么多天的")
+    tr.add_argument("--older-than", type=_at_least(0, float), metavar="天数", help="empty 用：只清删除超过这么多天的")
     tr.add_argument("--yes", action="store_true", help="empty 用：不询问，直接清")
     tr.add_argument("--json", action="store_true", help="list 用")
     tr.set_defaults(fn=cmd_trash)
@@ -1464,7 +1488,7 @@ def _parser_service(sub: Any) -> None:
     dr.set_defaults(fn=cmd_doctor)
     bk = sub.add_parser("backup", help="备份：把文档、原件、状态库和配置打成一个压缩包")
     bk.add_argument("--out", metavar="目录", help="备份放在哪里（默认 kb.toml 的 [backup] dir，没设就是知识库目录下的 backups/）")
-    bk.add_argument("--keep", type=int, metavar="N", help="只留最近 N 份（默认 7，0 不清理）")
+    bk.add_argument("--keep", type=_at_least(0), metavar="N", help="只留最近 N 份（默认 7，0 不清理）")
     bk.add_argument("--no-sources", action="store_true", help="不含 sources/ 里留存的原件（备份小很多，但恢复后无法重新处理）")
     bk.add_argument("--no-verify", action="store_true", help="写完后不验证（默认会验证这个包能不能用来恢复）")
     bk.add_argument("--verify", metavar="文件", help="不做备份，只验证一个已有的备份包")
@@ -1609,6 +1633,19 @@ def _parser_browse(sub: Any) -> None:
     sub.add_parser("sync", help="生成流程卡并更新 QMD 索引").set_defaults(fn=cmd_sync)
 
 
+def _at_least(low: float, kind: type = int):
+    """命令行里的数字参数：小于 low 的当场拒绝，不带着一个没意义的值往下跑。"""
+    def parse(text: str):
+        try:
+            v = kind(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"要写一个数字，现在是 {text!r}") from None
+        if v < low:
+            raise argparse.ArgumentTypeError(f"不能小于 {low}，现在是 {text}")
+        return v
+    return parse
+
+
 def build_parser() -> argparse.ArgumentParser:
     """命令行的全部子命令和选项。tests/test_docs.py 拿它核对文档里写的选项（T57）。"""
     ap = argparse.ArgumentParser(prog="kb", description="个人知识库：采集、清洗、分类、归档。")
@@ -1627,46 +1664,53 @@ def main() -> int:
         ap.error("--no-llm 需要同时指定 --category")
     if args.cmd == "reprocess" and bool(args.ids) == bool(args.all):
         ap.error("kb reprocess 要么给出文档 ID，要么加 --all（两样只能选一样）。先看会怎样：kb reprocess --all --dry-run")
-    if args.cmd == "init":
-        return cmd_init(args)
-    if args.cmd == "restore":
-        return cmd_restore(args)
-    if args.cmd == "backup" and args.verify:   # 只验证一个包，用不着知识库：换了机器、库坏了时也能查（T48）
-        try:
-            return cmd_backup(None, None, args)
-        except KBError as e:
-            print(f"[错误] {e}", file=sys.stderr)
-            return 1
-    cfg = find_config(args.config)
     try:
-        if cfg.remote or cfg.mirror:      # 这台机器是客户端：查本机镜像，或把命令转发给中心机
-            if args.cmd in ("find", "read", "topics", "doctor", "mcp", "repos", "links", "related") or (cfg.mirror and args.cmd in ("pull", "daemon")):
-                return args.fn(cfg, None, args)
-            if args.cmd == "tags" and (args.tags_cmd or "list") == "list":
-                return args.fn(cfg, None, args)
-            if args.cmd in ("memo", "link", "recent", "review", "remind", "vault") and cfg.remote:
-                return args.fn(cfg, None, args)
-            if args.cmd in ("add", "status") and cfg.remote:
-                return remote_add(cfg, args) if args.cmd == "add" else remote_status(cfg, args)
-            if cfg.mirror and not cfg.remote and args.cmd in ("add", "status"):
-                print(f"[错误] 这台机器只有只读的镜像。要从这里入库，在 kb.toml 里加上 [remote]（中心机地址）。",
-                      file=sys.stderr)
-                return 1
-            print(f"[错误] 这台机器是客户端；kb {args.cmd} 要在中心机上运行。", file=sys.stderr)
-            return 1
-        store = Store(cfg.path("state"))
-        writes = args.cmd in WRITE_CMDS or (args.cmd == "tags" and args.tags_cmd in ("merge", "alias", "remove"))   # 列出和体检是只读的，不拿锁
-        if writes or args.cmd in SYNC_CMDS:   # 与 kb serve、kb watch 或另一个终端里的命令错开
-            with write_lock(cfg, f"kb {args.cmd}", wait=300 if writes else 1800,
-                            name="write" if writes else "sync", notice=True):
-                return args.fn(cfg, store, args)
-        return args.fn(cfg, store, args)
-    except KBError as e:
+        return _run(args)
+    except (KBError, ConfigError) as e:
         print(f"[错误] {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("\n已停止。")
         return 130
+    except BrokenPipeError:                     # kb find … | head：读的那头先关了。安静地退出，不给一屏栈
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())   # 解释器退出时还会再冲一次缓冲
+        except (OSError, ValueError):
+            pass
+        return 141
+    except OSError as e:                        # 目标是个文件、没有权限、盘满了：说是哪个文件、怎么了
+        what = f"{e.strerror}：{e.filename}" if e.strerror and e.filename else str(e)
+        print(f"[错误] {what}", file=sys.stderr)
+        return 1
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.cmd == "init":
+        return cmd_init(args)
+    if args.cmd == "restore":
+        return cmd_restore(args)
+    if args.cmd == "backup" and args.verify:   # 只验证一个包，用不着知识库：换了机器、库坏了时也能查（T48）
+        return cmd_backup(None, None, args)
+    cfg = find_config(args.config)
+    if cfg.remote or cfg.mirror:          # 这台机器是客户端：查本机镜像，或把命令转发给中心机
+        if args.cmd in ("find", "read", "topics", "doctor", "mcp", "repos", "links", "related") or (cfg.mirror and args.cmd in ("pull", "daemon")):
+            return args.fn(cfg, None, args)
+        if args.cmd == "tags" and (args.tags_cmd or "list") == "list":
+            return args.fn(cfg, None, args)
+        if args.cmd in ("memo", "link", "recent", "review", "remind", "vault") and cfg.remote:
+            return args.fn(cfg, None, args)
+        if args.cmd in ("add", "status") and cfg.remote:
+            return remote_add(cfg, args) if args.cmd == "add" else remote_status(cfg, args)
+        if cfg.mirror and not cfg.remote and args.cmd in ("add", "status"):
+            raise KBError("这台机器只有只读的镜像。要从这里入库，在 kb.toml 里加上 [remote]（中心机地址）。")
+        raise KBError(f"这台机器是客户端；kb {args.cmd} 要在中心机上运行。")
+    store = Store(cfg.path("state"))
+    writes = args.cmd in WRITE_CMDS or (args.cmd == "tags" and args.tags_cmd in ("merge", "alias", "remove"))   # 列出和体检是只读的，不拿锁
+    if writes or args.cmd in SYNC_CMDS:   # 与 kb serve、kb watch 或另一个终端里的命令错开
+        with write_lock(cfg, f"kb {args.cmd}", wait=300 if writes else 1800,
+                        name="write" if writes else "sync", notice=True):
+            return args.fn(cfg, store, args)
+    return args.fn(cfg, store, args)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,8 @@ def _item(r: Any) -> dict[str, Any]:
     d = {k: r[k] for k in ITEM_KEYS}
     key = d["source_key"] or ""
     d["source"] = Path(key[5:]).name if key.startswith("file:") else key
+    if key.startswith("file:"):
+        d["source_key"] = "file:" + d["source"]            # 本机文件：只给文件名，绝对路径不回给调用方（T84）
     d["later"] = (r["later"] or 0) if "later" in r.keys() else 0
     if d.get("error"):
         d["error"] = d["error"].removeprefix("quota: ")       # 内部用的标记（usage.QUOTA_PREFIX），不给人看
@@ -193,6 +195,8 @@ def _qmd_state(cfg: Config) -> dict[str, Any]:
 
 def bulk(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     """对一批文档做同一个操作。逐篇做，某一篇失败不影响其余；返回每篇的结果。"""
+    if not isinstance(body.get("ids") or [], list):
+        raise KBError("ids 应该是数组")
     ids = [str(i) for i in (body.get("ids") or []) if re.fullmatch(r"[0-9a-f]{4,10}", str(i))][:200]
     act, category = str(body.get("action") or ""), str(body.get("category") or "") or None
     if not ids:
@@ -570,7 +574,7 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
     cfg, store = app.cfg, app.store
     if path == "tags/check" and method == "GET":
         idx = T.load_index(cfg, store, fresh=True)
-        idx = idx if who["allow_private"] else idx.public()      # 没有私密权限：私密文档的标签、标题都不出现
+        idx = idx if who["allow_private"] else idx.public(store.private_ids())      # 没有私密权限：私密文档的标签、标题都不出现
         limit = max(1, min(num(q.get("limit"), 50, "limit"), 500))
         s_limit = max(1, min(num(q.get("singletons_limit"), limit, "singletons_limit"), 500))      # 只用过一次的分页（T51）
         s_off = max(0, num(q.get("singletons_offset"), 0, "singletons_offset"))
@@ -599,7 +603,8 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
             raise KBError("一次最多合并 50 个标签")
         with app.writing():
             res = T.merge(cfg, store, [str(x) for x in src], str(body.get("to") or ""),
-                          alias=body.get("alias") is not False, dry_run=bool(body.get("dry_run")))
+                          alias=body.get("alias") is not False, dry_run=bool(body.get("dry_run")),
+                          private=bool(who["allow_private"]))
         if not body.get("dry_run"):
             print(f"[tags] {who['name']} 把 {'、'.join(res['merged'])} 合并到 {res['to']}，改了 {res['changed']} 篇",
                   file=sys.stderr, flush=True)
@@ -615,7 +620,8 @@ def tags_route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[st
         if len(names) > 50:
             raise KBError("一次最多去掉 50 个标签")
         with app.writing():
-            res = T.remove(cfg, store, [x for x in names if isinstance(x, str)], dry_run=bool(body.get("dry_run")))
+            res = T.remove(cfg, store, [x for x in names if isinstance(x, str)], dry_run=bool(body.get("dry_run")),
+                           private=bool(who["allow_private"]))
         if not body.get("dry_run"):
             print(f"[tags] {who['name']} 去掉了标签 {'、'.join(res['removed'])}，改了 {res['changed']} 篇",
                   file=sys.stderr, flush=True)
@@ -722,7 +728,7 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
         return action(app, who, parts[1], body)
     if method == "GET" and path == "queue":
         from .server import task_view
-        return {"tasks": [task_view(r) for r in app.store.queue_recent(40)]}
+        return {"tasks": [task_view(r, bool(who["allow_private"])) for r in app.store.queue_recent(40)]}
     if path == "tokens" and method == "GET":
         return tokens_get(app)
     if path == "tokens" and method == "POST":

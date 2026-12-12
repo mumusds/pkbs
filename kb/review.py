@@ -150,7 +150,8 @@ def review(cfg: Config, store: Any, *, days: int = 7, seed: str = "", private: b
     days, seed = clamp_days(days), str(seed or "")[:8]
     start = now - days * DAY
     heads = tagmod.head_index(cfg, store, fresh=True)       # 一次回顾读一遍：只比对文件的修改时间，不重读内容
-    rows = [r for r in store.list() if r["status"] != "removed" and (private or r["privacy"] != "local")]
+    hidden = set() if private else tagmod.private_ids(cfg, store)       # 头部或状态库任何一边写着私密的
+    rows = [r for r in store.list() if r["status"] != "removed" and (private or (r["privacy"] != "local" and r["id"] not in hidden))]
 
     docs = []                                       # 看得到的已入库文档
     for r in rows:

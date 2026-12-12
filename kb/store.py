@@ -1,6 +1,7 @@
 """入库状态库（SQLite）：每个来源一行，记录内容哈希、状态和归档位置。"""
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import threading
@@ -116,12 +117,16 @@ class Store:
         had_data = bool(self._db.execute("SELECT 1 FROM sqlite_master WHERE name = 'items'").fetchone())
         if had_data:                           # 升级前留一份旧库；升级出错时可以拿它换回去
             bak = self.path.with_name(f"{self.path.name}.bak-v{max(ver, 1)}")
-            if not bak.exists():
-                dst = sqlite3.connect(bak)
+            if not bak.exists():               # 先写到临时名字再改名：写到一半断了的话，下次不会把半个文件当成备份
+                part = bak.with_name(bak.name + ".part")
+                part.unlink(missing_ok=True)
+                private_file(part)             # 里面有令牌的哈希：和状态库一样只给自己
+                dst = sqlite3.connect(part)
                 try:
                     self._db.backup(dst)
                 finally:
                     dst.close()
+                os.replace(part, bak)
         self._db.executescript(SCHEMA)
         for target, steps in MIGRATIONS:
             if target <= max(ver, 1):
@@ -138,7 +143,10 @@ class Store:
                     self._db.execute(f"PRAGMA user_version = {target}")
                 self._db.execute("COMMIT")
             except sqlite3.Error as e:
-                self._db.execute("ROLLBACK")
+                try:
+                    self._db.execute("ROLLBACK")
+                except sqlite3.Error:          # 连事务都没开成（库正被占着）：没有可回滚的，别让它盖掉下面这句
+                    pass
                 raise SystemExit(f"[错误] 状态库升级到第 {target} 版时失败：{e}。旧库的备份在 {self.path}.bak-v{max(ver, 1)}") from None
 
     def backup_to(self, dest: Path) -> None:
@@ -176,6 +184,11 @@ class Store:
         with self._lock:
             return [(r[0], r[1], r[2]) for r in self._db.execute(
                 "SELECT id, simhash, source_key FROM items WHERE status IN ('archived','review') AND simhash IS NOT NULL AND simhash != ''")]
+
+    def private_ids(self) -> set[str]:
+        """状态库里标着私密的条目的 ID。只读一列：各处“没有私密权限就不给看”的筛选都要它（T84）。"""
+        with self._lock:
+            return {r[0] for r in self._db.execute("SELECT id FROM items WHERE privacy = 'local'")}
 
     def without_simhash(self) -> list[sqlite3.Row]:
         """已入库和待确认、有文档、还没算过指纹的条目（老版本入库的）。"""
@@ -324,10 +337,6 @@ class Store:
             self._db.execute("DELETE FROM sessions WHERE token_name = ?", (name,))
             self._db.commit()
             return bool(n)
-
-    def find_ids(self, prefix: str) -> list[sqlite3.Row]:
-        with self._lock:
-            return self._db.execute("SELECT * FROM items WHERE id LIKE ?", (prefix + "%",)).fetchall()
 
     def meta_get(self, k: str) -> str | None:
         with self._lock:

@@ -70,6 +70,9 @@ def key_missing(cfg: dict) -> bool:
     return not host_is_own(cfg["base_url"])
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # 不用任何代理
+
+
 class LLM:
     def __init__(self, cfg: dict, name: str, timeout: int | None = None, retries: int = 4) -> None:
         self.name = name                      # "external" 或 "local"
@@ -119,7 +122,9 @@ class LLM:
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(self.base_url + path, method="POST" if data else "GET", headers=headers, data=data)
-        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
+        # 本地模型只直连（T84）：环境变量里的 http_proxy 对内网地址同样生效，私密内容不该先过一道代理
+        opener = _DIRECT.open if self.name == "local" else urllib.request.urlopen
+        with opener(req, timeout=timeout or self.timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def _payload(self, model: str, messages: list[dict], temperature: float, max_tokens: int, as_json: bool) -> tuple[str, dict]:

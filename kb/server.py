@@ -31,6 +31,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import sys
 import threading
 import time
@@ -95,11 +96,13 @@ def num(value: Any, default: Any, name: str, kind: type = int) -> Any:
     if value in (None, ""):
         return default
     try:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise ValueError
         v = kind(value)
         if v != v or v in (float("inf"), float("-inf")):
             raise ValueError
         return v
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise KBError(f"参数 {name} 应该是数字") from None
 
 
@@ -509,6 +512,8 @@ class App:
         if isinstance(tags, str):
             tags = re.split(r"[,，]", tags)
         cat = body.get("category") or None
+        if cat is not None and not isinstance(cat, str):
+            raise KBError("category 应该是文字")
         out: dict[str, Any] = {"id": r["id"], "message": "没有改动"}
         # 先把每一项都检查完再动手：不能出现“待看标记改了，正文却因为不合法没保存”这种改了一半的结果
         later = body.get("later")
@@ -632,6 +637,9 @@ class App:
             except Exception as e:
                 r = {"source": src, "status": "failed", "error": error_text(e)}
             results.append({k: r.get(k) for k in keep if r.get(k) is not None})
+            shown = results[-1].get("source")
+            if isinstance(shown, str) and shown.startswith(("/", "\\")) or (isinstance(shown, str) and re.match(r"[A-Za-z]:[\\/]", shown)):
+                results[-1]["source"] = Path(shown).name      # 上传的文件：只给文件名，服务器上的绝对路径不回给调用方（T84）
             if o.get("device") and r.get("id") and r.get("status") not in ("would_process", "unchanged", "duplicate") \
                     and r.get("error") != DENIED_PRIVATE:
                 row = self.store.get(r["id"])
@@ -814,14 +822,17 @@ class App:
             rows = [r for r in rows if r["device"] == who["name"]]
         if not rows:
             raise KBError("没有这个任务", 404)
-        tasks = [task_view(r) for r in rows]
+        tasks = [task_view(r, bool(who["allow_private"]) or who["scope"] != "admin") for r in rows]     # 自己提交的照常看；管理员看别人的要有私密权限
         return {"job": job, "done": all(t["status"] in ("done", "failed") for t in tasks), "tasks": tasks}
 
     def worker(self) -> None:
         """做队列里的任务。入库这类任务一个线程，同步索引另一个线程：同步要几分钟，不该让入库等它。"""
-        n = self.store.queue_reset()
-        if n:
-            log.info(f"[queue] 上次有 {n} 个任务没有做完，重新排队")
+        try:
+            n = self.store.queue_reset()
+            if n:
+                log.info(f"[queue] 上次有 {n} 个任务没有做完，重新排队")
+        except Exception as e:                  # 启动时状态库正被别的进程占着：后台线程照常起，别因为这一步全都起不来
+            log.error(f"[queue] 没能把上次没做完的任务重新排队（重启后会再试）：{e}")
         threading.Thread(target=self._loop, args=(True,), daemon=True, name="kb-sync").start()
         threading.Thread(target=self._remind_loop, daemon=True, name="kb-remind").start()
         self._loop(False)
@@ -881,7 +892,7 @@ class App:
                                         body.get("recur") if isinstance(body.get("recur"), str) else None, tz), "message": "已设好提醒"}
             return remind.act(self.store, rid, "delete" if method == "DELETE" else str(body.get("action") or ""),
                               num(body.get("minutes")) or 0, num(body.get("due")), body.get("text"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise KBError("时间格式不对") from None
 
     def _housekeeping(self) -> None:
@@ -901,10 +912,9 @@ class App:
         try:
             res = tagmod.monthly_check(self.cfg, self.store)
             if res and res["duplicates"]:
-                log.warning(f"[tags] 每月的标签体检：有 {res['duplicates']} 组疑似重复，到后台“标签”页或用 kb tags check 查看",
-                      file=sys.stderr, flush=True)
+                log.warning(f"[tags] 每月的标签体检：有 {res['duplicates']} 组疑似重复，到后台“标签”页或用 kb tags check 查看")
         except Exception as e:
-            print(f"[tags] 标签体检失败：{e}")
+            log.error(f"[tags] 标签体检失败：{e}")
         try:
             n = self.retry_quota()
             if n:
@@ -1054,10 +1064,19 @@ def utf8_html(html: str) -> bytes:
     return ((head if n else tag + head) + rest).encode("utf-8")
 
 
-def task_view(r: Any) -> dict[str, Any]:
+def task_view(r: Any, private: bool = True) -> dict[str, Any]:
+    """一条任务给调用方看的样子。private=False（没有私密权限的管理员）：私密的任务不给标题、路径和来源（T84）。"""
     res = json.loads(r["result"]) if r["result"] else {}
-    return {"id": r["id"], "kind": r["kind"], "label": r["label"], "status": r["status"], "device": r["device"],
-            "created_at": r["created_at"], "finished_at": r["finished_at"], "results": res.get("results") or [],
+    results, label = res.get("results") or [], r["label"]
+    try:
+        opts = json.loads(r["opts"] or "{}")
+    except (ValueError, TypeError, IndexError, KeyError):
+        opts = {}
+    if not private and (opts.get("private") or any(isinstance(x, dict) and x.get("privacy") == "local" for x in results)):
+        label = "（私密内容）"
+        results = [{k: x.get(k) for k in ("id", "status", "privacy") if x.get(k) is not None} if isinstance(x, dict) else {} for x in results]
+    return {"id": r["id"], "kind": r["kind"], "label": label, "status": r["status"], "device": r["device"],
+            "created_at": r["created_at"], "finished_at": r["finished_at"], "results": results,
             "total": res.get("total"), "error": res.get("error"), "rc": res.get("rc"), "message": res.get("message")}
 
 
@@ -1077,6 +1096,22 @@ class Server(ThreadingHTTPServer):
         self.max_connections = max(1, int(max_connections))
         self._slots = threading.BoundedSemaphore(self.max_connections)
         self.refused = 0
+        # 还没把请求头发完的连接 → 最晚到什么时候（T84）。套接字的超时只管每一次读：每 25 秒喂 1 个字节，
+        # 一个连接能一直占着；占满 max_connections 个，别人就都是 503。到期的由下面这个线程直接关掉。
+        self.pending: dict[Any, float] = {}
+        threading.Thread(target=self._reap, daemon=True, name="kb-header-deadline").start()
+
+    def _reap(self) -> None:
+        while True:
+            time.sleep(1)
+            now = time.monotonic()
+            for sock, until in list(self.pending.items()):
+                if until < now:
+                    self.pending.pop(sock, None)
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)       # 读的那头马上醒来、收尾、让出名额
+                    except OSError:
+                        pass
 
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self._slots.acquire(blocking=False):
@@ -1257,7 +1292,7 @@ def _r_browse(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) 
 def _r_tags(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
     app.need(who, "read")
     idx = tagmod.load_index(app.cfg, app.store, fresh=True)
-    return tagmod.listing(app.cfg, idx if who["allow_private"] else idx.public(), q=q.get("q") or "",
+    return tagmod.listing(app.cfg, idx if who["allow_private"] else idx.public(app.store.private_ids()), q=q.get("q") or "",
                           category=q.get("category") or "", sort=q.get("sort") or "count",
                           limit=num(q.get("limit"), 200, "limit"), offset=num(q.get("offset"), 0, "offset"))
 
@@ -1310,6 +1345,23 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, *a: Any) -> None:      # 默认日志会打印完整请求行，这里自己记
             pass
+
+        def handle_one_request(self) -> None:        # 从等请求行到读完请求头，一共最多 timeout 秒（见 Server.pending）
+            pending = getattr(self.server, "pending", None)
+            if pending is not None:
+                pending[self.connection] = time.monotonic() + self.timeout
+            try:
+                super().handle_one_request()
+            finally:
+                if pending is not None:
+                    pending.pop(self.connection, None)
+
+        def parse_request(self) -> bool:
+            ok = super().parse_request()             # 请求头读完了：后面读请求体有它自己的期限（_read）
+            pending = getattr(self.server, "pending", None)
+            if pending is not None:
+                pending.pop(self.connection, None)
+            return ok
 
         def _ip(self) -> str:
             if app.scfg.get("trust_proxy"):
@@ -1590,7 +1642,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._send(500, {"error": "服务器内部错误", "code": "internal"})
             finally:
                 if path not in STATIC:
-                    log.info(f"{time.strftime('%H:%M:%S')} {who_name} {method} {path} {code}")
+                    shown = "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in path)[:300]   # 路径里的换行不能造出一行假日志
+                    log.info(f"{time.strftime('%H:%M:%S')} {who_name} {method} {shown} {code}")
 
         def do_GET(self) -> None:
             self._handle("GET")

@@ -80,7 +80,7 @@ def image_urls(markdown: str, page_url: str = "") -> list[tuple[str, str]]:
 
 def localize(cfg: Config, markdown: str, page_url: str, src_file: Path, private: bool = False) -> tuple[int, int, list[str]]:
     """把正文里的图片存到本地。返回 (这篇文档存下来的张数, 没存下来的张数, 说明)。失败不抛异常，不影响入库。
-    private 目前不改变行为：图片本来就只直连，不走代理列表和第三方的备用抓取接口。"""
+    private：图片本来就只直连，不走代理列表和第三方的备用抓取接口；另外私密页面只对同一主机的图片带 Referer。"""
     fcfg = cfg["fetch"]
     if not fcfg.get("images", True):
         return 0, 0, []
@@ -108,7 +108,9 @@ def localize(cfg: Config, markdown: str, page_url: str, src_file: Path, private:
             images[url], changed = {"error": "超过上限"}, True
             continue
         try:
-            blob, ctype = fetch.fetch_image(url, referer=page_url, ua=ua, timeout=EACH_SECONDS, max_bytes=each, same_host=page_host)
+            # 私密页面的完整网址不交给第三方图床（网址本身可能就是秘密）：只有同一个主机的图才带 Referer（T84）
+            ref = page_url if not private or (urllib.parse.urlsplit(url).hostname or "") == page_host else ""
+            blob, ctype = fetch.fetch_image(url, referer=ref, ua=ua, timeout=EACH_SECONDS, max_bytes=each, same_host=page_host)
         except fetch.TooLarge:
             images[url], changed = {"error": "太大"}, True
             continue

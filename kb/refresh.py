@@ -94,12 +94,25 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
             store.set_fields(r["id"], checked_at=time.time())
             return {"result": "shrunk", "message": "新抓到的正文不到原来的一半，可能变成了登录页或提示页；没有覆盖，请打开原链接看一下"}
 
+    if old_md is not None and new_md:
+        # 网页上新出现了密钥、密码这类东西：照常重新入库的话会被敏感扫描拦下，库里好好的那一篇就被挪进“已拦下”了（T84）。
+        # 这里先看一眼：比旧版本多出来的才算，多出来就不动库里的，说清楚。
+        from . import sensitive
+        rules = tuple(cfg["privacy"].get("scan_rules") or sensitive.DEFAULT_RULES)
+        seen = {sensitive.fingerprint(f) for f in sensitive.scan(old_md, rules)}
+        fresh = [f for f in sensitive.scan(new_md, rules) if sensitive.fingerprint(f) not in seen]
+        if fresh:
+            return {"result": "failed", "message": "网页上新出现了疑似敏感信息（" + sensitive.summarize(fresh)
+                    + "），没有更新，库里保留着原来的版本。打开原链接看一下；确认要存新版本就把这个网址重新添加一次"}
+
     opts = Options(category=r["category"], title=str(meta.get("title") or ""),      # 旧标签不传回去：用户的选择由入库流水线按 tags_by / user_tags 保留
                    trust=(None if meta.get("edited_at") else meta.get("trust")) or None, private=private, force=True,   # 人改过正文才成了 own：新抓来的内容不沿用
                    prefetched=data if ctype.startswith("text/html") and via == "direct" else None)
     res = process_source(cfg, store, url, opts)
     if res["status"] not in ("archived", "review"):
-        return {"result": "failed", "message": res.get("error") or res["status"]}
+        from .store import status_label
+        why = res.get("error") or "；".join(res.get("reasons") or [])
+        return {"result": "failed", "message": f"重新处理后是“{status_label(res['status'])}”" + (f"：{why}" if why else "")}
     return {"result": "updated", "touched": True,
             "message": "内容有更新，已重新处理" + ("；新版本需要人工确认：" + "；".join(res.get("reasons") or [])
                                               if res["status"] == "review" else "")}

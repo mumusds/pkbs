@@ -112,12 +112,14 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
     ids: dict[str, str] = {}
     heads: dict[str, dict] = {}
     want: set[str] = set()
+    from . import tags as tagmod
+    hidden = tagmod.private_ids(cfg, store)        # 头部或状态库任何一边写着私密的（T84：以前只看检索文件那份副本的头部）
     for src in sorted(ready.rglob("*.md")):
         rel = src.relative_to(ready).as_posix()
         if rel.split("/")[0] in skip_cats or src.is_symlink():
             continue
         doc_id, private = _doc_head(src)
-        if private:                                # 双重保险：标了私密的文档即使放错了目录也不导出
+        if private or (doc_id and doc_id in hidden):   # 双重保险：标了私密的文档即使放错了目录也不导出
             continue
         want.add(rel)
         if doc_id:

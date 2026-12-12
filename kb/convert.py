@@ -76,7 +76,10 @@ def canonical_url(url: str) -> str:
     query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
              if not TRACKING_PARAMS.match(k)]
     path = p.path.rstrip("/") or "/"
-    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, urllib.parse.urlencode(query), ""))
+    # 片段一般只是页内的位置，丢掉；以 #/ 或 #! 开头的是单页应用的路由（docsify、旧式的 Vue 文档站），那就是另一页：
+    # 以前一并丢掉，同一个站的两页算成同一个来源，后存的把先存的换掉了（T84）
+    frag = p.fragment if p.fragment.startswith(("/", "!")) else ""
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, urllib.parse.urlencode(query), frag))
 
 
 def fetch_url(url: str, timeout: int = 30) -> tuple[bytes, str, str]:
@@ -86,7 +89,32 @@ def fetch_url(url: str, timeout: int = 30) -> tuple[bytes, str, str]:
         return resp.read(), resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
 
 
+EXTERNAL_TIMEOUT = 300        # pdftotext、pandoc 最多跑这么久：一份坏文件不能让入库的线程一直卡着（T84）
+
+
+def from_mhtml(raw: bytes) -> bytes:
+    """浏览器“另存为单个文件”的 .mhtml：是一封 MIME 邮件，网页在其中的 text/html 那一段（多半是 quoted-printable）。
+    取不出来就原样返回。"""
+    import email
+    try:
+        msg = email.message_from_bytes(raw)
+        for part in msg.walk():
+            if part.get_content_type() == "text/html":
+                body = part.get_payload(decode=True)
+                if body:
+                    charset = part.get_content_charset()
+                    return body.decode(charset, errors="replace").encode("utf-8") if charset else body
+    except Exception:
+        pass
+    return raw
+
+
 def decode_bytes(data: bytes, content_type: str = "") -> str:
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):       # 记事本存的“Unicode”、PowerShell 重定向出来的文本：UTF-16，带 BOM
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
     m = re.search(r"charset=([\w-]+)", content_type)
     candidates = [m.group(1)] if m else []
     head = data[:2048].decode("ascii", errors="ignore")
@@ -377,7 +405,7 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
     except ImportError:
         if not shutil.which("pdftotext"):
             raise RuntimeError("处理 PDF 需要安装 pymupdf4llm（pip install pymupdf4llm）或系统命令 pdftotext")
-        md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True).stdout.decode(
+        md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode(
             "utf-8", errors="replace")
         pages = md.count("\f") or 1
         notes.append("未安装 pymupdf4llm，使用 pdftotext 提取，表格和标题层级可能丢失")
@@ -435,7 +463,7 @@ def docx_to_markdown(path: Path) -> Converted:
         pass
     if shutil.which("pandoc"):
         out = subprocess.run(["pandoc", "-f", "docx", "-t", "gfm", "--wrap=none", str(path)],
-                             capture_output=True, check=True).stdout.decode("utf-8")
+                             capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode("utf-8")
         return Converted("docx", out)
     return Converted("docx", _docx_builtin(path), notes=["未安装 markitdown 或 pandoc，表格和图片未保留"])
 
@@ -475,7 +503,7 @@ def convert_file(path: Path, vision: Callable[[bytes, str], str] | None = None,
         raise RuntimeError(f"不支持的文件类型：{ext or '（无扩展名）'}")
     raw = path.read_bytes()
     if kind == "html":
-        conv = html_to_markdown(decode_bytes(raw))
+        conv = html_to_markdown(decode_bytes(from_mhtml(raw) if path.suffix.lower() in (".mhtml", ".mht") else raw))
     elif kind == "pdf":
         conv = pdf_to_markdown(path, vision, max_vision_pages)
     elif kind == "docx":
@@ -502,7 +530,8 @@ def convert_url(url: str, tmp_dir: Path, timeout: int, vision: Callable[[bytes, 
         data, final_url, ctype, via = fetcher(url)
     else:
         data, final_url, ctype = fetch_url(url, timeout)
-    if "application/pdf" in ctype or final_url.lower().split("?")[0].endswith(".pdf"):
+    # 是不是 PDF 看内容开头，不看网址：github.com/…/blob/main/paper.pdf 是一个网页
+    if data[:1024].lstrip().startswith(b"%PDF-") or ("application/pdf" in ctype and not data[:1024].lstrip().lower().startswith((b"<!doctype", b"<html"))):
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = tmp_dir / "download.pdf"
         tmp.write_bytes(data)

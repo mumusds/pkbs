@@ -50,12 +50,29 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+class ConfigError(Exception):
+    """kb.toml 读不了或写错了。命令行把它当普通的出错提示打印。"""
+
+
 class Config:
     def __init__(self, path: Path) -> None:
         self.file = path.resolve()
         self.root = self.file.parent
-        with open(self.file, "rb") as f:
-            self.data = _merge(copy.deepcopy(DEFAULTS), tomllib.load(f))   # 深拷贝：后面会改动其中的嵌套项
+        try:
+            with open(self.file, "rb") as f:
+                loaded = tomllib.load(f)
+        except tomllib.TOMLDecodeError as e:    # 新手第一步就是改 kb.toml：写错了说在哪一行，不给一屏栈
+            raise ConfigError(f"{self.file} 的写法有错：{e}。改好再运行") from None
+        except IsADirectoryError:
+            raise ConfigError(f"{self.file} 是一个目录，不是配置文件。--config 和 KB_CONFIG 要指到 kb.toml 这个文件") from None
+        except FileNotFoundError:
+            raise ConfigError(f"找不到配置文件 {self.file}") from None
+        except OSError as e:
+            raise ConfigError(f"读不了配置文件 {self.file}：{e.strerror or e}") from None
+        for key, default in DEFAULTS.items():   # 该是一节（[paths] 这样）的地方写成了一个值
+            if isinstance(default, dict) and key in loaded and not isinstance(loaded[key], dict):
+                raise ConfigError(f"{self.file} 里的 {key} 应该是一节（写成 [{key}]，下面一行一项），现在是 {key} = {loaded[key]!r}")
+        self.data = _merge(copy.deepcopy(DEFAULTS), loaded)      # 深拷贝：后面会改动其中的嵌套项
         self.file_categories = set(self.data["categories"])      # kb.toml 里写的分类；其余是网页上加的
         self.overlay = self._load_overlay()
         for key in ("pipeline", "categories", "trash"):
@@ -111,6 +128,8 @@ class Config:
             m = json.loads((self.root / base / "mirror.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return                                                           # 还没拉取过
+        if not isinstance(m, dict):
+            return
         if isinstance(m.get("categories"), dict):
             self.data["categories"] = m["categories"]
         if isinstance(m.get("ids"), dict):

@@ -179,6 +179,10 @@ def tag_scope(cfg: Config, tags: list[str], any_: list[str] | None = None, not_:
     docs = {rel: index.heads[rel] for rel, got in mine.items()
             if (want or any_want or not_want or tag_list(not_)) and all(ks & got for ks in want)
             and (not any_want or any(ks & got for ks in any_want)) and not any(ks & got for ks in not_want)}
+    if not private and store is not None:       # 头部没写私密、状态库写了的（T84）：不进没有私密权限的范围
+        sp = store.private_ids()
+        if sp:
+            docs = {rel: h for rel, h in docs.items() if str(h.get("id") or "") not in sp}
     return {"names": names, "any_names": any_names, "not_names": not_names, "missing": missing,
             "any_missing": any_missing, "docs": docs}
 
@@ -349,7 +353,14 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。
     tag_any：带其中任何一个；tag_not：不带这些（T64）。三样可以一起用，见 tag_scope。给了这两样时结果另带
     tag_any_names、tag_any_missing、tag_not_names。只给 tag_not 时要有查询词。"""
-    if not shutil.which("qmd"):
+    if days is not None and days != "":
+        try:
+            days = float(days)
+        except (TypeError, ValueError):
+            raise KBError("days 应该是数字") from None
+        if not 0 <= days <= 36500:              # 再大 localtime 会溢出；NaN 也落在这里
+            raise KBError("days 要在 0 到 36500 之间")
+    if (query or "").strip() and not shutil.which("qmd"):       # 只按标签列出不用 qmd（从文档头部列）
         raise KBError("找不到 qmd 命令：先安装 QMD（npm install -g @tobilu/qmd）", 500)
     if category and category not in cfg.categories and category not in BUILTIN_CATEGORIES:
         raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
@@ -422,6 +433,11 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
             rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
             got = in_scope(rows)
         rows = got
+    if not private and not cfg.mirror:          # 检索文件的头部没写私密、状态库或文档头部写了的（T84）：和 read 一样不给
+        from . import tags as tagmod
+        hidden = tagmod.private_ids(cfg, store)
+        if hidden:
+            rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") not in hidden]
     _with_fresh(cfg, rows)
     if mode == "tag":
         cats = [(category, "category"), (source_type, "source_type"), (trust, "trust")]
@@ -593,6 +609,8 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
     """spec = 引用[:起始行[:行数]]。不带行号时只返回流程卡；raw=True 从原文开头读；whole=True 读全文。
     blocks=True：不把围栏代码块劈开（网页的“继续读”用，见 whole_blocks）。"""
     m = re.fullmatch(r"(.+?)(?::(\d+)(?::(\d+))?)?", spec.strip())
+    if not m:
+        raise KBError("要给出文档的 ID 或路径")
     ref, start_s, count_s = m.group(1), m.group(2), m.group(3)
     path, private = _resolve(cfg, store, ref)
     if private and not allow_private:

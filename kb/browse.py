@@ -91,7 +91,7 @@ def links(cfg: Config, store: Any = None, *, q: str = "", domain: str = "", n: i
     lib = cfg.path("library")
     rows: dict[str, dict[str, Any]] = {}                          # 规范化的网址 → 一行
     for doc_id, h in heads.items():                               # 1. 书签
-        if h.get("source_type") != "link" or not _archived(store, doc_id):
+        if h.get("source_type") != "link" or not _visible(cfg, store, doc_id, h, private):
             continue
         try:
             body = read_frontmatter(lib / h["path"])[1]

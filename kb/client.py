@@ -51,7 +51,12 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             try:
                 with _opener.open(req, timeout=float(rc.get("timeout", 120))) as resp:
-                    return json.loads(resp.read())
+                    raw = resp.read()
+                try:
+                    return json.loads(raw)
+                except ValueError:              # 回了 200 却不是 JSON：多半是中心机前面的代理给的登录页、错误页
+                    raise KBError(f"{cfg.remote} 回的不是知识库的响应（多半是前面的代理给的登录页或错误页）。"
+                                  "检查 kb.toml 里 [remote] 的地址", 502) from None
             except urllib.error.HTTPError:
                 raise
             except (urllib.error.URLError, TimeoutError, OSError):
@@ -64,7 +69,11 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
             msg = f"HTTP {e.code}"
         raise KBError(f"中心机：{msg}", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise KBError(f"连不上中心机 {cfg.remote}：{getattr(e, 'reason', e)}", 503) from None
+        why = getattr(e, "reason", e)
+        if isinstance(why, TimeoutError) or isinstance(e, TimeoutError):     # 连上了、等不到回答：中心机多半还在做
+            raise KBError(f"等中心机 {cfg.remote} 的回答超时了。它可能还在处理，稍后用 kb status 看；"
+                          "经常这样就把 kb.toml 里 [remote] 的 timeout 调大", 504) from None
+        raise KBError(f"连不上中心机 {cfg.remote}：{why}", 503) from None
 
 
 def find(cfg: Config, query: str, **kw: Any) -> dict[str, Any]:

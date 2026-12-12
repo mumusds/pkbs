@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -423,7 +424,8 @@ def _clean_str_list(val: Any) -> list[str]:
 
 def write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    # 临时文件名带进程号和线程号：两篇正文相同的文档同时写同一份缓存时，各写各的临时文件，不会互相抢
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
@@ -773,7 +775,7 @@ def main() -> int:
                 continue
             if not raw.strip():
                 continue
-            if not args.force and read_cache_key(output_paths(p, input_dir, output_dir, args, raw)[0]) == (sha256_text(raw), enrich_version):
+            if not args.force and read_cache_key(output_paths(p, input_dir, output_dir, args, raw)[0]) == (sha256_text(stable_source(raw)), enrich_version):
                 skipped += 1
                 continue
             pending += 1

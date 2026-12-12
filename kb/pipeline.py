@@ -255,6 +255,12 @@ def private_by_rule(cfg: Config, source: str) -> bool:
     return False
 
 
+# 重新处理一个来源却没成（抓不到、要识图而没有模型、私密而没有本地模型）时，状态库里这几种状态的那一行不动：
+# 它指着一份还在的文档或草稿。以前只护着前两种，放行被拦下的文档时网页正好抓不到，行被改成 failed、
+# doc_path 清空，带着密码的草稿留在 review/ 里成了没人管的文件（T84）。
+KEEP_ON_FAIL = ("archived", "review", "blocked_sensitive")
+
+
 def error_text(exc: BaseException) -> str:
     """失败原因怎么写给人看。自己写的中文说明（没有密钥、页面太大）原样给；别的带上异常的类名，方便查。"""
     return str(exc) if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig)) else f"{type(exc).__name__}: {exc}"
@@ -628,7 +634,7 @@ def near_duplicate(cfg: Config, store: Store, sig: str, item_id: str, key: str =
     for r in store.without_simhash():          # 老版本入库的文档还没有指纹：第一次用到时补算
         try:
             store.set_fields(r["id"], simhash=similar.simhash((cfg.root / r["doc_path"]).read_text(encoding="utf-8")))
-        except OSError:
+        except (OSError, UnicodeDecodeError):  # 一篇不是 UTF-8 的旧文档，不能让之后每一次入库都失败
             store.set_fields(r["id"], simhash="")
     hit = similar.nearest(store, sig, item_id, limit, key.split(EXCERPT_MARK)[0])
     return hit[0] if hit else None
@@ -994,6 +1000,9 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
             # 已经入库的私密文档：库里那份不动（不然状态库里就找不到它了），等本地模型可用了再处理
             return {**result, "status": "blocked_private", "private": True,
                     "reasons": [*remembered, "私密内容，但没有配置本地模型；未向任何接口发送，库里保留着以前的版本"]}
+        if existing and existing["status"] == "blocked_sensitive" and existing["doc_path"]:
+            # 被拦下的草稿选了“不外发”：这一行改成“私密未处理”（T35），草稿不再有人指着它，删掉；原件还在 sources/ 里
+            (cfg.root / existing["doc_path"]).unlink(missing_ok=True)
         store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status="blocked_private",
                      privacy="local", reasons="；".join([*remembered, "私密内容，但没有配置本地模型；未向任何接口发送"]))
         return {**result, "status": "blocked_private", "private": True, "reasons": remembered}
@@ -1037,7 +1046,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     except (fetch.FetchGone, fetch.FetchBlocked) as e:
         gone = isinstance(e, fetch.FetchGone)
         settle()
-        if existing and existing["status"] in ("archived", "review"):
+        if existing and existing["status"] in KEEP_ON_FAIL:
             # 以前抓到过：保留已有的文档，不让一次失败的重抓覆盖它（原文被删除时，库里这份更有价值）
             return {**result, "status": "gone" if gone else "failed",
                     "error": f"{'原文已失效' if gone else '重新抓取被限制'}：{e}；库里保留着以前抓到的版本"}
@@ -1051,11 +1060,13 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     except convert.NeedsVision as e:
         # 只许本地识图而本地没有识图模型：搁置，不发给外部模型
         settle()
-        held = pre_private or (vision_llm is None and (route == "local" or vision_local_only(cfg)))
-        status = "blocked_private" if held else "failed"
-        msg = str(e) + ("；图片只允许交给本地模型，而本地模型没有配置 vision_model，没有发给任何外部接口" if held and not pre_private else "")
+        held_back = pre_private or (vision_llm is None and (route == "local" or vision_local_only(cfg)))
+        status = "blocked_private" if held_back else "failed"
+        msg = str(e) + ("；图片只允许交给本地模型，而本地模型没有配置 vision_model，没有发给任何外部接口" if held_back and not pre_private else "")
+        if existing and existing["status"] in KEEP_ON_FAIL:       # 已有的那份（入库的、待确认的、被拦下的草稿）不动
+            return {**result, "status": status, "error": msg + "；库里保留着以前的版本"}
         store.upsert(id=item_id, source_key=key, content_sha="", kind="?", status=status,
-                     privacy="local" if held else None, error=msg)
+                     privacy="local" if held_back else None, error=msg)
         return {**result, "status": status, "error": msg}
 
     # 私密规则再对一遍最后落到的网址（短链接跳到私密域名；本地 Markdown 头部里写的来源）。在任何内容发给模型之前（T77）
@@ -1136,7 +1147,8 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         where = urllib.parse.urlsplit(conv.source_url) if conv.source_url else None
         tag_hint = tagmod.prompt_sections(
             cfg, tag_index, "\n".join([body[:3000], f"{where.hostname or ''} {where.path}" if where else "", *topic_tags(opts.topics), opts.note]),
-            conv.title or "", category=opts.category, external=analyzer.name == "external")
+            conv.title or "", category=opts.category, external=analyzer.name == "external",
+            hidden=store.private_ids() if analyzer.name == "external" else ())
         user = (f"【分类表】\n{cats}\n{hint}\n{tag_hint}【来源】{conv.source_url or Path(source).name}\n"
                 f"【转换器给出的标题】{conv.title or '（无）'}\n\n【正文段落】\n"
                 f"{block_listing(blocks, listing_budget, analyzer.max_input_chars)}")
@@ -1173,8 +1185,10 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     try:
         confidence = 1.0 if opts.category else float(a.get("confidence", 0))
         quality = int(a.get("quality", 3)) if a else 3
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):      # 模型回了 Infinity
         confidence, quality = 0.0, 3
+    if not 0.0 <= confidence <= 1.0:            # NaN、负数、大于 1：都当成没有把握
+        confidence = 0.0
     # 标签：用户给的（清单主题、--tags）在前，模型给的在后；都先归一化成库里的规范写法（tags.py）
     user_tags = tagmod.normalize(cfg, tag_index, [*topic_tags(opts.topics), *opts.tags], from_model=False)
     model_tags = tagmod.normalize(cfg, tag_index, a.get("tags"), from_model=True)

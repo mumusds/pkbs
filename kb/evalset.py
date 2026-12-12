@@ -32,6 +32,8 @@ def load(cfg: Config) -> list[dict[str, Any]]:
         return []
     except ValueError as e:
         raise KBError(f"{path_of(cfg)} 不是合法的 JSON：{e}") from None
+    if not isinstance(obj, dict) or not isinstance(obj.get("queries", []), list):
+        raise KBError(f"{path_of(cfg)} 的格式不对：最外层要是 {{\"queries\": [...]}}")
     return [q for q in obj.get("queries", []) if isinstance(q, dict) and q.get("query") and q.get("expect")]
 
 
@@ -68,9 +70,11 @@ def suggest(cfg: Config, store: Any, days: float = 90, limit: int = 20) -> list[
     docs = {r["id"]: r for r in store.list("archived") if r["doc_path"]}
     ref_to_id = {r["doc_path"][len(lib):]: i for i, r in docs.items() if r["doc_path"].startswith(lib)}
     have = {(q["query"].strip(), d) for q in load(cfg) for d in q["expect"]}
+    from . import tags as tagmod
+    hidden = tagmod.private_ids(cfg, store)                  # 头部或状态库任何一边写着私密的
     count: dict[tuple[str, str, str], int] = {}
     for s, doc in stats.pairs(list(stats.records(cfg, days)), ref_to_id):
-        if s.get("private") or doc not in docs or docs[doc]["privacy"] == "local":
+        if s.get("private") or doc not in docs or doc in hidden:
             continue                           # 私密文档不进评测集：这个文件不按私密资料保管
         key = (s["query"].strip(), doc, s.get("category") or "")
         if (key[0], doc) not in have:

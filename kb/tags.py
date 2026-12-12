@@ -283,11 +283,13 @@ class TagIndex:
         n = sum(1 for d in self.docs.values() if d.tags)
         return {k for k, t in self.tags.items() if t.count >= max(COMMON_MIN, COMMON_SHARE * n)}
 
-    def public(self) -> "TagIndex":
-        """去掉私密文档后重新统计的副本：给没有私密权限的令牌、发给外部模型的提示用。"""
-        out = TagIndex({p: d for p, d in self.docs.items() if d.privacy != "local"}, self.aliases, self.not_dup, self.exact)
+    def public(self, hidden: Any = ()) -> "TagIndex":
+        """去掉私密文档后重新统计的副本：给没有私密权限的令牌、发给外部模型的提示用。
+        hidden 是状态库里标着私密的 ID（store.private_ids()）：头部没写私密、状态库写了的也要去掉（T84）。"""
+        out = TagIndex({p: d for p, d in self.docs.items() if d.privacy != "local" and d.id not in hidden},
+                       self.aliases, self.not_dup, self.exact)
         out.fixed = self.fixed
-        out.heads = {p: h for p, h in self.heads.items() if h.get("privacy") != "local"}
+        out.heads = {p: h for p, h in self.heads.items() if h.get("privacy") != "local" and str(h.get("id") or "") not in hidden}
         return out
 
     def names_for(self, key: str) -> list[str]:
@@ -482,10 +484,13 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
                 and old.get("ino") == st.st_ino and "tagged" in old and old.get("ov", "") == ov:
             now[rel] = old
             continue
+        bad = False
         try:
             meta = read_frontmatter(Path(p))[0]
         except (OSError, UnicodeDecodeError):
-            continue
+            # 读不了的（不是 UTF-8、没有权限）也记一项，只是不算有标签（T84）。以前直接跳过：篇数永远对不上，
+            # “和上次一模一样”那条快路径从此失效，每次都重建整份索引。
+            meta, bad = {}, True
         if over is not None:                                  # 文档里旧版本留下的不算
             meta = {**{k: v for k, v in meta.items() if k not in FRESH_KEYS}, **{k: over[k] for k in FRESH_KEYS if k in over}}
         changed.append(rel)
@@ -494,7 +499,7 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
                     "privacy": str(meta.get("privacy") or "external"),
                     "tags": [str(t) for t in meta.get("tags") or [] if str(t).strip()] if isinstance(meta.get("tags"), list) else [],
                     "tags_by": str(meta.get("tags_by") or ""), "tags_at": str(meta.get("tags_at") or ""),
-                    "tagged": rel.split("/", 1)[0] not in SKIP_DIRS, "stars": _int_or_none(meta.get("stars")),
+                    "tagged": not bad and rel.split("/", 1)[0] not in SKIP_DIRS, "stars": _int_or_none(meta.get("stars")),
                     "archived": meta.get("archived") is True, "stale": meta.get("stale") is True,
                     **{k: str(meta.get(k) or "") for k in HEAD_TEXT}}
     gone = [rel for rel in files if rel not in now] if len(now) != len(files) or changed else []
@@ -583,6 +588,18 @@ def by_id(index: TagIndex) -> dict[str, dict[str, Any]]:
     if index.by_id is None:
         index.by_id = {str(h["id"]): {**h, "path": rel} for rel, h in index.heads.items() if h.get("id")}
     return index.by_id
+
+
+def private_ids(cfg: Config, store: Any = None) -> set[str]:
+    """私密文档的 ID：头部或状态库任何一边写着私密的都算（和 private_doc 一个意思，成批筛的时候用这个）。"""
+    out: set[str] = set()
+    try:
+        out = {str(h["id"]) for h in load_index(cfg, store).heads.values() if h.get("privacy") == "local" and h.get("id")}
+    except Exception:                          # 索引读不了：只凭状态库
+        pass
+    if store is not None:
+        out |= store.private_ids()
+    return out
 
 
 def private_doc(cfg: Config, store: Any = None, *, row: Any = None, head: dict[str, Any] | None = None,
@@ -691,12 +708,12 @@ def _mask(text: str, words: frozenset[str]) -> str:
 
 
 def candidates(cfg: Config, index: TagIndex, text: str, title: str, *, category: str | None = None,
-               external: bool, limit: int = 40) -> list[tuple[str, int]]:
+               external: bool, limit: int = 40, hidden: Any = ()) -> list[tuple[str, int]]:
     """库里已有的、和这篇文档最接近的标签：[(写法, 用过几次)]，交给模型优先复用。
     常用词（TagIndex.common）只在和这篇对得上时给：标题或正文里出现了，或者中文字面重合过半；不拿来补名额。
     区分大小写的写法按原样在标题和正文里找。
     external：这次分析用的是外部模型，只取非私密文档的标签（标签名本身可能泄露私密内容），常用词也只数非私密的。"""
-    idx = index.public() if external else index
+    idx = index.public(hidden) if external else index       # hidden：状态库里标着私密的 ID（T84）
     if not idx.tags:
         return []
     raw = unicodedata.normalize("NFKC", f"{title}\n{text}")
@@ -737,21 +754,22 @@ def candidates(cfg: Config, index: TagIndex, text: str, title: str, *, category:
     return [(r[1].name, r[1].count) for r in sorted([*related, *rest], key=order)]
 
 
-def examples(cfg: Config, index: TagIndex, *, external: bool, limit: int = 5) -> list[tuple[str, list[str]]]:
+def examples(cfg: Config, index: TagIndex, *, external: bool, limit: int = 5, hidden: Any = ()) -> list[tuple[str, list[str]]]:
     """用户亲手改过标签的文档，最近改的在前：[(标题, 标签)]。让模型学这个用户的粒度和用词；不是硬约束。"""
-    docs = [d for d in index.docs.values() if d.tags_by == "user" and d.tags and not (external and d.privacy == "local")]
+    docs = [d for d in index.docs.values() if d.tags_by == "user" and d.tags and not (external and (d.privacy == "local" or d.id in hidden))]
     docs.sort(key=lambda d: (d.tags_at, d.mtime_ns), reverse=True)
     return [(d.title[:40], d.tags[:MODEL_MAX]) for d in docs[:limit]]
 
 
-def prompt_sections(cfg: Config, index: TagIndex, text: str, title: str, *, category: str | None, external: bool) -> str:
+def prompt_sections(cfg: Config, index: TagIndex, text: str, title: str, *, category: str | None, external: bool,
+                    hidden: Any = ()) -> str:
     """分析提示里的【已有标签】和【标签示例】两节。都可能没有。"""
     out = ""
-    cands = candidates(cfg, index, text, title, category=category, external=external,
+    cands = candidates(cfg, index, text, title, category=category, external=external, hidden=hidden,
                        limit=int(cfg["tags"].get("max_candidates") or 40))
     if cands:
         out += "【已有标签】\n" + "、".join(n for n, _ in cands) + "\n\n"     # 不带次数：次数只会让模型偏向用得多的词
-    ex = examples(cfg, index, external=external)
+    ex = examples(cfg, index, external=external, hidden=hidden)
     if ex:
         out += "【标签示例】\n" + "\n".join(f"《{t}》→ {'、'.join(tags)}" for t, tags in ex) + "\n\n"
     return out
@@ -1095,7 +1113,17 @@ def _config_conflict(cfg: Config, sources: list[str], target: str) -> str:
     return f"注意：kb.toml 的 [tags.aliases] 里有 {'、'.join(bad)}，以后入库仍按它来；要改请改 kb.toml。" if bad else ""
 
 
-def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bool = True, dry_run: bool = False) -> dict[str, Any]:
+def _skip_private(store: Any, private: bool) -> Any:
+    """合并、去掉标签时：调用方没有私密权限（private=False）的话，私密文档当作不存在，不看也不改（T84）。
+    返回一个判断函数：给文档头部，说这篇要不要跳过。"""
+    if private:
+        return lambda meta: False
+    hidden = store.private_ids() if store is not None else set()
+    return lambda meta: meta.get("privacy") == "local" or str(meta.get("id") or "") in hidden
+
+
+def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bool = True, dry_run: bool = False,
+          private: bool = True) -> dict[str, Any]:
     """把 sources 里的标签在所有文档上换成 target，并记进别名表。调用方负责拿写入锁、安排同步。"""
     from .pipeline import read_frontmatter, update_frontmatter
     from .search import KBError
@@ -1112,6 +1140,7 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
     lib, review = cfg.path("library"), cfg.path("review")
     plan: list[tuple[Path, dict[str, Any], bool]] = []
     seen_keys: set[str] = set()
+    skip = _skip_private(store, private)
 
     def swap(tags: Any) -> list[str] | None:
         if not isinstance(tags, list):
@@ -1140,6 +1169,8 @@ def merge(cfg: Config, store: Any, sources: list[str], target: str, *, alias: bo
             try:
                 meta = read_frontmatter(p)[0]
             except (OSError, UnicodeDecodeError):
+                continue
+            if skip(meta):
                 continue
             changes = {f: new for f in ("tags", "user_tags") if (new := swap(meta.get(f))) is not None}
             if changes:
@@ -1172,7 +1203,7 @@ def _plan_files(cfg: Config, plan: list[tuple[Path, dict[str, Any], bool]]) -> l
     return sorted(p.relative_to(root).as_posix() if p.is_relative_to(root) else p.as_posix() for p, _, _ in plan)
 
 
-def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False) -> dict[str, Any]:
+def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False, private: bool = True) -> dict[str, Any]:
     """把这些标签从所有文档上去掉（T42）：`tags`、`user_tags`，还有同名的 `collections`（清单的名字就是标签，
     留着的话重新入库又会加回来）。认法和合并一样，不查别名表。只改现有文档，不拦以后。调用方负责拿写入锁、安排同步。"""
     from .pipeline import read_frontmatter, update_frontmatter
@@ -1183,14 +1214,17 @@ def remove(cfg: Config, store: Any, names: list[str], *, dry_run: bool = False) 
     exact = case_sensitive(cfg)
     lib, review = cfg.path("library"), cfg.path("review")
     docs: list[tuple[Path, dict[str, Any], bool]] = []
+    skip = _skip_private(store, private)
     for base in (lib, review):
         for p in sorted(base.rglob("*.md")) if base.is_dir() else []:
             if base == lib and p.relative_to(base).parts[0] in SKIP_DIRS:
                 continue
             try:
-                docs.append((p, read_frontmatter(p)[0], base == lib))
+                meta = read_frontmatter(p)[0]
             except (OSError, UnicodeDecodeError):
                 continue
+            if not skip(meta):
+                docs.append((p, meta, base == lib))
     # 只认真的打在文档上的（tags、user_tags）；只在 collections 里的不算有这个标签
     used = {norm_key(str(t), exact) for _, meta, _ in docs for f in ("tags", "user_tags")
             if isinstance(meta.get(f), list) for t in meta[f]}

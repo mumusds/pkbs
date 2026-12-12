@@ -553,11 +553,14 @@ class TagsApiTest(ServerCase):
     def test_api_merge_admin_only(self):
         body = {"from": ["k8s"], "to": "Kubernetes"}
         self.assertEqual(self.call("POST", "/v1/admin/tags/merge", body, token="writer")[0], 403)
-        code, dry, _ = self.call("POST", "/v1/admin/tags/merge", {**body, "dry_run": True}, token="boss")
+        # 没有私密权限的管理员：私密文档当作不存在，不看也不改（T84；以前照改，返回里还带私密文档的路径）
+        dry = self.call("POST", "/v1/admin/tags/merge", {**body, "dry_run": True}, token="boss")[1]
+        self.assertEqual((dry["changed"], len(dry["files"])), (1, 1))
+        code, dry, _ = self.call("POST", "/v1/admin/tags/merge", {**body, "dry_run": True})
         self.assertEqual((code, dry["changed"], dry["aliases_added"]), (200, 2, 0))
         self.assertEqual(self.lib_tags(1), ["k8s", "公开的"])
         with mock.patch.object(self.app, "schedule_sync") as sync:
-            code, res, _ = self.call("POST", "/v1/admin/tags/merge", body, token="boss")
+            code, res, _ = self.call("POST", "/v1/admin/tags/merge", body)
         self.assertEqual(code, 200)
         self.assertEqual(sorted(res), ["aliases_added", "changed", "files", "merged", "message", "to", "touched"])
         self.assertEqual((res["to"], res["merged"], res["changed"], res["touched"]), ("Kubernetes", ["k8s"], 2, 2))

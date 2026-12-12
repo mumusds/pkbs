@@ -296,7 +296,7 @@ def check_library(cfg: Config, rep: Report) -> None:
         return
     tool = cfg.root / "tools" / "enrich_md_for_rag.py"
     if not tool.is_file() and not (Path(__file__).resolve().parent / "templates" / "tools" / "enrich_md_for_rag.py").is_file():
-        rep.bad("找不到生成流程卡的脚本 tools/enrich_md_for_rag.py，kb sync 无法运行", "运行 kb init 把它复制到知识库目录")
+        rep.bad("找不到生成流程卡的脚本 tools/enrich_md_for_rag.py，kb sync 无法运行", "kb 的安装不完整：重新安装一次（升级时用的那条 pip 命令）")
 
     if shutil.which("qmd"):
         try:

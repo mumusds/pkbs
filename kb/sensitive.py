@@ -100,6 +100,15 @@ _PASSWORD = re.compile(
     r"[\"']?\s*[:=：]\s*[\"']?([^\s\"'`,;，；<>]{8,80})")
 # 请求头里的令牌：Authorization: Bearer xxxx。值要像密钥（有字母有数字、不是占位写法）
 _BEARER = re.compile(r"(?i)(?<![A-Za-z])authorization[\"']?[ \t]*[:=][ \t]*[\"']?bearer[ \t]+([A-Za-z0-9._~+/=\-]{20,400})")
+# 命令行里直接写着的密码（T84）：curl -u 用户:密码、sshpass -p、redis-cli -a、mysql -p密码（紧挨着；-p 后面有空格的是“等会儿再问”）、
+# Authorization: Basic …、Azure 存储的 AccountKey=…。命令名到选项之间最多隔 120 个字符、不跨行、不跨管道，量是有限的。
+_CLI_PASS = re.compile(
+    r"(?<![\w\-])curl\b[^\n|;]{0,120}?\s(?:-u|--user)[ =]?[\"']?[^\s:'\"]{1,64}:([^\s'\"]{4,80})"
+    r"|(?<![\w\-])sshpass\s+-p\s*[\"']?([^\s'\"]{4,80})"
+    r"|(?<![\w\-])redis-cli\b[^\n|;]{0,120}?\s(?:-a|--pass)[ =][\"']?([^\s'\"]{4,80})"
+    r"|(?<![\w\-])(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n|;]{0,120}?\s(?:-p|--password=)[\"']?([^\s'\"]{4,80})"
+    r"|(?i:authorization)[\"']?[ \t]*[:=][ \t]*[\"']?(?i:basic)[ \t]+([A-Za-z0-9+/=]{12,400})"
+    r"|(?<![A-Za-z])AccountKey=([A-Za-z0-9+/]{40,}={0,2})")
 _BASE64ISH = re.compile(r"[A-Za-z0-9+/=]{20,}")
 _PLACEHOLDER = re.compile(r"(?i)your|xxx|\*\*\*|example|sample|changeme|placeholder|\$\{|\$\(|^\$|%[a-z_]+%|\{\{|"
                           r"<|…|\.\.\.|^(none|null|true|false|undefined|password|passwd|secret|token)$|你的|我的|此处|这里")
@@ -168,6 +177,12 @@ def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[
     if "password" in want:
         found += [Finding("password", m.start(1), m.end(1), m.group(1)) for m in _PASSWORD.finditer(text)
                   if _looks_secret(m.group(1))]
+        for m in _CLI_PASS.finditer(text):
+            g = next(i for i in range(1, 7) if m.group(i) is not None)
+            if g <= 4 and not _looks_secret(m.group(g)):        # 命令行那四种：值要像密码（mysql -proot、-p3306 这类不算）
+                continue
+            if not _placeholder(m.group(g)) and not m.group(g).startswith("-"):
+                found.append(Finding("password", m.start(g), m.end(g), m.group(g)))
     if "conn_string" in want:
         found += [Finding("conn_string", m.start(), m.end(), m.group(0), (m.start(1), m.end(1))) for m in _CONN.finditer(text)
                   if not _placeholder(m.group(1))]

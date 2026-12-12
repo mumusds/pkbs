@@ -259,14 +259,16 @@ def fetch_image(url: str, *, referer: str = "", ua: str = "", timeout: int = 10,
         declared = resp.headers.get("Content-Length")
         if declared and declared.isdigit() and int(declared) > max_bytes:
             raise TooLarge(url)
-        chunks, size = [], 0
-        while True:
-            chunk = resp.read(65536)
+        chunks, size, deadline = [], 0, time.monotonic() + timeout * 2
+        while True:                              # timeout 只管每一次读：对方每秒给一点就能拖很久，这里管总的时间（T84）
+            chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
             if not chunk:
                 break
             size += len(chunk)
             if size > max_bytes:
                 raise TooLarge(url)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"图片 {int(timeout * 2)} 秒还没传完，不等了")
             chunks.append(chunk)
         return b"".join(chunks), (resp.headers.get("Content-Type") or "").lower()
 
