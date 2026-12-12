@@ -325,7 +325,10 @@ class ServerInputTest(ServerCase):
         host, port = self.base.removeprefix("http://").split(":")
         with self.assertNoLogs("kb.serve", "ERROR"), socket.create_connection((host, int(port)), timeout=10) as s:
             s.sendall(b"GET http://[::1/v1/health HTTP/1.1\r\nHost: x\r\n\r\n")
-            got = s.recv(4096).decode("utf-8", "replace")
+            got = b""
+            while chunk := s.recv(4096):                           # 头和正文可能分两次到：读到对方关连接
+                got += chunk
+            got = got.decode("utf-8", "replace")
         self.assertTrue(got.startswith("HTTP/1.1 400"), got[:80])
         self.assertIn("bad_request", got)
 
