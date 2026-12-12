@@ -235,7 +235,7 @@ class CliAndMcpTest(Lib, KBCase):
         args = type("A", (), {"ref": "a000000001", "n": 3, "json": False, "private": False, "hub": False})()
         with mock.patch("kb.client.call", return_value={"items": []}) as call, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.cmd_related(remote, None, args), 0)
-        call.assert_called_once_with(remote, "GET", "/v1/items/a000000001/related", query={"n": 3})
+        call.assert_called_once_with(remote, "GET", "/v1/items/a000000001/related", query={"n": 3, "private": "0"})
 
     def test_mcp_stdio_backend(self):
         self.build()

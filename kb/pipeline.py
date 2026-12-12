@@ -673,7 +673,7 @@ def _saved_excerpt(cfg: Config, store: Store, source: str, opts: Options) -> Opt
         return opts
     key = convert.canonical_url(base) + EXCERPT_MARK + tail
     row = store.get(hashlib.sha256(key.encode("utf-8")).hexdigest()[:10])
-    sha = str(row["content_sha"] or "") if row else ""
+    sha = str(row["content_sha"] or "") if row and row["status"] == "blocked_private" else ""      # 只管搁置的；已入库的节选照旧说“重新选中”
     raw = cfg.path("sources") / f"{sha[:16]}.html"
     if not re.fullmatch(r"[0-9a-f]{64}", sha) or not raw.is_file():
         return opts
