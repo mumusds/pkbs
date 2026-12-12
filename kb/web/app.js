@@ -113,6 +113,7 @@ function skeleton(n) {
     h('div', {}, h('span', { class: 'skel title' }), h('span', { class: 'skel w30' }), h('span', { class: 'skel w80' }))));
 }
 function skelRows(n) { return h('div', { class: 'card-pad stack', 'aria-busy': 'true', 'aria-label': '读取中' }, Array.from({ length: n || 4 }, (_, i) => h('span', { class: 'skel ' + ['w80', 'w60', 'w80', 'w30'][i % 4] }))); }
+function statusName(s) { return (STATUS[s] || ['其他状态'])[0]; }
 function badge(status) {
   const [label, cls] = STATUS[status] || ['其他状态', ''];      // 不认识的状态不把英文代号露给人
   return h('span', { class: 'badge ' + cls }, status === 'running' ? h('span', { class: 'spinner' }) : h('span', { class: 'dot' }), label);
@@ -332,7 +333,7 @@ function md(text, pics) {
       const rows = [];
       for (; i < lines.length && /^\|.*\|$/.test(lines[i].trim()); i++) rows.push(lines[i].trim());
       i--;
-      const cells = r => r.slice(1, -1).split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));   // 格子里的 \| 是字，不是分隔
+      const cells = r => r.slice(1, -1).replace(/\\\|/g, '\u0001').split('|').map(c => c.trim().replace(/\u0001/g, '|'));   // 格子里的 \| 是字，不是分隔。不用向后看的正则：老一些的 Safari 不认，整个脚本都加载不了
       const cell = c => c.split(/<br\s*\/?>/i).map((x, j) => [j ? h('br') : null, inline2(x)]);          // 格子里的换行写成 <br>
       const body = rows.filter(r => !/^\|[\s:|-]+\|$/.test(r));
       root.append(h('table', {}, body.map((r, k) => h('tr', {}, cells(r).map(c => h(k === 0 && rows.length > body.length ? 'th' : 'td', {}, cell(c)))))));
@@ -364,7 +365,7 @@ function loginDialog(again) {
       if (!again) return await boot();
       const me = await api('GET', '/v1/me');
       if (was && me.name === was.name && me.scope === was.scope && !!me.allow_private === !!was.allow_private) { state.me = me; toast('登录好了。刚才没做成的那一步，再点一次'); }
-      else { state.me = me; route(); }                 // 换了一个令牌：能看的东西不一样，重画
+      else { lockVault(); relCache.clear(); state.me = me; route(); }   // 换了一个令牌：能看的东西不一样，重画；上一个令牌取到的东西不留
     }
     catch (ex) { err.replaceChildren(icon('alert', 's16'), h('span', {}, ex.message)); err.hidden = false; input.setAttribute('aria-invalid', 'true'); btn.disabled = false; btn.classList.remove('is-loading'); btn.replaceChildren('登录'); input.select(); }
   } },
@@ -787,7 +788,7 @@ function Home() {
   function setMode(on) {
     if (on && !state.me) return loginDialog();
     if (on && !can('write')) return toast('这个令牌只有读权限，不能添加', true);
-    if (on && !add && busy) stopOut();                     // 还在路上的查找不要了：它回来时不再往结果区画
+    if (on && !add && busy && !adding) stopOut();                     // 还在路上的查找不要了：它回来时不再往结果区画
     add = on; box.classList.toggle('add', on); plus.setAttribute('aria-pressed', String(on));
     if (on && chipCount()) { clearTags(); drawChips(); }   // 添加时的 #词 是给网址打标签，不是查找的标签小块
     plus.title = on ? '回到查找（Esc）' : '添加（Ctrl+I）'; plus.setAttribute('aria-label', plus.title);
@@ -930,7 +931,7 @@ function Home() {
     searched = true; busy = true; update();
     try {
       const res = await fresh(api('GET', `/v1/reminders?which=${all ? 'all' : 'todo'}&q=${encodeURIComponent(q)}`));
-      const again = () => { doReminders(q, all); loadDue(); };
+      const again = () => { if (searched && !add && cmd && cmd[0] === '提醒') doReminders(q, all); loadDue(); };   // 人已经离开这个列表了就不重画
       const head = h('div', { class: 'section-title' }, `${all ? '全部提醒' : '未完成的提醒'} ${res.reminders.length} 条` + (res.push ? '' : ' · 没有配置推送，到期只在这里提示'), h('span', { class: 'spacer' }),
         h('button', { class: 'btn sm ghost', onclick: () => doReminders(q, !all) }, all ? '只看未完成' : '包括已完成'));
       out.replaceChildren(head, res.reminders.length ? h('div', { class: 'reminds' }, res.reminders.map(r => Remind(r, again)))
@@ -943,7 +944,7 @@ function Home() {
     searched = true; busy = true; update();
     try {
       const [st, res] = await fresh(Promise.all([api('GET', '/v1/vault'), api('GET', '/v1/vault/items?q=' + encodeURIComponent(q))]));
-      const again = () => doVault(q);
+      const again = () => { if (searched && !add && cmd && cmd[0] === '加密') doVault(q); };
       const row = it => {
         const view = async () => {
           try {
@@ -961,7 +962,7 @@ function Home() {
         return h('div', { class: 'remind vrow' }, h('span', { class: 'lock' }, icon('lock')),
           h('div', { class: 'body' }, h('div', { class: 'text' }, it.label), h('div', { class: 'meta' }, fmtTime(it.updated_at), st.web_unlock ? null : h('code', {}, 'kb vault show ' + it.id))),
           st.web_unlock ? h('button', { class: 'btn sm', onclick: view }, '查看') : null,
-          h('button', { class: 'btn sm ghost', onclick: rename }, '改标签'),
+          h('button', { class: 'btn sm ghost', onclick: rename }, '改名称'),
           h('button', { class: 'ic sq', title: '删除', 'aria-label': '删除', onclick: async () => { if (await confirmBox('删除这一条？', `“${it.label}”会从保险箱里删掉，不能恢复。`, '删除', true)) { try { await api('DELETE', '/v1/vault/items/' + it.id); again(); } catch (e) { fail(e); } } } }, icon('x')));
       };
       const head = h('div', { class: 'section-title' }, !st.exists ? '保险箱' : `保险箱 ${res.items.length} 条 · 只按名称找` + (st.web_unlock ? '' : ' · 内容要在浏览器扩展或命令行里查看'), h('span', { class: 'spacer' }),
@@ -1157,6 +1158,7 @@ function Home() {
   /* ----- 查找 ----- */
   function rerun() { if (searched && !add) submit(); }
   /* 结果区的票（T84）：/提醒、/加密、/最近、/回顾、/排行、/网址 都往同一块地方画。后发的先回来时，先发的那次停在 await 上不再往下走 */
+  let adding = false;
   const outTicket = latest();
   const fresh = p => { const ok = outTicket(), never = () => new Promise(() => {}); return p.then(v => ok() ? v : never(), e => ok() ? Promise.reject(e) : never()); };
   function stopOut() { outTicket(); if (findCtl) { findCtl.abort(); findCtl = null; } busy = false; }
@@ -1166,7 +1168,7 @@ function Home() {
     if (!state.me) return loginDialog();
     outTicket();
     closeMenu(); inLinkList = false;
-    if (add) return doAdd();
+    if (add) { if (adding) return; adding = true; try { return await doAdd(); } finally { adding = false; } }   // adding：这一次的 busy 是添加的，不是查找的
     let q = ta.value.trim();
     if (!later && !(cmd && !cmd[4])) {                     // 输入里的“#词”都当作标签，加在已有的小块后面（T40；T46 起不止第一个）
       for (let ht = hashTag(q); ht.tag; ht = hashTag(q)) { ta.value = q = ht.rest; if (ht.kind === 'all') addTag(ht.tag); else addScope(ht.kind, ht.names); }
@@ -1541,14 +1543,14 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
 
   /* ----- 添加 ----- */
   /* 点“添加”时生成一个键；没提交成功、内容也没改就再点，沿用同一个。一次提交里的几个请求各在后面加一段 */
-  let idemKey = '', idemSig = '';
+  let idemKey = '', idemSig = '', idemJob = '';
   async function doAdd() {
     const p = parse(), kind = detect(p), fileList = files.slice();
     const tagList = tags.value.trim(), direct = [];
     const sig = JSON.stringify([kind, ta.value, tagList, note.value, cat, priv.checked, later, topic.value, rDue.value, rRecur.value, vLabel.value, fileList.map(f => [f.name, f.size, f.lastModified])]);
-    if (!idemKey || sig !== idemSig) { idemKey = newIdem(); idemSig = sig; }
+    if (!idemKey || sig !== idemSig) { idemKey = newIdem(); idemSig = sig; idemJob = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join(''); }
     const idem = idemKey, done = () => { if (idemKey === idem) idemKey = ''; };
-    const job = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const job = idemJob, sent = ta.value;     // 任务号和重复提交的键一起记：重试时已经成的那几份还挂在原来的任务号下
     const base = { async: true, job, note: note.value.trim(), category: cat, tags: tagList, private: priv.checked, later };
     const bookmark = kind === '网址';
     let urls = [], memo = '', links = [];
@@ -1562,7 +1564,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         if (!st.exists) { if (!st.web_unlock || !await createVault()) { busy = false; return update(); } st = await api('GET', '/v1/vault'); }
         // 只用公钥加密：存的时候不需要主密码。明文从这里开始不再出现在任何请求里
         const res = await api('POST', '/v1/vault/items', { ...await V.seal(st.pubkey, V.newId(), ta.value.replace(/\s+$/, '')), label: vLabel.value.trim() }, idem);
-        done(); busy = false; reset();
+        done(); busy = false; if (ta.value === sent) reset();
         out.replaceChildren(banner('info', [`已加密存入保险箱：${res.label}。`, st.web_unlock ? '输入 /加密 查看。' : `查看要在浏览器扩展里，或在命令行运行 kb vault show ${res.id}`]));
       } catch (e) { busy = false; fail(e); }
       update(); ta.focus(); return;
@@ -1571,7 +1573,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       busy = true; update();
       try {
         const res = await api('POST', '/v1/reminders', { text: p.text, due: rDue.value ? new Date(rDue.value).getTime() / 1000 : null, recur: rRecur.value, tz_offset: new Date().getTimezoneOffset() }, idem);
-        done(); busy = false; reset();
+        done(); busy = false; if (ta.value === sent) reset();
         out.replaceChildren(banner('info', `已设好提醒：${dueText(res.due_at)}${res.recur ? '（' + res.recur_label + '）' : ''} · ${res.text}`));
         loadDue();
       } catch (e) { busy = false; fail(e); }
@@ -1613,7 +1615,9 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     /* 有一部分没成：输入的内容留着。再点“添加”用的是同一个重复提交的键，已经成的那几份服务器不会再做一遍（T84） */
     if (failed) jobBox.before(banner('bad', [h('b', {}, '有一部分没有提交成功。'), ' ' + failed + ' 输入的内容还在；再点“添加”只补上没成的，已经成的不会重复。'], h('button', { class: 'btn sm', onclick: () => submit() }, '重试')));
     if (direct.some(r => r.status === 'archived')) jobBox.before(banner('info', `已入库。索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
-    if (!failed) { reset(); setBig(false); }
+    /* 等的时候输入框里又写了别的：不清，只把已经交上去的文件拿掉（T87） */
+    if (!failed && ta.value === sent) { reset(); setBig(false); }
+    else if (!failed) { for (const f of fileList) { const k = files.indexOf(f); if (k >= 0) files.splice(k, 1); } }
     if (queued) watchJob(job, jobBox);
     update(); ta.focus(); refreshCounts();
   }
@@ -1700,7 +1704,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
   /* 库是空的：快捷入口换成一句引导 */
   function drawGuide() {
     const go = text => () => { setMode(true); if (text) { ta.value = text; update(); } };
-    guide.replaceChildren(empty('spark', '库里还没有东西', can('write') ? '点输入框左边的加号，粘贴一个链接、写一段话，或拖一个文件进来。' : '这个令牌只有读权限。用可提交的令牌登录后就能往里存。',
+    guide.replaceChildren(empty('spark', '库里还没有东西', can('write') ? '点输入框左边的加号，粘贴一个链接、写一段话，或拖一个文件进来。' : '这个令牌只有读权限。用读写权限的令牌登录后就能往里存。',
       can('write') ? h('div', { class: 'row', style: 'justify-content:center' },
         h('button', { class: 'btn sm primary', 'data-act': 'first-add', onclick: go('') }, icon('plus', 's16'), '存第一篇'),
         h('button', { class: 'btn sm ghost', onclick: () => { setMode(true); imp = true; drawChips(); update(); } }, icon('import', 's16'), '导入书签或链接清单')) : null, 'sm'));
@@ -1714,9 +1718,9 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
   window.addEventListener('kb-counts', onCounts); window.addEventListener('kb-vault-lock', onVaultLock);
   /* 手机键盘弹出时，把操作条顶到键盘上方 */
   const vv = window.visualViewport;
-  const onViewport = () => { addbar.style.setProperty('--kb-inset', Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'); };
+  const onViewport = () => { document.documentElement.style.setProperty('--kb-inset', Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'); };
   if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
-  state.cleanup.push(() => { window.removeEventListener('kb-counts', onCounts); window.removeEventListener('kb-vault-lock', onVaultLock); document.body.classList.remove('has-addbar');
+  state.cleanup.push(() => { window.removeEventListener('kb-counts', onCounts); window.removeEventListener('kb-vault-lock', onVaultLock); document.body.classList.remove('has-addbar'); document.documentElement.style.removeProperty('--kb-inset');
     if (vv) { vv.removeEventListener('resize', onViewport); vv.removeEventListener('scroll', onViewport); } });
   if (state.me) {
     drawQuick(); drawWeekline(); drawGuide(); loadDue();
@@ -1813,19 +1817,20 @@ async function editDrawer(id, onDone) {
     catch (e) { fail(e); save.disabled = false; save.classList.remove('is-loading'); save.replaceChildren('保存'); }
   } }, '保存');
   const del = async () => {
-    if (!await confirmBox('删除这篇文档？', `《${d.title || id}》会从知识库和索引里移除。${trashNote('改正文时留下的历史版本一并删除，不能恢复。')}抓到的原件仍留在 sources/ 里。`, '删除这篇', true)) return;
+    if (!await confirmBox('删除这篇文档？', `《${d.title || id}》会从知识库和索引里删除。${trashNote('改正文时留下的历史版本一并删除，不能恢复。')}抓到的原件仍留在 sources/ 里。`, '删除这篇', true)) return;
     try { const res = await api('DELETE', '/v1/items/' + id); goneToast(res, '已删除', () => onDone({ restored: true })); onDone({ removed: true }); shut(); } catch (e) { fail(e); }
   };
+  const laterLbl = h('span', {});           // 手机上“⋯”菜单里的同一项：字跟着按钮变
   const laterBtn = h('button', { class: 'btn ghost', onclick: async () => {
     const to = d.later === 1 ? 'done' : 'todo';
     if (laterBtn.disabled) return;
     laterBtn.disabled = true;
-    try { const r = await api('POST', `/v1/items/${id}/edit`, { later: to }); d.later = to === 'done' ? 2 : 1; toast(r.message); laterBtn.textContent = d.later === 1 ? '标为已读' : '放进待看'; window.dispatchEvent(new Event('kb-counts')); } catch (e) { fail(e); }
+    try { const r = await api('POST', `/v1/items/${id}/edit`, { later: to }); d.later = to === 'done' ? 2 : 1; toast(r.message); laterBtn.textContent = laterLbl.textContent = d.later === 1 ? '标为已读' : '放进待看'; window.dispatchEvent(new Event('kb-counts')); } catch (e) { fail(e); }
     laterBtn.disabled = false;
   } }, d.later === 1 ? '标为已读' : '放进待看');
   /* 内容页 */
   const formTab = h('div', { class: 'pane-tab', role: 'tabpanel' },
-    editable ? null : banner('warn', `这条的状态是“${(STATUS[d.status] || [d.status])[0]}”，还没有可以修改的文档，只能删除。`),
+    editable ? null : banner('warn', `这条的状态是“${statusName(d.status)}”，还没有可以修改的文档，只能删除。`),
     h('label', { class: 'field' }, h('span', {}, '标题'), title),
     h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', {}, '分类'), cat), h('div', { class: 'field' }, h('span', {}, '标签'), tagInput(tags))),
     h('label', { class: 'field' }, h('span', {}, '备注'), note),
@@ -1870,8 +1875,9 @@ async function editDrawer(id, onDone) {
   body.replaceChildren(...[text ? h('div', { class: 'seg', role: 'tablist' }, tabA, tabB) : null, formTab, text ? histTab : null].filter(Boolean));     // replaceChildren 会把 null 显示成“null”四个字
   /* 手机上删除和待看收进“⋯”；电脑上直接摆在左边 */
   const phone = window.innerWidth <= 640;
+  laterLbl.textContent = laterBtn.textContent;
   const more = h('div', { class: 'menu float', hidden: true },
-    h('button', { class: 'menu-item', onclick: () => { more.hidden = true; laterBtn.click(); } }, icon('later'), d.later === 1 ? '标为已读' : '放进待看'),
+    h('button', { class: 'menu-item', onclick: () => { more.hidden = true; laterBtn.click(); } }, icon('later'), laterLbl),
     h('button', { class: 'menu-item danger', onclick: () => { more.hidden = true; del(); } }, icon('trash'), '删除'));
   foot.replaceChildren(...(phone
     ? [h('div', { style: 'position:relative' }, h('button', { class: 'ic', 'aria-label': '更多', 'aria-haspopup': 'menu', onclick: e => { e.stopPropagation(); more.hidden = !more.hidden; } }, icon('more')), more)]
@@ -2164,7 +2170,7 @@ async function Tasks(page) {
         const cnt = {}; t.results.forEach(r => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
         const bad = t.results.filter(r => r.status === 'failed' && r.error);
         return h('tr', {}, h('td', {}, h('div', { class: 't' }, t.label), bad.slice(0, 3).map(r => h('div', { class: 's', style: 'color:var(--bad)' }, `${srcName(r.source)}：${r.error}`))), h('td', {}, badge(t.status)),
-          h('td', { class: 's' }, t.error || t.message || Object.entries(cnt).map(([s, n]) => `${(STATUS[s] || [s])[0]} ${n}`).join(' · ') || '—'), h('td', { class: 's' }, t.device), h('td', { class: 's' }, fmtTime(t.finished_at || t.created_at)));
+          h('td', { class: 's' }, t.error || t.message || Object.entries(cnt).map(([s, n]) => `${statusName(s)} ${n}`).join(' · ') || '—'), h('td', { class: 's' }, t.device), h('td', { class: 's' }, fmtTime(t.finished_at || t.created_at)));
       })))) : h('div', { class: 'empty' }, '还没有后台任务'));
     return q.tasks.some(t => t.status === 'queued' || t.status === 'running') ? 2500 : 15000;
   });
@@ -2278,7 +2284,7 @@ function Items(page, status, q) {
     if (!ok()) return;                        // 连着换筛选、翻页时先发的晚回来：丢掉
     rowsNow = [];
     if (!res.items.length) { paneEmpty(); curId = ''; }
-    if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、被拦下、失败和私密未处理的文档会出现在这里。' : '换个筛选条件试试。'));
+    if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、已拦下、失败和私密未处理的文档会出现在这里。' : '换个筛选条件试试。'));
     const tbody = h('tbody');
     const boxes = [];
     for (const it of res.items) {
@@ -3041,6 +3047,7 @@ async function System(page) {
       h('label', { class: 'field inline' }, keepDays, h('span', {}, '回收站保留天数（0–365）。0 = 关闭回收站，删除就是直接删')),
       h('div', { class: 'row' }, h('button', { class: 'btn primary sm', onclick: async ev => {
         /* 改小了：超过新天数的会在下一次清理时永久删掉；改成 0：回收站里现有的全部清空。先问一句（T84） */
+        if (!/^\d+$/.test(String(keepDays.value).trim())) return toast('保留天数填一个 0 到 365 的整数', true);
         const was = Number(state.me.trash_days ?? (s.trash || {}).keep_days), now = Number(keepDays.value);
         if (Number.isFinite(now) && Number.isFinite(was) && now < was && !await confirmBox(now <= 0 ? '关闭回收站？' : `保留天数从 ${was} 天改成 ${now} 天？`,
           now <= 0 ? '回收站里现有的内容会被永久删除；以后删除就是直接删，不能放回。' : `回收站里放了超过 ${now} 天的内容会被永久删除，不能放回。`, now <= 0 ? '关闭并清空' : '改小', true)) return;

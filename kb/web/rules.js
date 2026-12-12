@@ -13,7 +13,7 @@ const CMDS = [
   ['备忘', 'bw memo m', '只在备忘里找', '原样存一小段，不交给模型', 'memo', true, false],
   ['提醒', 'tx remind t', '列出提醒', '存一条带时间的提醒，到点通知', '', true, false],
   ['待看', 'dk later d', '列出还没看的', '放进待看队列', '', true, false],
-  ['加密', 'jm enc secret j', '按标签找保险箱里的内容', '在这台设备上加密后存入保险箱', '', true, false],
+  ['加密', 'jm enc secret j', '按名称找保险箱里的内容', '在这台设备上加密后存入保险箱', '', true, false],
   ['导入', 'dr import i', '只能在添加时用', '批量导入链接清单、文件夹、书签文件', '', true, false],
   ['最近', 'zj recent z', '按时间列出最近的内容', '看看刚才存的怎么样了', '', true, false],
   ['排行', 'ph top rank p', '收藏的开源项目按星标数排', '只能在查找时用', '', true, true],
