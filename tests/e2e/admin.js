@@ -37,6 +37,22 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T89：内置分类不露内部名字、后台右栏的空提示排成一行、标签输入框有名字、自动同步关着时不说“约 60 秒” */
+  async t89(page, job) {
+    const out = {};
+    await go(page, job, '/items', '.table tbody tr.click');
+    out.catOptions = await page.locator('.toolbar select[aria-label="分类"] option').allTextContents();
+    out.tableText = await page.textContent('.table tbody');
+    out.hintInOneBox = await page.evaluate(() => { const e = document.querySelector('.split .empty'); return e ? [...e.children].map(x => x.tagName) : null; });
+    await page.evaluate(id => editDrawer(id, () => {}), job.id);
+    await page.waitForSelector('.drawer [data-act=save]');
+    out.drawerCats = await page.locator('.drawer select[aria-label="分类"] option').evaluateAll(os => os.map(o => o.value));
+    out.tagInputs = await page.locator('.drawer input[aria-label="标签"]').count();
+    const hint = n => page.evaluate(n => { const was = state.me.auto_sync_seconds; state.me.auto_sync_seconds = n; const t = syncHint(); state.me.auto_sync_seconds = was; return t; }, n);
+    out.hintOn = await hint(45);
+    out.hintOff = await hint(0);
+    return out;
+  },
   /* T88：阅读区页脚不画“null”、抽屉保存后这一行跟着变、删掉后结果数减一、框里有字时按“/”不多打一个、
      右栏没保存点别的行先问、离开这一页先问、坏的深链接不白屏、入库把关填错在页面上就说 */
   async t88(page, job) {

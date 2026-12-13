@@ -897,7 +897,7 @@ function Home() {
       barSum.textContent = [kind || '文件', bits[0] || ''].filter(Boolean).join(' · ');
     }
   }
-  const OK_EXT = /\.(md|markdown|txt|text|pdf|docx|html?|mhtml?|png|jpe?g|webp|gif|url|urls|list)$/i;       // 和 convert.EXT_KIND、linklist.LIST_EXT 对着（tests/test_t89.py 查）
+  const OK_EXT = /\.(md|markdown|txt|text|pdf|docx|html?|mht(?:ml)?|png|jpe?g|webp|gif|url|urls|list)$/i;       // 和 convert.EXT_KIND、linklist.LIST_EXT 对着（tests/test_t89.py 查）
   function addFiles(list, fromDir) {
     if (!state.me) return loginDialog();
     if (!can('write')) return toast('这个令牌只有读权限，不能添加', true);

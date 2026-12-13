@@ -186,3 +186,243 @@ class SmallTest(KBCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------- 结构清理和上手体验 ----------
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class TextTest(unittest.TestCase):
+    """几句提示各只写在一处；界面上不露内部名字。看源码的断言。"""
+
+    def read(self, rel: str) -> str:
+        return (ROOT / rel).read_text(encoding="utf-8")
+
+    def test_sync_hint_is_not_hardcoded(self):
+        self.assertNotIn("索引约", self.read("kb/trash.py"))
+        self.assertNotIn("auto_sync_seconds || 60", self.read("kb/web/app.js"))
+        self.assertNotIn(".replace('索引约", self.read("kb/__main__.py"))
+
+    def test_folder_upload_accepts_what_the_server_accepts(self):
+        import re
+        m = re.search(r"const OK_EXT = /(.+?)/i;", self.read("kb/web/app.js"))
+        ok = re.compile(m.group(1), re.I)
+        for ext in [*convert.EXT_KIND, *linklist.LIST_EXT]:
+            self.assertTrue(ok.search("x" + ext), ext)
+
+    def test_one_warning_three_places(self):
+        for f in ("kb/server.py", "kb/doctor.py", "kb/webadmin.py"):
+            text = self.read(f)
+            self.assertIn("no_local_model_warning()", text, f)
+            self.assertNotIn("但没有配置本地模型", text, f)
+
+    def test_no_dead_helpers(self):
+        self.assertNotIn("def _page_title", self.read("kb/quick.py"))
+        self.assertNotIn("def found_message", self.read("kb/trash.py"))
+        self.assertNotIn("def _archived", self.read("kb/browse.py"))
+        css = self.read("kb/web/app.css") + self.read("extension/ui.css")
+        for cls in (".more-menu", ".taglist", ".side-group", ".switch-row"):
+            self.assertNotIn(cls, css)
+
+    def test_web_names(self):
+        js = self.read("kb/web/app.js")
+        self.assertIn("_links: '网址', _memo: '备忘', _unsorted: '未分类'", js)
+        self.assertGreaterEqual(js.count("'aria-label': '标签'"), 3)
+        self.assertNotIn("[trash] keep_days 里", js)
+
+    def test_vault_page_inputs_have_names(self):
+        import re
+        html = self.read("extension/vault.html")
+        fields = re.findall(r"<(?:input|textarea)\b[^>]*>", html)
+        self.assertGreaterEqual(len(fields), 11)
+        for f in fields:
+            self.assertIn("aria-label=", f, f)
+        self.assertIn("'去设置'", self.read("extension/vaultpage.js"))
+
+    def test_readme_does_not_make_the_same_token_twice(self):
+        self.assertNotIn("kb token add web ", self.read("README.md"))
+
+
+class CliHelpTest(unittest.TestCase):
+    def test_every_subcommand_says_what_it_is(self):
+        from kb import __main__ as cli
+        ap = cli.build_parser()
+        sub = next(a for a in ap._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+        self.assertGreater(len(sub.choices), 30)
+        for name, p in sub.choices.items():
+            text = p.format_help()
+            self.assertTrue(p.description, name)
+            self.assertTrue(text.startswith("用法："), name)
+            self.assertNotIn("show this help", text, name)
+            self.assertNotIn("options:", text, name)
+        self.assertIn("recover 忘了主密码时用恢复码重设", sub.choices["vault"].format_help())
+
+    def test_status_labels_have_one_home(self):
+        from kb import __main__ as cli
+        from kb.store import STATUS_LABEL
+        self.assertEqual({k: cli.LABEL[k] for k in STATUS_LABEL}, STATUS_LABEL)
+
+    def test_messages(self):
+        from kb import llm
+        text = llm.no_key_message("KEY_X")
+        self.assertIn("kb retry --all", text)
+        self.assertIn("环境变量 KEY_X 是空的", text)
+        import socket
+        import urllib.error
+        self.assertTrue(pipeline.error_text(urllib.error.URLError(socket.gaierror(-2, "x"))).startswith("域名解析不了"))
+        self.assertTrue(pipeline.error_text(ConnectionRefusedError(111, "x")).startswith("对方拒绝连接"))
+        self.assertEqual(pipeline.error_text(ValueError("y")), "ValueError: y")
+
+
+class ConfigTest(KBCase):
+    def test_no_categories_is_a_config_error(self):
+        from kb.config import Config, ConfigError
+        f = self.root / "kb.toml"
+        text = f.read_text(encoding="utf-8")
+        import re
+        f.write_text(re.sub(r"\[categories\.[\s\S]*", "", text), encoding="utf-8")
+        with self.assertRaises(ConfigError) as cm:
+            Config(f)
+        self.assertIn("没有定义任何", str(cm.exception))
+
+    def test_trash_restore_message_leaves_the_when_to_the_caller(self):
+        from kb import trash
+        res = process_source(self.cfg, self.store, self.write("a.md", self.doc()), Options(no_llm=True, category="dev"))
+        manage.remove_item(self.cfg, self.store, res["id"])
+        self.assertEqual(trash.restore(self.cfg, self.store, res["id"])["message"], "已放回 dev 分类")
+
+
+# ---------- 接口和冷门模块 ----------
+
+class UrlTest(unittest.TestCase):
+    def test_broken_url_is_not_a_url(self):
+        self.assertFalse(convert.is_url("http://[::1/x"))
+        self.assertFalse(convert.is_url("http://"))
+        self.assertTrue(convert.is_url("HTTPS://a.example/x"))
+        self.assertEqual(convert.canonical_url("http://[::1/x"), "http://[::1/x")
+
+    def test_github_pages_that_are_not_repos(self):
+        from kb import github
+        for u in ("https://github.com/readme/guides", "https://github.com/stars/someone", "https://github.com/issues/assigned"):
+            self.assertIsNone(github.parse_repo_url(u), u)
+        self.assertEqual(github.parse_repo_url("https://github.com/astral-sh/uv")[:2], ("astral-sh", "uv"))
+
+    def test_github_errors_are_sentences(self):
+        import urllib.error
+        from kb import fetch, github
+        from unittest import mock
+
+        def api(code):
+            err = urllib.error.HTTPError("https://api.github.com/x", code, "x", {}, None)
+            with mock.patch("urllib.request.urlopen", side_effect=err), mock.patch("kb.github.throttle"):
+                github._api({}, {}, "/repos/a/b")
+        for code, word in ((401, "不认环境变量"), (500, "暂时不可用"), (451, "暂时不可用")):
+            with self.assertRaises(fetch.FetchBlocked) as cm:
+                api(code)
+            self.assertIn(word, str(cm.exception))
+        for body in (b"<html>", b"[1, 2]"):
+            with mock.patch("kb.github._api", return_value=body), self.assertRaises(fetch.FetchBlocked):
+                github.repo_facts({}, {}, "a", "b")
+        with mock.patch("kb.github._api", return_value=b'{"pushed_at": "not-a-date", "stargazers_count": 3}'):
+            self.assertEqual(github.repo_facts({}, {}, "a", "b")["pushed_at"], "")
+
+    def test_push_error_never_carries_the_address(self):
+        import http.client
+        import urllib.error
+        secret = "https://push.example/DEVICE" + "KEY123/x y"
+        for e in (http.client.InvalidURL(f"URL can't contain control characters. {secret!r}"),
+                  urllib.error.URLError(ConnectionRefusedError(111, "refused")), ValueError(secret)):
+            text = remind.push_error(e)
+            self.assertNotIn("KEY123", text)
+            self.assertNotIn("Error", text.replace("ConnectionRefusedError", ""))
+        self.assertEqual(remind.push_error(urllib.error.URLError(ConnectionRefusedError())), "推送地址拒绝连接")
+
+
+class EvalsetTest(KBCase):
+    def test_expect_as_a_string_is_one_item(self):
+        import json
+        from kb import evalset
+        f = evalset.path_of(self.cfg)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"queries": [{"query": "怎么装", "expect": "0abc123456"}, {"query": 5, "expect": ["x"]},
+                                             {"query": "q2", "expect": [1, "ab12", " "]}, {"query": "q3", "expect": {"a": 1}}]}), encoding="utf-8")
+        self.assertEqual([(q["query"], q["expect"]) for q in evalset.load(self.cfg)], [("怎么装", ["0abc123456"]), ("q2", ["ab12"])])
+        evalset.last_file(self.cfg).parent.mkdir(parents=True, exist_ok=True)
+        evalset.last_file(self.cfg).write_text("[1, 2]", encoding="utf-8")
+        self.assertIsNone(evalset.previous(self.cfg))
+
+
+class McpTest(KBCase):
+    def test_bad_arguments_get_a_sentence(self):
+        from kb import mcp
+        backend = mcp.local_backend(self.cfg, self.store, False)
+        for args, word in (({"query": "x", "n": "abc"}, "n 要是一个整数"), ({"query": "x", "tag": 123}, "tag 要是一个标签"),
+                           ({"query": "x", "category": ["dev"]}, "category 要是一段文字"), ({"query": ["x"]}, "query 要是一段文字")):
+            with self.assertRaises(KBError) as cm:
+                mcp._call(backend, "kb_find", args)
+            self.assertIn(word, str(cm.exception), args)
+        with self.assertRaises(KBError) as cm:
+            mcp._call(backend, "kb_read", {"ref": "abc", "start": "x"})
+        self.assertIn("start 要是一个整数", str(cm.exception))
+
+    def test_find_rejects_non_strings(self):
+        with self.assertRaises(KBError) as cm:
+            search.find(self.cfg, "x", category=["dev"])
+        self.assertIn("category 应该是一段文字", str(cm.exception))
+
+
+from tests.test_server import ServerCase  # noqa: E402
+
+
+class ApiTest(ServerCase):
+    def raw(self, path: str, body: bytes) -> tuple[int, bytes]:
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=15)
+        try:
+            c.request("POST", path, body=body, headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.tokens["admin"]})
+            r = c.getresponse()
+            return r.status, r.read()
+        finally:
+            c.close()
+
+    def test_lone_surrogate_is_400_not_a_dropped_connection(self):
+        rid = self.call("POST", "/v1/reminders", {"text": "明天 9 点 开会"})[1]["id"]
+        for path, body in ((f"/v1/reminders/{rid}", b'{"action": "\\ud83d"}'), ("/v1/reminders", b'{"text": "x", "recur": "\\ud83d"}'),
+                           ("/v1/add", b'{"memo": "\\ud83d \\u5907\\u5fd8"}'), ("/v1/admin/tags/merge", b'{"from": "\\ud83d", "to": "a"}')):
+            code, data = self.raw(path, body)
+            self.assertEqual(code, 400, (path, data[:200]))
+            self.assertIn("落单的代理字符", data.decode("utf-8"))
+        code, data = self.raw("/v1/reminders/parse", '{"text": "\\ud83d\\ude00 明天 9 点"}'.encode())     # 成对的是一个表情：照常
+        self.assertEqual(code, 200, data[:200])
+
+    def test_one_broken_url_does_not_sink_the_batch(self):
+        code, out, _ = self.call("POST", "/v1/add", {"urls": ["http://[::1/x", "https://a.example/ok"], "bookmark": True, "topic": "工具"})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(out.get("added"), 1, out)
+        self.assertNotIn("new", out)                                           # 内部字段不随响应出去
+
+    def test_find_with_a_list_category_is_400(self):
+        code, out, _ = self.call("POST", "/v1/find", {"query": "x", "category": ["dev"]})
+        self.assertEqual(code, 400, out)
+
+    def test_settings_are_not_half_saved_when_kb_toml_is_broken(self):
+        before = self.call("GET", "/v1/admin/settings")[1]["pipeline"]["min_quality"]
+        toml = self.root / "kb.toml"
+        good = toml.read_text(encoding="utf-8")
+        toml.write_text(good + "\n[serve\n", encoding="utf-8")
+        try:
+            code, out, _ = self.call("PUT", "/v1/admin/settings", {"pipeline": {"min_quality": 5 if before != 5 else 4}})
+        finally:
+            toml.write_text(good, encoding="utf-8")
+        self.assertEqual(code, 409, out)
+        self.assertIn("kb.toml 现在读不了", out["error"])
+        self.assertEqual(self.call("GET", "/v1/admin/settings")[1]["pipeline"]["min_quality"], before)
+
+    def test_overview_says_when_the_key_is_missing(self):
+        from unittest import mock
+        with mock.patch("kb.llm.key_missing", return_value=True):
+            self.app.__dict__.pop("_no_key_warning", None)
+            warnings = self.call("GET", "/v1/admin/overview")[1]["warnings"]
+        self.app.__dict__.pop("_no_key_warning", None)
+        self.assertTrue(any("没有外部模型的密钥" in w for w in warnings), warnings)

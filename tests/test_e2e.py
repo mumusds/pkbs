@@ -1687,6 +1687,22 @@ class PolishE2E(HomeCase):
         self.assertNotEqual(out["trashDays"], 0)
         self.assertEqual(out["segPressed"], 1)
 
+    def test_t89(self):
+        from kb import quick
+        a = self.upload("a.md", self.doc(), category="dev")[1]["results"][0]
+        quick.save_memo(self.cfg, self.store, "记一条备忘，用来看内置分类怎么显示")
+        with mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t89", as_="admin", id=a["id"])
+        self.assertIn("备忘", out["catOptions"])
+        self.assertFalse([o for o in out["catOptions"] if o.startswith("_")], out["catOptions"])
+        self.assertNotIn("_memo", out["tableText"])
+        self.assertNotIn("memo:", out["tableText"])
+        self.assertEqual(out["hintInOneBox"], ["B", "SPAN"])                    # 快捷键那句包在一个 span 里，不再一个键一行
+        self.assertFalse([v for v in out["drawerCats"] if v.startswith("_")], out["drawerCats"])
+        self.assertEqual(out["tagInputs"], 1)
+        self.assertIn("约 45 秒后自动更新", out["hintOn"])
+        self.assertIn("自动同步关着", out["hintOff"])
+
     def test_t88(self):
         a = self.upload("a.md", self.doc(extra="TAGS=k8s"), category="dev")[1]["results"][0]
         b = self.upload("b.md", self.doc("另一篇"), category="dev")[1]["results"][0]

@@ -1304,7 +1304,8 @@ curl -s $KB/v1/status -H "Authorization: Bearer $KB_TOKEN"
 | `tags_check` | 对象 / null | 最近一次看过整个库的标签体检：`{duplicates, singletons, at}`（两类问题的组数、时间）；没跑过是 null〔T8〕 |
 | `category_suggestions` | 整数 | 没处理（没忽略）的分类建议条数〔T9〕 |
 | `trash` | 对象 | `{count, bytes}`：回收站里的篇数和字节数；没有 `allow_private` 的令牌不算私密的〔T20〕 |
-| `warnings` | 字符串数组 | 配置上的警告 |
+| `warnings` | 字符串数组 | 配置上的警告：外部模型没有密钥（T89）、有“仅本地”分类却没配本地模型 |
+| `workers` | 对象 | 连着出错的后台线程：`{"queue"或"sync": {"errors": 次数, "last": "最后一次的原因"}}`；都正常时是空对象 |
 | `auto_sync_seconds` | 整数 | |
 
 ```bash
@@ -3258,6 +3259,8 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 {"id": "a81c3e77b0", "status": "archived", "category": "dev", "doc_path": "raw_mds/dev/reviewdog-a81c3e.md",
  "message": "已放回 dev 分类。索引约 60 秒后更新，之后就能搜到"}
 ```
+
+`message` 的后半句跟着自动同步的设置走（T89）：间隔是 N 秒就写“索引约 N 秒后更新”；关着时是 `自动同步关着：在后台点“立即同步”之后才能搜到`。
 
 #### GET /v1/admin/trash — 列出
 
