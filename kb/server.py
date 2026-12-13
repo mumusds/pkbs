@@ -79,7 +79,7 @@ def new_token() -> tuple[str, str]:
 
 def check_token_name(name: str) -> str:
     """令牌名会出现在网址里（吊销时）和上传目录名里，所以只收这些字符。命令行和后台共用。"""
-    if not re.fullmatch(r"[\w.\-一-鿿]{1,40}", name or ""):
+    if not re.fullmatch(r"[\w.\-一-鿿]{1,40}", name or "") or name.startswith("."):     # 不许以点开头：名字要拼进上传目录，“..”会跑到外面去（T88）
         raise KBError("设备名不合法：1 到 40 个字符，只含字母、数字、汉字、点、- 和 _")
     return name
 
@@ -1023,7 +1023,9 @@ class App:
                     self._drop_upload(row["source"], results)
                 if lists or any(r["status"] == "archived" for r in results):
                     self.schedule_sync()
-                log.info(f"[add] {row['device']}: {row['label']} → "
+                shown = "（私密内容）" if o.get("private") or any(r.get("privacy") == "local" or r.get("status") == "blocked_private" for r in results) \
+                    else convert.bare_url(row["label"]) if convert.is_url(row["label"] or "") else row["label"]
+                log.info(f"[add] {row['device']}: {shown} → "
                       f"{collections.Counter(r['status'] for r in results).most_common()}")
             elif kind == "linkinfo":
                 from . import quick

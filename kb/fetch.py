@@ -55,7 +55,7 @@ def _internal(addr: str) -> bool:
     ip = ipaddress.ip_address(addr.split("%")[0])
     ip = getattr(ip, "ipv4_mapped", None) or ip
     return bool(ip in _CGNAT or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                or ip.is_multicast or ip.is_unspecified)
+                or ip.is_multicast or ip.is_unspecified or getattr(ip, "is_site_local", False))
 
 
 def guard_url(url: str, force: bool = False) -> None:

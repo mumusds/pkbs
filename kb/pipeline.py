@@ -269,7 +269,11 @@ def keeps_doc(row: Any) -> bool:
 
 def error_text(exc: BaseException) -> str:
     """失败原因怎么写给人看。自己写的中文说明（没有密钥、页面太大）原样给；别的带上异常的类名，方便查。"""
-    return str(exc) if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig)) else f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig, convert.NotWord)):
+        return str(exc)
+    # 第三方库的报错里常带着文件在这台机器上的完整路径（上传目录、知识库目录）：只留文件名（T88）
+    text = re.sub(r"(?<![:/\\\w.~-])(?:[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])+([^\s'\"/\\]+)", r"\1", str(exc))
+    return f"{type(exc).__name__}: {text}"
 
 
 def pick_models(cfg: Config, pre_private: bool, no_llm: bool, category_known: bool = False,
@@ -1184,7 +1188,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
             cfg, tag_index, "\n".join([body[:3000], f"{where.hostname or ''} {where.path}" if where else "", *topic_tags(opts.topics), opts.note]),
             conv.title or "", category=opts.category, external=analyzer.name == "external",
             hidden=store.private_ids() if analyzer.name == "external" else ())
-        user = (f"【分类表】\n{cats}\n{hint}\n{tag_hint}【来源】{conv.source_url or Path(source).name}\n"
+        user = (f"【分类表】\n{cats}\n{hint}\n{tag_hint}【来源】{convert.bare_url(conv.source_url) if conv.source_url else Path(source).name}\n"
                 f"【转换器给出的标题】{conv.title or '（无）'}\n\n【正文段落】\n"
                 f"{block_listing(blocks, listing_budget, analyzer.max_input_chars)}")
         with outside_lock():

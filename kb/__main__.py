@@ -1711,7 +1711,8 @@ def main() -> int:
         import errno
         said = {errno.ENOENT: "没有这个文件或目录", errno.EEXIST: "已经有同名的文件", errno.ENOTDIR: "路径中间有一段不是目录",
                 errno.EISDIR: "这是一个目录，不是文件", errno.EACCES: "没有权限", errno.EPERM: "没有权限",
-                errno.ENOSPC: "磁盘满了", errno.EROFS: "这里是只读的"}.get(e.errno) or e.strerror
+                errno.ENOSPC: "磁盘满了", errno.EROFS: "这里是只读的",
+                errno.EADDRINUSE: "端口已经被占用（换一个端口，或先停掉占着它的程序）"}.get(e.errno) or e.strerror
         what = f"{said}：{e.filename}" if said and e.filename else (said or str(e))
         print(f"[错误] {what}", file=sys.stderr)
         return 1

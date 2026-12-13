@@ -16,6 +16,11 @@ from .fetch import FetchBlocked, FetchGone, throttle
 _REPO_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?"
     r"(?:/tree/([^/?#]+)(?:/([^?#]*))?)?/?(?:[?#].*)?$", re.I)
+def _dotted(*parts: str) -> bool:
+    """所有者、仓库名、子目录里有没有 “.” 或 “..” 这样的段：拼进接口地址会跑到别的接口去（T88）。"""
+    return any(seg in (".", "..") for part in parts for seg in (part or "").split("/"))
+
+
 _RESERVED = {"orgs", "topics", "search", "settings", "marketplace", "features", "sponsors", "collections",
              "trending", "explore", "about", "pricing", "login", "apps", "notifications"}
 
@@ -23,7 +28,7 @@ _RESERVED = {"orgs", "topics", "search", "settings", "marketplace", "features", 
 def parse_repo_url(url: str) -> tuple[str, str, str, str] | None:
     """返回 (owner, repo, ref, 子目录)；不是仓库地址时返回 None。"""
     m = _REPO_RE.match(url.strip())
-    if not m or m.group(1).lower() in _RESERVED:
+    if not m or m.group(1).lower() in _RESERVED or _dotted(m.group(1), m.group(2), m.group(3) or "", m.group(4) or ""):
         return None
     return m.group(1), m.group(2), m.group(3) or "", (m.group(4) or "").strip("/")
 

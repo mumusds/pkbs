@@ -71,6 +71,19 @@ def is_url(s: str) -> bool:
     return bool(re.match(r"^https?://", s, re.I))
 
 
+def bare_url(url: str) -> str:
+    """给外部模型和日志看的网址：只留协议、主机、路径。用户名密码和查询串里常有令牌、签名（分享链接、重置链接），
+    正文的敏感扫描管不到它们，以前原样进了提示词和日志（T88）。"""
+    try:
+        p = urllib.parse.urlsplit(url.strip())
+        host = p.hostname or ""
+        if p.port:
+            host += f":{p.port}"
+    except ValueError:
+        return ""
+    return urllib.parse.urlunsplit((p.scheme, host, p.path, "", "")) if p.scheme in ("http", "https") and host else url
+
+
 def canonical_url(url: str) -> str:
     p = urllib.parse.urlsplit(url.strip())
     query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
@@ -451,14 +464,24 @@ def _docx_builtin(path: Path) -> str:
     return "\n\n".join(lines)
 
 
+class NotWord(RuntimeError):
+    """扩展名是 .docx，内容不是 Word 文档。"""
+
+
 def _docx_guard(path: Path) -> None:
     """交给哪个转换器之前先看一眼：目录里写的总大小、正文那个文件真解开的大小。"""
     try:
         with zipfile.ZipFile(path) as z:
             if sum(i.file_size for i in z.infolist()) > UNZIP_MAX * 2:
                 raise TooBig(f"文档解开之后超过 {UNZIP_MAX * 2 // 1024 // 1024} MB，没有处理")
-            if "word/document.xml" in z.namelist():
-                zip_read(z, "word/document.xml")
+            names = z.namelist()
+            # 名字叫 .docx、里面却不是 Word 文档的压缩包：后面的转换器会把它当普通压缩包，里层的压缩包一层层解开，
+            # 没有上限——1 KB 的文件能吃掉几个 GB 内存（T88）。真的 Word 文档一定有这两个文件。
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                raise NotWord("这不是 Word 文档（.docx）：压缩包里没有文档正文，没有处理")
+            if any(n.lower().endswith(".zip") for n in names):
+                raise NotWord("这个 Word 文档里套着压缩包，没有处理")
+            zip_read(z, "word/document.xml")
     except zipfile.BadZipFile:
         pass                                   # 不是压缩包：让后面的转换器去报
 

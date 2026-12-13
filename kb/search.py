@@ -576,6 +576,7 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
     for base, private in ((ready, False), (ready_private, True)):
         p = (base / rel).resolve()
         if base in p.parents and p.is_file():
+            rel = p.relative_to(base).as_posix()      # 按文件实际的位置算：./dev/x.md、dev//x.md 这样的写法以前在头部表里查不到，就不算私密了（T88）
             if not private and not cfg.mirror and store is not None:
                 # 文件在不带私密的那个目录里，但头部或状态库说它是私密的（还没同步、手改过）：按私密算（T80）
                 from . import tags as tagmod

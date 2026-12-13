@@ -533,6 +533,11 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         if wrong:
             raise KBError(f"{root} 里的 {wrong[0]} 是一个文件，备份里它是目录。没有写入任何文件；换一个空目录")
         state_name = str(manifest.get("state") or ".kb/state.db")
+        # 清单里写的状态库位置也要查：后面会按它改权限、删旁边的 -wal/-shm，不能让它指到目标目录外面去（T88）
+        sp = Path(state_name)
+        if sp.is_absolute() or ".." in sp.parts or state_name.startswith(("/", "\\")) \
+                or root not in (root / sp).resolve().parents or state_name not in {m.name for m in members if m.isfile()}:
+            raise KBError(f"备份的清单里状态库的位置不对（{state_name!r}），已停止，没有写入任何文件")
         alive: Any = True
         if (root / state_name).parent.is_dir():         # 这个目录上开着 kb serve：它手里的数据库连接会把旧内容写回新库，库就坏了（T88）
             from .manage import serve_lock

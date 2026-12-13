@@ -372,7 +372,7 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
                               hidden=store.private_ids() if llm.name == "external" else (),
                               limit=int(cfg["tags"].get("max_candidates") or 40))
     user = ("【已有标签】\n" + "、".join(n for n, _ in cands) + "\n\n" if cands else "")
-    user += f"【网址】{url}\n"
+    user += f"【网址】{convert.bare_url(url)}\n"      # 不带查询串和用户名密码（T88）
     for name, value in (("标题", title), ("描述", desc), ("用户说明", note), ("用户给的标签", "、".join(mine))):
         if value:
             user += f"【{name}】{value}\n"
