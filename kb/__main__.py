@@ -25,13 +25,11 @@ from .pipeline import (Options, merge_note, outside_lock, private_by_rule, proce
 from . import usage
 from .manage import write_lock
 from .search import KBError, LockLost
-from .store import Store
+from .store import STATUS_LABEL, Store
 
 SKIP_DIRS = {"_done", "_failed"}
 SCOPE_LABEL = {"read": "只读", "write": "读写", "admin": "管理"}      # 令牌的权限给人看时的叫法（06 的用词表）；--scope 的取值不变
-LABEL = {"archived": "已入库", "review": "待确认", "rejected": "已丢弃", "unchanged": "未变化", "duplicate": "重复",
-         "blocked_private": "私密未处理", "failed": "失败", "gone": "已失效", "would_process": "将处理",
-         "blocked_sensitive": "已拦下", "removed": "已删除"}
+LABEL = {**STATUS_LABEL, "unchanged": "未变化", "duplicate": "重复", "would_process": "将处理"}     # 状态的叫法只在 store 里写一遍
 TRUST_LABEL = {"own": "自己写的", "external": "外部资料"}      # 和网页上的说法一样（T41）
 # 两把互不相干的锁（见 manage.write_lock）：改文档的命令用 write，同步索引和发布镜像用 sync
 WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess"}
@@ -364,8 +362,8 @@ def cmd_trash(cfg: Config, store: Store, args: argparse.Namespace) -> int:
                 try:
                     if act == "restore":
                         res = trash.restore(cfg, store, one)
-                        # 这句话是给网页写的（kb serve 每分钟自己同步）；命令行下没有人替你同步
-                        print(f"{res['message'].replace('索引约 60 秒后更新，之后就能搜到', '运行 kb sync 之后就能搜到')}：{res['doc_path']}")
+                        tail = "。运行 kb sync 之后就能搜到" if res["status"] == "archived" else ""      # 命令行下没有人替你同步
+                        print(f"{res['message']}{tail}：{res['doc_path']}")
                     else:
                         info = trash.purge(cfg, one)
                         if info is None:
@@ -791,10 +789,10 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     if not ext and not local:
         print("[错误] kb.toml 里没有可用的模型配置", file=sys.stderr)
         return 1
-    from .llm import key_missing, no_key_message
+    from .llm import key_missing, no_key_where
     no_key = bool(ext) and key_missing(ext)    # 公网接口却没有密钥：一个字也不发（入库那边 T73 就是这样，这里以前照发，换回一个英文的 401）
     if no_key:
-        print(no_key_message(ext.get("api_key_env") or "").split("。")[0] + "：这次不生成新的流程卡，内容没有发给任何接口；已有的照常。"
+        print(f"没有外部模型的密钥（{no_key_where(ext.get('api_key_env') or '')}）：这次不生成新的流程卡，内容没有发给任何接口；已有的照常。"
               "在启动 kb 的环境里设好密钥后再运行 kb sync。")
     left = 0 if no_key else usage.remaining(cfg, store) if ext else None
     if left is not None:                       # 设了每日上限：流程卡工具最多再调用这么多次外部模型
@@ -845,7 +843,7 @@ def cmd_pull(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     """客户端：拉取 Git 镜像并更新本机索引。"""
     from . import mirror
     if not cfg.mirror:
-        raise KBError("这台机器没有配置镜像。用 kb init --mirror <仓库地址> <目录> 设置")
+        raise KBError("这台机器没有配置镜像。用 kb init --mirror <仓库地址> <目录> 设置")      # 和 mirror.pull 里的是同一句
     res = mirror.pull(cfg, embed=False if args.no_embed else None)
     print(res["message"])
     return 0
@@ -926,7 +924,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
         if args.force and (target / "kb.toml").is_file():      # 盖掉一个现有的库：和它上面开着的 kb serve、别的命令错开
             try:
                 held.enter_context(write_lock(Config(target / "kb.toml"), "kb restore", wait=30, notice=True))
-            except (ConfigError, SystemExit):
+            except ConfigError:
                 pass                                           # 那边的 kb.toml 读不了、没有分类：反正要被换掉
         res = backup.restore(args.file, args.dir, force=args.force)
     root, m = Path(res["root"]), res["manifest"]
@@ -1246,6 +1244,7 @@ def cmd_remind(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
 
 def cmd_retry(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     """重新处理停在“私密未处理”或“失败”的来源。本地模型当时没开、现在开了，用它补上。"""
+    from . import tags as tagmod
     want = ("blocked_private", "failed") if args.all else ("blocked_private",)
     jobs = []
     for r in store.list():
@@ -1256,7 +1255,7 @@ def cmd_retry(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         if key.startswith("file:") and not Path(src).is_file():
             print(f"  跳过 {r['id']}：文件已不在 {src}", file=sys.stderr)
             continue
-        jobs.append((src, Options(private=r["privacy"] == "local", force=True)))
+        jobs.append((src, Options(private=tagmod.private_doc(cfg, store, row=r), force=True)))
     if not jobs:
         print("没有需要重试的来源。")
         return 0

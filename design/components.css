@@ -241,7 +241,6 @@
 .side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--surface); border-right: 1px solid var(--border); }
 .side-brand { display: flex; align-items: center; gap: 8px; font-weight: var(--fw-bold); font-size: var(--fs-lg); color: var(--text); padding: 6px 10px 14px; letter-spacing: -.3px; }
 .side-brand b { color: var(--text); font-weight: var(--fw-bold); } .side-brand .mark { flex: none; } .side-brand span { font-weight: var(--fw-normal); color: var(--muted); font-size: var(--fs-md); letter-spacing: 0; }
-.side-group { font-size: var(--fs-xs); color: var(--muted); padding: 14px 10px 4px; }
 .side a.nav { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--muted); font-weight: var(--fw-medium); font-size: var(--fs-md); }
 .side a.nav:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .side a.nav.on { background: var(--accent-soft); color: var(--accent); }

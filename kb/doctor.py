@@ -98,8 +98,7 @@ def check_model(cfg: Config, which: str, rep: Report, deep: bool = True) -> None
     if not c:
         if which == "local":
             if cfg.has_local_only():
-                rep.bad("分类表里有“仅本地模型处理”的分类，但没有配置本地模型。私密内容会停在“私密未处理”，"
-                        "未指明分类的内容会先发给外部模型分类。",
+                rep.bad(cfg.no_local_model_warning(),
                         "在中心机上安装 Ollama 并填写 [llm.local]（见 README 的“本地模型”一节）")
             else:
                 rep.info("没有配置，也没有“仅本地”分类：不需要。")

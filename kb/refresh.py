@@ -46,7 +46,7 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
     if not doc.is_file():
         return {"result": "skipped", "message": "文档文件不在了"}
     meta, _ = read_frontmatter(doc)
-    private = r["privacy"] == "local"
+    private = r["privacy"] == "local" or meta.get("privacy") == "local"      # 状态库和头部哪边写了都算（tags.private_doc 的规矩）
     today = datetime.date.today().isoformat()
     got: Any = None
     err: Exception | None = None

@@ -56,9 +56,13 @@ class NoKey(RuntimeError):
     """外部接口要密钥，但放密钥的环境变量是空的。没有发出任何请求。"""
 
 
+def no_key_where(env: str) -> str:
+    """密钥缺在哪：括号里的那半句。几处提示都用它，说法不走样。"""
+    return f"环境变量 {env} 是空的" if env else "[llm.external] 里没有写 api_key_env"
+
+
 def no_key_message(env: str) -> str:
-    where = f"环境变量 {env} 是空的" if env else "[llm.external] 里没有写 api_key_env"
-    return (f"没有外部模型的密钥（{where}），内容没有发给任何接口。"
+    return (f"没有外部模型的密钥（{no_key_where(env)}），内容没有发给任何接口。"
             "在启动 kb 的环境里设好密钥再试一次；只想存下链接的话，改存为网址")
 
 

@@ -51,6 +51,7 @@
 | `settings.json` | 网页后台改的设置（`pipeline` 阈值、`categories` 和回收站的 `trash.keep_days`），优先于 `kb.toml` | `Config.save_overlay` | 是 |
 | `queries.jsonl` | 查询日志，每次查找和阅读各一行。私密查找只记次数（词记成空串），读私密文档不记路径（T58） | `search.log_query` | 否 |
 | `write.lock`、`sync.lock` | 两把跨进程锁，内容是“谁占着” | `manage.write_lock` | 否 |
+| `serve.lock` | `kb serve` 运行期间占着：同一个库只能起一个服务，`kb restore --force` 也先试它（T88） | `manage.serve_lock` | 否 |
 | `uploads/<令牌名>/` | 上传的文件（`<内容哈希前 8 位>/<原文件名>`，T41）和扩展送来的页面（`page-<sha16>.html`）；处理完即删（空了的哈希子目录一起删）。结果是 `failed` 或 `blocked_private` 的上传文件留着等重试，条目还是这两种状态就一直不清；其余残留的超过 `keep_uploads_days` 天由 `manage.cleanup` 删 | `server.App._save_upload, add` | 否 |
 | `tmp-<条目 ID>/`、`tmp-refresh-<条目 ID>a\|b/`、`tmp-reprocess-<条目 ID>/` | 转换时的临时目录，超过 1 小时被清理 | `convert.convert_url`（目录由 `pipeline._process_source`、`refresh`、`manage._reconvert` 给） | 否 |
 | `qmd-daemon.json`、`qmd-daemon.log` | 常驻 QMD 的 `{port, pid, started}` 和日志 | `kb/qmdd.py` | 否 |

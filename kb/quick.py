@@ -195,10 +195,6 @@ def _page_info(cfg: Config, url: str) -> tuple[str, str]:
         return "", ""
 
 
-def _page_title(cfg: Config, url: str) -> str:
-    return _page_info(cfg, url)[0]
-
-
 _URL = r"(https?://(?:[^()\s]|\([^()\s]*\))+)"      # 网址里成对的括号算网址的一部分（维基百科的词条）
 _ROW_URL = re.compile(r"^- \[.*?\]\(" + _URL + r"\)", re.M)
 _ROW = re.compile(r"^- \[(.*?)\]\(" + _URL + r"\)(.*)$((?:\n  (?:简介|标签)：.*)*)", re.M)

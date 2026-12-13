@@ -42,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import __version__, convert, fetch, search, trash
+from . import __version__, convert, fetch, linklist, search, trash
 from . import tags as tagmod
 from .config import Config
 from .pipeline import DENIED_PRIVATE, Options, error_text, process_source
@@ -483,6 +483,8 @@ class App:
             res = trash.restore(self.cfg, self.store, item_id)
         if res["status"] == "archived":
             self.schedule_sync()
+            n = int(self.scfg.get("auto_sync_seconds", 60))
+            res["message"] += f"。索引约 {n} 秒后更新，之后就能搜到" if n > 0 else "。自动同步关着：在后台点“立即同步”之后才能搜到"
         return res
 
     def item_versions(self, who: dict[str, Any], item_id: str, ts: str | None) -> dict[str, Any]:
@@ -608,7 +610,7 @@ class App:
         name = re.sub(r"[^\w.\- 一-鿿]+", "_", Path(str(body.get("filename") or "upload.txt")).name)[:120]
         name = re.sub(r" +", " ", name).strip() or "upload.txt"      # 空格留着：文件名是清单的主题、没有标题时的标题
         ext = Path(name).suffix.lower()
-        if ext not in convert.EXT_KIND and ext not in cli.linklist.LIST_EXT:
+        if ext not in convert.EXT_KIND and ext not in linklist.LIST_EXT:
             raise KBError(f"不支持的文件类型：{ext or '（无后缀）'}")
         try:
             data = base64.b64decode(body["content_b64"], validate=True)
@@ -1705,12 +1707,11 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
               "不要直接暴露在公网的明文 HTTP 上。")
     ext = cfg.llm("external")
     if ext and llm_key_missing(ext):
-        env = ext.get("api_key_env") or ""
-        print(f"  警告：没有外部模型的密钥（{'环境变量 ' + env + ' 是空的' if env else '[llm.external] 里没有写 api_key_env'}）。"
+        from .llm import no_key_where
+        print(f"  警告：没有外部模型的密钥（{no_key_where(ext.get('api_key_env') or '')}）。"
               "存整页、文件和笔记会失败；收藏网址、备忘、提醒、保险箱和查找照常能用。")
-    if cfg.has_local_only() and not cfg.llm("local"):
-        print("  警告：分类表里有“仅本地模型处理”的分类，但没有配置本地模型。"
-              "提交到这些分类的内容会停在“私密未处理”；未指明分类的内容会先发给外部模型分类。")
+    if cfg.no_local_model_warning():
+        print("  警告：" + cfg.no_local_model_warning())
     from .manage import unsealed
     left = unsealed(cfg, app.store)
     if left:

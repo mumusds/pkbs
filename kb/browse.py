@@ -37,14 +37,6 @@ def _visible(cfg: Config, store: Any, doc_id: str, h: dict[str, Any], private: b
     return private or not tagmod.private_doc(cfg, store, row=row, head=h)
 
 
-def _archived(store: Any, doc_id: str) -> bool:
-    """状态库里是“已入库”。镜像客户端没有状态库（store 为 None）：文件在就算。"""
-    if store is None:
-        return True
-    row = store.get(doc_id)
-    return bool(row and row["status"] == "archived")
-
-
 def repos(cfg: Config, store: Any = None, *, q: str = "", category: str = "", language: str = "", sort: str = "stars",
           n: int = 50, offset: int = 0, private: bool = False) -> dict[str, Any]:
     """收藏的开源项目，按星标数、最近提交或存入时间排。"""

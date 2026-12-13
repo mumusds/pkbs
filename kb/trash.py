@@ -180,8 +180,9 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
                 privacy=info.get("privacy") or row["privacy"], reasons=reasons, error=None)
     store.set_fields(item_id, later=int(info.get("later") or 0))
     shutil.rmtree(d, ignore_errors=True)
-    message = (f"已放回 {category} 分类。索引约 60 秒后更新，之后就能搜到" if status == "archived" and category[:1] != "_"
-               else "已放回。索引约 60 秒后更新，之后就能搜到" if status == "archived" else "已放回待处理")
+    # 什么时候能搜到由调用方接着说：命令行要自己 kb sync，kb serve 看自动同步开没开（T89；以前这里写死“约 60 秒”）
+    message = (f"已放回 {category} 分类" if status == "archived" and category[:1] != "_"
+               else "已放回" if status == "archived" else "已放回待处理")
     return {"id": item_id, "status": status, "category": category, "doc_path": rel, "title": info.get("title") or "", "message": message}
 
 
@@ -211,5 +212,3 @@ def left_days(info: dict[str, Any], now: float | None = None) -> int:
     return max(0, int((info["expires_at"] - (time.time() if now is None else now) + 86399) // 86400))
 
 
-def found_message(cfg: Config, title: str) -> str:
-    return f"已删除《{title}》，{keep_days(cfg)} 天内可以在回收站找回"

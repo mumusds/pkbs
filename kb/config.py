@@ -100,13 +100,13 @@ class Config:
             self.data["tags"]["aliases"] = check_alias_config(self.data["tags"]["aliases"])
         cs = self.data["tags"].get("case_sensitive")
         if not isinstance(cs, list) or not all(isinstance(w, str) for w in cs):
-            raise SystemExit(f'[错误] {self.file} 的 [tags] case_sensitive 要写成一组带引号的写法，比如 ["ReAct", "LoRA"]')
+            raise ConfigError(f'{self.file} 的 [tags] case_sensitive 要写成一组带引号的写法，比如 ["ReAct", "LoRA"]')
         self.mirror_ids: dict[str, str] = {}
         self.mirror_heads: dict[str, dict] | None = None     # 镜像：每篇的常变头部字段（T37）；中心机没给时是 None
         if self.mirror:
             self._load_mirror()
         if not self.data["categories"] and not self.data["remote"].get("url") and not self.mirror:
-            raise SystemExit(f"[错误] {self.file} 里没有定义任何 [categories.<名称>]")
+            raise ConfigError(f"{self.file} 里没有定义任何 [categories.<名称>]")
 
     @property
     def overlay_file(self) -> Path:
@@ -174,6 +174,13 @@ class Config:
     def has_local_only(self) -> bool:
         return any(c.get("local_only") for c in self.categories.values())
 
+    def no_local_model_warning(self) -> str:
+        """有“仅本地”的分类却没配本地模型时的那句提醒；没这回事就是空串。kb serve、kb doctor、后台概览都用这一句。"""
+        if not self.has_local_only() or self.llm("local"):
+            return ""
+        return ("分类表里有“仅本地模型处理”的分类，但没有配置本地模型。提交到这些分类的内容会停在“私密未处理”；"
+                "未指明分类的内容会先发给外部模型分类。")
+
     def llm(self, which: str) -> dict | None:
         """返回可用的模型配置；没有配置 base_url 和 model 时返回 None。"""
         c = self.data["llm"].get(which) or {}
@@ -196,7 +203,7 @@ def find_config(explicit: str | None) -> Config:
     for d in [cur, *cur.parents]:
         if (d / "kb.toml").is_file():
             return Config(d / "kb.toml")
-    raise SystemExit("[错误] 找不到 kb.toml：在知识库目录下运行，或用 --config / KB_CONFIG 指定。")
+    raise SystemExit("[错误] 找不到 kb.toml：在知识库目录下运行，或用 --config / KB_CONFIG 指定。还没有知识库就先运行 kb init <目录>。")
 
 
 # ---- 只有自己能读的目录和文件（T58，08 第 11.1 节第 19 条） ----

@@ -142,6 +142,8 @@ function recount() {
   const b = document.querySelector('#app .section-title b');
   if (b && /\d+ (条结果|篇)$/.test(b.textContent)) b.textContent = b.textContent.replace(/\d+(?= (条结果|篇)$)/, String(document.querySelectorAll('#app article.result:not([hidden])').length));
 }
+/* 新入库的什么时候能搜到。自动同步关着（0）时不能说“约 60 秒后”（T89） */
+const syncHint = () => state.me.auto_sync_seconds > 0 ? `索引会在约 ${state.me.auto_sync_seconds} 秒后自动更新，之后就能搜到。` : '自动同步关着：在后台点“立即同步”，或在中心机上运行 kb sync，之后才能搜到。';
 /* 来源是本机文件时前面有个 file:，给人看的地方去掉 */
 const plainSource = s => String(s || '').replace(/^file:/, '');
 /* action = { label, run }：提示条右边多一个下划线的按钮（撤销、去看看）；这种提示条停 8 秒 */
@@ -892,7 +894,7 @@ function Home() {
       barSum.textContent = [kind || '文件', bits[0] || ''].filter(Boolean).join(' · ');
     }
   }
-  const OK_EXT = /\.(md|markdown|txt|text|pdf|docx|html?|png|jpe?g|webp|gif|url|urls|list)$/i;
+  const OK_EXT = /\.(md|markdown|txt|text|pdf|docx|html?|mhtml?|png|jpe?g|webp|gif|url|urls|list)$/i;       // 和 convert.EXT_KIND、linklist.LIST_EXT 对着（tests/test_t89.py 查）
   function addFiles(list, fromDir) {
     if (!state.me) return loginDialog();
     if (!can('write')) return toast('这个令牌只有读权限，不能添加', true);
@@ -1632,7 +1634,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     else top.remove();
     /* 有一部分没成：输入的内容留着。再点“添加”用的是同一个重复提交的键，已经成的那几份服务器不会再做一遍（T84） */
     if (failed) jobBox.before(banner('bad', [h('b', {}, '有一部分没有提交成功。'), ' ' + failed + ' 输入的内容还在；再点“添加”只补上没成的，已经成的不会重复。'], h('button', { class: 'btn sm', onclick: () => submit() }, '重试')));
-    if (direct.some(r => r.status === 'archived')) jobBox.before(banner('info', `已入库。索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
+    if (direct.some(r => r.status === 'archived')) jobBox.before(banner('info', '已入库。' + syncHint()));
     /* 等的时候输入框里又写了别的：不清，只把已经交上去的文件拿掉（T87） */
     if (!failed && ta.value === sent) { reset(); setBig(false); }
     else if (!failed) { for (const f of fileList) { const k = files.indexOf(f); if (k >= 0) files.splice(k, 1); } }
@@ -2016,7 +2018,7 @@ function watchJob(job, out) {
       if (holder.querySelector('.held button:disabled, .held .spinner') == null) holder.replaceChildren(tasksCard(j.tasks, j.done, total));
       if (!j.done) return 1200;
       const notes = [];
-      if (n('archived')) notes.push(banner('info', `索引会在约 ${state.me.auto_sync_seconds || 60} 秒后自动更新，之后就能搜到。`));
+      if (n('archived')) notes.push(banner('info', syncHint()));
       if (n('review')) notes.push(banner('warn', '有文档需要确认后才会入库。', can('admin') ? h('a', { class: 'btn sm', href: '#/admin/pending' }, '去确认') : null));
       if (n('blocked_private')) notes.push(banner('warn', '私密内容没有处理：本地模型不可用。内容没有发往任何外部接口，本地模型恢复后可在后台重试。'));
       foot.replaceChildren(...notes);
@@ -2973,7 +2975,7 @@ async function Categories(page) {
     if (isNew) n.focus();
   }
   s.categories.forEach(x => addRow(x, false));
-  const sealedText = d => { const n = Object.values(d || {}).reduce((a, x) => a + x, 0); return n ? `，${n} 篇已标成私密，约 ${state.me.auto_sync_seconds || 60} 秒后检索跟上` : ''; };
+  const sealedText = d => { const n = Object.values(d || {}).reduce((a, x) => a + x, 0); return n ? `，${n} 篇已标成私密，${state.me.auto_sync_seconds > 0 ? `约 ${state.me.auto_sync_seconds} 秒后检索跟上` : '点“立即同步”之后检索跟上'}` : ''; };
   /* 在 kb.toml 里把分类改成“仅本地”的（不是在这里改的）：以前入库的还没标私密，这里说出来并给一个按钮（T86） */
   const leftN = Object.values(s.unsealed || {}).reduce((a, x) => a + x, 0);
   const sealNote = leftN ? banner('warn', [h('b', {}, `“仅本地”分类里有 ${leftN} 篇还没有标成私密。`), ` ${Object.keys(s.unsealed).join('、')}：它们是分类改成仅本地之前入库的，还在普通检索里，没有私密权限的令牌也看得到。`],

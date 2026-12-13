@@ -16,7 +16,9 @@
   GET    inbox                       inbox/ 里等审核的草稿       POST inbox {name, action: add|delete, category?}
   GET    queue                       最近的后台任务
   GET    tokens    POST tokens {name, scope, allow_private}    DELETE tokens/<name>
-  GET    settings  PUT settings {pipeline?, categories?}
+  GET    settings  PUT settings {pipeline?, categories?, trash?}
+  另有 trash/*（回收站）、tags/*（标签治理）、categories/suggestions（模型建议的新分类）。
+  这里只是个索引；每个接口的请求、返回和权限以 docs/05-API.md 为准。
 """
 from __future__ import annotations
 
@@ -161,8 +163,7 @@ def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
             "queue": store.queue_counts(), "topics": search.topics(cfg, store),
             "last_sync": json.loads(last) if last else None,
             "models": {"external": _model(cfg.llm("external")), "local": _model(cfg.llm("local"))},
-            "warnings": (["分类表里有“仅本地模型处理”的分类，但没有配置本地模型：私密内容会停在“私密未处理”。"]
-                         if cfg.has_local_only() and not cfg.llm("local") else []),
+            "warnings": [w for w in (cfg.no_local_model_warning(),) if w],
             "auto_sync_seconds": int(app.scfg.get("auto_sync_seconds", 60))}
 
 
@@ -347,7 +348,7 @@ def retry_item(app: Any, who: dict[str, Any], item_id: str) -> dict[str, Any]:
     if key.startswith("file:") and not Path(src).is_file():
         raise KBError("原文件已经不在了，无法重试；请重新提交", 409)
     job = __import__("uuid").uuid4().hex[:12]
-    opts = {"private": r["privacy"] == "local", "force": True}
+    opts = {"private": tagmod.private_doc(app.cfg, app.store, row=r), "force": True}     # 只在文档头部标了私密的也算（T89）
     app.store.queue_add(job, "add", src, Path(src).name if key.startswith("file:") else src,
                         json.dumps(opts), who["name"])
     app._wake.set()
@@ -548,7 +549,7 @@ def suggestions_route(app: Any, who: dict[str, Any], method: str, q: dict[str, s
         for doc_id in x.get("examples") or []:               # 例子按存下的 ID 现查：已经不在库里的不出现
             r = app.store.get(str(doc_id))
             if r is not None and r["status"] not in ("removed", "rejected") \
-                    and (who["allow_private"] or r["privacy"] != "local"):     # 没有私密权限：私密文档的标题不出现（T55）
+                    and (who["allow_private"] or not tagmod.private_doc(app.cfg, app.store, row=r)):     # 没有私密权限：私密文档的标题不出现（T55）
                 items.append({"id": r["id"], "title": r["title"] or "", "status": r["status"]})
         out.append({"name": x["name"], "description": x.get("description") or "", "count": int(x.get("count") or 0),
                     "ignored_count": int(x.get("ignored_count") or 0), "items": items,

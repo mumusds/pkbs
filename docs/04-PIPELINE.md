@@ -2256,7 +2256,7 @@ case_sensitive = []          # 追加“大小写不同就是不同的词”（T
 
 扩展的“存为网址”动作（`docs/07-EXTENSION.md`）负责取 `description` 和 `excerpt`：`excerpt` 取 `article`、`main`、`[role=main]` 里第一个存在的元素的 `innerText`，都没有取 `document.body.innerText`；空白压成单个空格后取前 1500 字。
 
-命令行和网页输入框存网址时没有 `page`。0.3.0 在这种情况下会为没有标题的链接发一次轻量请求取标题（`quick._page_title`，一批最多 10 个）；0.4 的 `kb link --describe` 让这次请求顺便取出 `description`（同一份 HTML 里的 `<meta>`），不多发请求，`excerpt` 留空。
+命令行和网页输入框存网址时没有 `page`。0.3.0 在这种情况下会为没有标题的链接发一次轻量请求取标题（`quick._page_info`，一批最多 10 个）；0.4 的 `kb link --describe` 让这次请求顺便取出 `description`（同一份 HTML 里的 `<meta>`），不多发请求，`excerpt` 留空。
 
 **流程**
 

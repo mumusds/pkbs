@@ -135,7 +135,7 @@ class RestoreTest(Lib, KBCase):
         manage.remove_item(self.cfg, self.store, iid)
         res = trash.restore(self.cfg, self.store, iid)
         self.assertEqual(res, {"id": iid, "status": "archived", "category": "dev", "doc_path": row["doc_path"], "title": row["title"],
-                               "message": "已放回 dev 分类。索引约 60 秒后更新，之后就能搜到"})
+                               "message": "已放回 dev 分类"})
         self.assertEqual(sha(self.root / row["doc_path"]), before)                     # 01 的 8.3：和删除前一个字节不差
         now = self.store.get(iid)
         self.assertEqual((now["status"], now["doc_path"], now["category"], now["privacy"], now["later"]),
@@ -245,7 +245,7 @@ class ApiTest(Lib, ServerCase):
         self.assertEqual(self.call("POST", f"/v1/items/{a}/restore", {}, token="reader")[0], 403)
         code, out, _ = self.call("POST", f"/v1/items/{a}/restore", token="writer")
         self.assertEqual((code, out["status"], out["doc_path"], out["message"]),
-                         (200, "archived", path, "已放回 dev 分类。索引约 60 秒后更新，之后就能搜到"))
+                         (200, "archived", path, "已放回 dev 分类。自动同步关着：在后台点“立即同步”之后才能搜到"))    # 测试的服务把自动同步关了
         self.assertEqual(self.call("POST", f"/v1/items/{a}/restore", token="writer")[0], 404)
         self.assertEqual(self.call("POST", "/v1/items/ffffffffff/restore", token="writer")[0], 404)
         self.call("DELETE", f"/v1/items/{a}", token="writer")

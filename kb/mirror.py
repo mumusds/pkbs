@@ -221,7 +221,7 @@ def pull(cfg: Config, embed: bool | None = None, timeout: int = 180) -> dict[str
     m = cfg["mirror"]
     url, branch = (m.get("url") or "").strip(), m.get("branch") or "main"
     if not url:
-        raise KBError("这台机器没有配置镜像：用 kb init --mirror <仓库地址> 设置")
+        raise KBError("这台机器没有配置镜像。用 kb init --mirror <仓库地址> <目录> 设置")
     repo = mirror_dir(cfg)
     first = not (repo / ".git").is_dir()
     old = ""

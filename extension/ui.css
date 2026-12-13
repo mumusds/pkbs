@@ -46,7 +46,6 @@ body.ext { min-height: 0; }
 /* 恢复码：四位一组，等宽，大号；只出现一次 */
 .code-groups { display: grid; grid-template-columns: repeat(4, max-content); justify-content: center; gap: var(--sp-2) var(--sp-4); margin: 0; padding: var(--sp-4);
   background: var(--surface-2); border-radius: var(--radius-sm); font-family: var(--mono); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: .06em; user-select: all; }
-.options .switch-row { display: flex; }
 .options .card.flush { padding: 0; gap: 0; overflow: hidden; } .options .card.flush:empty { display: none; } .help.pad { padding: var(--sp-3) var(--sp-4); margin: 0; }
 .options details.card > summary { cursor: pointer; font-weight: var(--fw-bold); } .options details.card[open] > summary { margin-bottom: var(--sp-1); }
 .vault { max-width: 640px; } .options h1 .btn { font-size: var(--fs-md); } .options #main { display: flex; flex-direction: column; gap: var(--sp-4); }
