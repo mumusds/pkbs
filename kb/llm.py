@@ -63,7 +63,8 @@ def no_key_where(env: str) -> str:
 
 def no_key_message(env: str) -> str:
     return (f"没有外部模型的密钥（{no_key_where(env)}），内容没有发给任何接口。"
-            "在启动 kb 的环境里设好密钥再试一次；只想存下链接的话，改存为网址")
+            "提交的内容留着：在启动 kb 的环境里设好密钥，再重新处理（kb retry --all，或后台“待处理”里的“重新处理”）。"
+            "是网址又只想先记下链接的话，改存为网址（kb link）")
 
 
 def key_missing(cfg: dict) -> bool:

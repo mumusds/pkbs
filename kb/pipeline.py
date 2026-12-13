@@ -273,7 +273,27 @@ def error_text(exc: BaseException) -> str:
         return str(exc)
     # 第三方库的报错里常带着文件在这台机器上的完整路径（上传目录、知识库目录）：只留文件名（T88）
     text = re.sub(r"(?<![:/\\\w.~-])(?:[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])+([^\s'\"/\\]+)", r"\1", str(exc))
-    return f"{type(exc).__name__}: {text}"
+    return f"{_net_hint(exc)}{type(exc).__name__}: {text}"
+
+
+def _net_hint(exc: BaseException) -> str:
+    """连不上的几种常见情形先给一句中文（T89）；异常的原话照旧跟在后面，方便查。"""
+    import socket
+    import ssl
+    seen: list[BaseException] = []
+    while exc is not None and exc not in seen and len(seen) < 5:      # URLError 把真正的原因包在 reason 里
+        seen.append(exc)
+        exc = getattr(exc, "reason", None) if isinstance(getattr(exc, "reason", None), BaseException) else exc.__cause__
+    for e in seen:
+        if isinstance(e, ssl.SSLError):
+            return "对方的证书验证没过，没有连。"
+        if isinstance(e, socket.gaierror):
+            return "域名解析不了：看看网址写得对不对、这台机器能不能上网。"
+        if isinstance(e, ConnectionRefusedError):
+            return "对方拒绝连接：地址或端口不对，或者那边的服务没开。"
+        if isinstance(e, TimeoutError):
+            return "连接超时：对方没有回应，过一会儿再试。"
+    return ""
 
 
 def pick_models(cfg: Config, pre_private: bool, no_llm: bool, category_known: bool = False,

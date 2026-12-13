@@ -100,7 +100,11 @@ async function load() { items = (await api('GET', '/items')).items; draw(); }
 
 async function init() {
   cfg = await KB.config();
-  if (!cfg.url || !cfg.token) { msg('还没有设置中心机地址和令牌。请先打开扩展的设置页。', 'warn'); return; }
+  if (!cfg.url || !cfg.token) {                          // 和弹窗一样给一个“去设置”（0.3.10）
+    msg('还没有设置中心机地址和令牌。', 'warn');
+    $('msg').append(' ', el('button', { class: 'btn sm', type: 'button', onclick: () => chrome.runtime.openOptionsPage() }, '去设置'));
+    return;
+  }
   st = await api('GET', '?keys=1');
   const saved = (await chrome.storage.session.get('vault')).vault;
   if (saved && saved.until > Date.now() && saved.url === cfg.url) keys = Vault.importKeys(saved.keys);

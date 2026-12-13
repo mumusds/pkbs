@@ -144,8 +144,8 @@ function recount() {
 }
 /* 新入库的什么时候能搜到。自动同步关着（0）时不能说“约 60 秒后”（T89） */
 const syncHint = () => state.me.auto_sync_seconds > 0 ? `索引会在约 ${state.me.auto_sync_seconds} 秒后自动更新，之后就能搜到。` : '自动同步关着：在后台点“立即同步”，或在中心机上运行 kb sync，之后才能搜到。';
-/* 来源是本机文件时前面有个 file:，给人看的地方去掉 */
-const plainSource = s => String(s || '').replace(/^file:/, '');
+/* 来源给人看的写法：本机文件去掉前面的 file:；网址清单和备忘的内部写法（links:主题、memo:ID）换成字 */
+const plainSource = s => String(s || '').replace(/^file:/, '').replace(/^links:/, '网址清单：').replace(/^memo:.*$/, '备忘');
 /* action = { label, run }：提示条右边多一个下划线的按钮（撤销、去看看）；这种提示条停 8 秒 */
 function toast(msg, bad, action) {
   const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status', tabindex: bad ? '0' : null }, icon(bad ? 'alert' : 'okc', 's16'), h('span', {}, msg),
@@ -275,10 +275,13 @@ function dialog(title, body, buttons, opts) {
 function confirmBox(title, text, okLabel, danger) {
   return dialog(title, h('p', {}, text), [{ label: '取消', value: false }, { label: okLabel, value: true, cls: danger ? 'danger solid' : 'primary' }]);
 }
-function catSelect(value, firstLabel) {
+/* 内置分类（名字以 _ 开头）给人看的叫法：界面上不露 _links、_memo 这些内部名字（T89） */
+const catName = n => ({ _links: '网址', _memo: '备忘', _unsorted: '未分类' })[n] || n || '';
+/* builtin = true：筛选用，内置分类也列出来；默认是“放到哪个分类”，内置的不能选 */
+function catSelect(value, firstLabel, builtin) {
   return h('select', { class: 'select', 'aria-label': '分类' }, h('option', { value: '' }, firstLabel),
-    (state.me.categories || []).filter(c => c.name !== '_collections').map(c =>
-      h('option', { value: c.name, selected: c.name === value }, c.name + (c.local_only ? '（仅本地）' : ''))));
+    (state.me.categories || []).filter(c => c.name !== '_collections' && (builtin || c.name[0] !== '_')).map(c =>
+      h('option', { value: c.name, selected: c.name === value }, catName(c.name) + (c.local_only ? '（仅本地）' : ''))));
 }
 
 /* ---------- 把 Markdown 画成 DOM（只支持常用语法，不解析 HTML） ---------- */
@@ -716,7 +719,7 @@ function Home() {
   const kindHint = h('span', {});
   const fileChips = h('div', { class: 'files', hidden: true });
   const aCat = h('select', { class: 'select', onchange: () => { cat = aCat.value; drawChips(); } });
-  const tags = h('input', { class: 'input', placeholder: '逗号分隔', autocomplete: 'off' });
+  const tags = h('input', { class: 'input', placeholder: '逗号分隔', 'aria-label': '标签', autocomplete: 'off' });
   const tagHint = h('div', { class: 'taghint', hidden: true });
   const tagBox = tagInput(tags, () => { tagsEdited = true; });
   const note = h('input', { class: 'input', placeholder: '这是什么、为什么存它', maxlength: 500, oninput: () => { noteEdited = true; } });
@@ -785,7 +788,7 @@ function Home() {
 
   function fillCats() {
     for (const [sel, first] of [[fCat, '全部分类'], [aCat, '自动']]) {
-      sel.replaceChildren(h('option', { value: '' }, first), ...cats().map(c => h('option', { value: c.name, selected: c.name === cat }, c.name + (c.local_only ? '（仅本地）' : ''))));
+      sel.replaceChildren(h('option', { value: '' }, first), ...cats().map(c => h('option', { value: c.name, selected: c.name === cat }, catName(c.name) + (c.local_only ? '（仅本地）' : ''))));
       sel.value = cat;
     }
   }
@@ -1816,7 +1819,7 @@ async function editDrawer(id, onDone) {
   const editable = d.status === 'archived' || d.status === 'review';
   const title = h('input', { class: 'input', value: d.title || '', maxlength: 80 });
   const cat = catSelect(d.category || '', '（不改）');
-  const tags = h('input', { class: 'input', value: (d.tags || []).join('，'), placeholder: '逗号分隔', autocomplete: 'off' });
+  const tags = h('input', { class: 'input', value: (d.tags || []).join('，'), placeholder: '逗号分隔', 'aria-label': '标签', autocomplete: 'off' });
   const note = h('input', { class: 'input', value: d.note || '', maxlength: 500 });
   const text = d.body != null ? h('textarea', { class: 'input code', spellcheck: 'false', value: d.body, 'aria-label': '正文（Markdown）' }) : null;
   const changes = () => {
@@ -1939,6 +1942,7 @@ function taskRows(tasks) {
         (r.reasons || []).length && r.status !== 'blocked_sensitive' ? h('div', { class: ['archived', 'done', 'unchanged', 'duplicate'].includes(r.status) ? 's' : 'why' + (bad ? ' bad' : '') }, [].concat(r.reasons).join('；')) : null,
         r.error ? h('div', { class: 'why bad' }, r.error) : null,
         r.status === 'duplicate' ? h('div', { class: 's' }, '内容和已有的一篇相同，没有重复入库') : null,
+        r.status === 'failed' && r.id ? h('div', { class: 's' }, can('admin') ? ['提交的内容留着。解决之后到 ', h('a', { href: '#/admin/pending' }, '待处理'), ' 里点“重新处理”'] : '提交的内容留着。解决之后请管理员在后台“待处理”里点“重新处理”') : null,   // 失败也给下一步（T89）
         r.status === 'review' ? h('div', { class: 's' }, can('admin') ? h('a', { href: '#/admin/pending' }, '去确认') : '需要管理员在后台确认后才会入库') : null,
         r.status === 'blocked_sensitive' && r.id ? heldActions(r, '/v1/items/', res => {
           Object.assign(r, { status: res.status, reasons: res.reasons || [], category: res.category, privacy: res.privacy, title: res.title || r.title });
@@ -2077,7 +2081,7 @@ function Trash(page) {
     if (!search.value.trim()) badge2(d.total);
     [...picked].forEach(id => { if (!d.items.some(i => i.id === id)) picked.delete(id); });
     drawClear();
-    if (!d.keep_days) { page.replaceChildren(empty('trash', '回收站已关闭', '删除的内容会直接删掉。在 kb.toml 的 [trash] keep_days 里打开。')); return; }
+    if (!d.keep_days) { page.replaceChildren(empty('trash', '回收站已关闭', '删除的内容会直接删掉。要打开，在“系统”页把回收站的保留天数改成大于 0 的数。', h('a', { class: 'btn', href: '#/admin/system' }, '去系统页'))); return; }
     note.replaceChildren(icon('clock', 's16'), `删除的内容在这里保留 ${d.keep_days} 天，到期自动清掉`);
     clear.disabled = !d.total;
     clear.onclick = async () => {
@@ -2091,7 +2095,7 @@ function Trash(page) {
     };
     if (!d.total) {
       return body.replaceChildren(search.value.trim() ? empty('search', '没有找到', '回收站里没有符合的。')
-        : empty('trash', '回收站是空的', `删除或丢弃的内容会在这里保留 ${d.keep_days} 天。保留天数在 kb.toml 的 [trash] keep_days 里改，设成 0 就是直接删除。`));
+        : empty('trash', '回收站是空的', `删除或丢弃的内容会在这里保留 ${d.keep_days} 天。保留天数在“系统”页里改，设成 0 就是直接删除。`));
     }
     const now = Date.now() / 1000;
     const all = h('input', { type: 'checkbox', 'aria-label': '全选', checked: d.items.every(i => picked.has(i.id)), onchange: () => { d.items.forEach(i => all.checked ? picked.add(i.id) : picked.delete(i.id)); load(); } });
@@ -2272,11 +2276,11 @@ function Items(page, status, q) {
   const pane = h('aside', { class: 'pane card' });
   const kindSel = h('select', { class: 'select', 'aria-label': '类型', onchange: () => { offset = 0; picked.clear(); load(); } }, h('option', { value: '' }, '全部类型'),
     [['web', '网页'], ['repo', '开源'], ['note', '笔记'], ['pdf', 'PDF'], ['docx', 'Word'], ['image', '图片'], ['link', '网址'], ['memo', '备忘']].map(([v, l]) => h('option', { value: v }, l)));
-  const catSel = catSelect(pendingMode ? '' : (cats0(q) ? q : ''), '全部分类');
+  const catSel = catSelect(pendingMode ? '' : (cats0(q) ? q : ''), '全部分类', true);
   catSel.addEventListener('change', () => { offset = 0; picked.clear(); load(); });   // 筛选变了：选中的清掉（T83），不然会对着看不见的文档批量操作
   if (cats0(q)) q = '';
   let sort = 'updated', dir = 'desc', rowsNow = [], curId = '';
-  const paneEmpty = () => pane.replaceChildren(h('div', { class: 'empty' }, h('b', {}, '点一行查看详情'), pendingMode ? ['快捷键：', h('kbd', {}, 'J'), ' ', h('kbd', {}, 'K'), ' 上下，', h('kbd', {}, 'A'), ' 确认入库，', h('kbd', {}, 'X'), ' 丢弃'] : ['快捷键：', h('kbd', {}, 'J'), ' ', h('kbd', {}, 'K'), ' 上下']));
+  const paneEmpty = () => pane.replaceChildren(h('div', { class: 'empty' }, h('b', {}, '点一行查看详情'), h('span', {}, pendingMode ? ['快捷键：', h('kbd', {}, 'J'), ' ', h('kbd', {}, 'K'), ' 上下，', h('kbd', {}, 'A'), ' 确认入库，', h('kbd', {}, 'X'), ' 丢弃'] : ['快捷键：', h('kbd', {}, 'J'), ' ', h('kbd', {}, 'K'), ' 上下'])));   // 包一层：.empty 是竖排的，直接放进去每个键各占一行（T89）
   let current = filter, t = null;
   const picked = new Set();
   const bulkBar = h('div', { class: 'bulk', hidden: true });
@@ -2315,7 +2319,7 @@ function Items(page, status, q) {
     if (!ok()) return;                        // 连着换筛选、翻页时先发的晚回来：丢掉
     rowsNow = [];
     if (!res.items.length) { paneEmpty(); curId = ''; }
-    if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、已拦下、失败和私密未处理的文档会出现在这里。' : '换个筛选条件试试。'));
+    if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、已拦下、失败和私密未处理的文档会出现在这里。' : (search.value.trim() || kindSel.value || catSel.value || current ? '换个筛选条件试试。' : '库里还没有文档。回到主页存第一篇。')));
     const tbody = h('tbody');
     const boxes = [];
     for (const it of res.items) {
@@ -2325,7 +2329,7 @@ function Items(page, status, q) {
       const tr = h('tr', { class: 'click', tabindex: 0, onclick: () => pick(it, tr), onkeydown: e => { if (e.key === 'Enter' && e.target === tr) pick(it, tr); } },
         h('td', { class: 'pick', onclick: e => e.stopPropagation() }, box),
         h('td', {}, h('div', { class: 't' }, h('span', { class: 'tag' }, KIND[it.kind] || '其他'), ' ', it.title || plainSource(it.source)), h('div', { class: 's' }, it.title ? plainSource(it.source) : ''), it.reasons ? h('div', { class: 's', style: 'color:var(--warn)' }, it.reasons) : null, it.error ? h('div', { class: 's', style: 'color:var(--bad)' }, it.error) : null),
-        h('td', {}, badge(it.status)), h('td', { class: 's' }, [it.category, it.privacy === 'local' && it.status !== 'blocked_private' ? h('span', { class: 'badge private' }, '私密') : null]), h('td', { class: 's' }, fmtTime(it.updated_at)));
+        h('td', {}, badge(it.status)), h('td', { class: 's' }, [catName(it.category), it.privacy === 'local' && it.status !== 'blocked_private' ? h('span', { class: 'badge private' }, '私密') : null]), h('td', { class: 's' }, fmtTime(it.updated_at)));
       tbody.append(tr); rowsNow.push({ it, tr });
     }
     const th = (label, key) => h('th', { class: 'sortable' + (sort === key ? ' on' : ''), tabindex: 0, 'aria-sort': sort === key ? (dir === 'asc' ? 'ascending' : 'descending') : null,
@@ -2370,11 +2374,11 @@ function Items(page, status, q) {
         : d.status === 'blocked_sensitive' ? heldActions(d, '/v1/admin/items/', () => load())
         : d.status === 'archived' ? archivedActions(d)
         : (['failed', 'blocked_private', 'gone'].includes(d.status) ? h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: run('retry', null, '已重新排队') }, '重新处理')) : null);
-      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || plainSource(d.source)), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || '其他', d.category, d.code_blocks ? `${d.code_blocks} 段代码` : ''].filter(Boolean).join(' · '))),
+      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || plainSource(d.source)), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || '其他', catName(d.category), d.code_blocks ? `${d.code_blocks} 段代码` : ''].filter(Boolean).join(' · '))),
         /* 详情的第一块固定是“为什么没有直接入库”（改动清单第 33 条） */
         d.status !== 'archived' && (d.reasons || d.error) ? h('div', { class: 'why-box' + (d.error ? ' bad' : '') }, icon(d.error ? 'badc' : 'alert'), h('div', {}, h('b', {}, d.status === 'failed' ? '处理失败' : d.status === 'blocked_sensitive' ? '为什么被拦下' : '为什么没有直接入库'), h('div', {}, [d.reasons, d.error].filter(Boolean).join('；')))) : null,
         d.status === 'archived' && d.reasons ? h('p', { class: 's' }, d.reasons) : null,
-        actions, h('dl', { class: 'kv', style: 'padding:0' }, h('dt', {}, 'ID'), h('dd', {}, h('code', {}, d.id)), h('dt', {}, '来源'), h('dd', {}, /^https?:/.test(d.source_key) ? h('a', { href: d.source_key, target: '_blank', rel: 'noopener noreferrer' }, d.source_key) : d.source_key),
+        actions, h('dl', { class: 'kv', style: 'padding:0' }, h('dt', {}, 'ID'), h('dd', {}, h('code', {}, d.id)), h('dt', {}, '来源'), h('dd', {}, /^https?:/.test(d.source_key) ? h('a', { href: d.source_key, target: '_blank', rel: 'noopener noreferrer' }, d.source_key) : plainSource(d.source_key)),
           d.doc_path ? [h('dt', {}, '文件'), h('dd', {}, h('code', {}, d.doc_path))] : null,
           d.origin_url ? [h('dt', {}, '图片来源'), h('dd', {}, originLink(d))] : null,
           d.excerpt ? [h('dt', {}, '范围'), h('dd', {}, '网页上选中的一段，不是整页')] : null,
@@ -2387,7 +2391,7 @@ function Items(page, status, q) {
   function archivedActions(d) {
     const title = h('input', { class: 'input', value: d.title || '', maxlength: 80 });
     const note = h('input', { class: 'input', value: d.note || '', maxlength: 500, placeholder: '这是什么、为什么存它' });
-    const tags = h('input', { class: 'input', value: (d.tags || []).join('，'), placeholder: '用逗号分隔' });
+    const tags = h('input', { class: 'input', value: (d.tags || []).join('，'), placeholder: '用逗号分隔', 'aria-label': '标签' });
     const sel = catSelect(d.category, '选择分类');
     const pub = h('input', { type: 'checkbox' });
     const was = [title.value, note.value, tags.value];

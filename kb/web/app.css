@@ -796,6 +796,9 @@ button.chip.accent:hover { background: var(--accent-soft); }
 @media (pointer: coarse) {
   .cmdchip button, .remind .tick, .toast .tclose { position: relative; }
   .cmdchip button::after, .remind .tick::after, .toast .tclose::after { content: ''; position: absolute; inset: -10px; }
+  /* 字很小的文字按钮和分段按钮：手指够得着的范围往外放一圈，版面不动（T89） */
+  .linkbtn, .seg button { position: relative; }
+  .linkbtn::after, .seg button::after { content: ''; position: absolute; inset: -6px -4px; }
 }
 
 /* ===== design/web.css ===== */

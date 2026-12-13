@@ -345,8 +345,8 @@ claude mcp add --transport http kb http://<中心机地址>:8765/mcp --header "A
 `kb serve` 启动后，用浏览器打开它的地址就是网页入口，用令牌登录：
 
 ```bash
-kb token add web --scope admin --allow-private   # admin 能进后台；只想添加和查找用 --scope write
-kb serve
+kb serve                                         # 用“初始化”那一步生成的 web 令牌登录
+kb token add laptop --scope write                # 再给别的设备发令牌：--scope admin 能进后台，--allow-private 能看私密内容
 ```
 
 - 首页只有一个输入框：默认是查找；点左边的加号（`Ctrl+I`）是添加，输入 `/` 调出命令（见下面“0.3：新主页和斜杠命令”）。链接旁边的文字自动成为备注，
@@ -371,7 +371,7 @@ kb serve
 
 ## 浏览器扩展
 
-`extension/` 目录是浏览器扩展（0.3.9），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
+`extension/` 目录是浏览器扩展（0.3.10），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
 需要登录才能看的页面也能保存；也能只收藏网址、存图片、用快捷键调出输入框小窗口。安装和用法见 `extension/README.md`。
 Firefox 的包没有在真实的 Firefox 里试过。
 

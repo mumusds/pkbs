@@ -128,6 +128,18 @@ def _remind(app: Any) -> dict[str, Any]:
             "hint": app.cfg["remind"].get("content") == "hint"}
 
 
+def _no_key_warning(app: Any) -> str:
+    """外部模型是公网接口却没有密钥：概览和系统页说出来（T89；以前只有 kb serve 启动时在终端里说，网页上看着像配好了）。
+    判断要解析一次主机名，密钥又只在启动时读：算一次记在 app 上。"""
+    if not hasattr(app, "_no_key_warning"):
+        from .llm import key_missing, no_key_where
+        ext = app.cfg.llm("external")
+        app._no_key_warning = (f"没有外部模型的密钥（{no_key_where(ext.get('api_key_env') or '')}）。存整页、文件和笔记会失败；"
+                               "收藏网址、备忘、提醒、保险箱和查找照常能用。在启动 kb serve 的环境里设好密钥后重启服务。"
+                               if ext and key_missing(ext) else "")
+    return app._no_key_warning
+
+
 def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
     from . import backup, trash
     from .manage import lock_holder
@@ -163,7 +175,7 @@ def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
             "queue": store.queue_counts(), "topics": search.topics(cfg, store),
             "last_sync": json.loads(last) if last else None,
             "models": {"external": _model(cfg.llm("external")), "local": _model(cfg.llm("local"))},
-            "warnings": [w for w in (cfg.no_local_model_warning(),) if w],
+            "warnings": [w for w in (_no_key_warning(app), cfg.no_local_model_warning()) if w],
             "auto_sync_seconds": int(app.scfg.get("auto_sync_seconds", 60))}
 
 

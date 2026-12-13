@@ -812,7 +812,7 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     finally:
         report.unlink(missing_ok=True)
     if not shutil.which("qmd"):
-        print("未找到 qmd 命令，跳过索引更新。")
+        print("未找到 qmd 命令，跳过索引更新。先安装 QMD（npm install -g @tobilu/qmd），再运行一次 kb sync。")
         rc = rc or 1
     else:
         for step in (["qmd", "update"], ["qmd", "embed"]):
@@ -1349,17 +1349,17 @@ def _parser_ingest(sub: Any) -> None:
     a = sub.add_parser("add", help="入库：网址、文件或目录")
     a.add_argument("sources", nargs="+", help="网址、文件、目录，或链接清单（存着一批网址的文本文件）")
     _common_options(a)
-    a.add_argument("--workers", type=int, default=4)
+    a.add_argument("--workers", type=int, default=4, metavar="N", help="同时处理几个来源（默认 4）")
     a.add_argument("--dry-run", action="store_true", help="只列出将处理的来源")
     a.set_defaults(fn=cmd_add)
 
     w = sub.add_parser("watch", help="监视文件夹，自动入库放进去的文件")
-    w.add_argument("directory")
+    w.add_argument("directory", help="要监视的文件夹")
     _common_options(w)
     w.add_argument("--interval", type=_at_least(1), default=10, help="检查间隔秒数")
     w.add_argument("--settle", type=int, default=3, help="文件最后修改后等待多少秒再处理")
     w.add_argument("--once", action="store_true", help="只扫描一次后退出")
-    w.add_argument("--workers", type=int, default=4)
+    w.add_argument("--workers", type=int, default=4, metavar="N", help="同时处理几个文件（默认 4）")
     w.add_argument("--sync", action="store_true", help="每次有新文档入库后自动运行 kb sync")
     w.set_defaults(fn=cmd_watch)
 
@@ -1376,7 +1376,9 @@ def _parser_manage(sub: Any) -> None:
     """管理已有的：status、approve、release、remove、trash、move、edit、reprocess、cleanup。"""
     s = sub.add_parser("status", help="查看入库状态与待确认队列")
     s.add_argument("--status", choices=["archived", "review", "failed", "gone", "blocked_private", "blocked_sensitive",
-                                         "rejected", "removed"])
+                                         "rejected", "removed"],
+                   help="只列某一种状态：archived 已入库、review 待确认、failed 失败、gone 已失效、blocked_private 私密未处理、"
+                        "blocked_sensitive 已拦下、rejected 已丢弃、removed 已删除")
     s.add_argument("--limit", type=_at_least(1), default=30, metavar="N", help="待处理的最多列多少条（默认 30）")
     s.set_defaults(fn=cmd_status)
 
@@ -1407,13 +1409,13 @@ def _parser_manage(sub: Any) -> None:
     tr.add_argument("--json", action="store_true", help="list 用")
     tr.set_defaults(fn=cmd_trash)
     mv = sub.add_parser("move", help="把已入库的文档换到另一个分类")
-    mv.add_argument("id")
-    mv.add_argument("category")
+    mv.add_argument("id", help="文档 ID 或其前缀")
+    mv.add_argument("category", help="要放到哪个分类（kb topics 列出分类表）")
     mv.add_argument("--public", action="store_true", help="文档原本是私密的，移到普通分类后改为可外发（默认保持私密）")
     mv.set_defaults(fn=cmd_move)
     ed = sub.add_parser("edit", help="改文档的标题、备注或标签")
-    ed.add_argument("id")
-    ed.add_argument("--title")
+    ed.add_argument("id", help="文档 ID 或其前缀")
+    ed.add_argument("--title", help="新的标题")
     ed.add_argument("--note", help="备注；传空字符串清空")
     ed.add_argument("--tags", help="标签，逗号分隔（整体替换）")
     ed.set_defaults(fn=cmd_edit)
@@ -1522,7 +1524,7 @@ def _parser_quick(sub: Any) -> None:
     mm.add_argument("--later", action="store_true", help="同时放进待看队列")
     mm.set_defaults(fn=cmd_memo)
     lk = sub.add_parser("link", help="只收藏网址本身（书签），不抓全文：网址、网址清单文件或浏览器导出的书签文件")
-    lk.add_argument("sources", nargs="+")
+    lk.add_argument("sources", nargs="+", help="网址，或“标题 网址”“网址 说明”这样的一段话；也可以是书签文件、网址清单")
     lk.add_argument("--topic", help="归到哪个主题（默认“未分组”；书签文件按文件夹分）")
     lk.add_argument("--note", help="备注（只对直接写的网址有效）")
     lk.add_argument("--tags", help="给这些网址加标签，逗号分隔；也可以直接写成一段文字：kb link \"rag 评测 https://…\"")
@@ -1537,7 +1539,9 @@ def _parser_quick(sub: Any) -> None:
     rc.add_argument("--done", metavar="ID", help="把这条标为已读")
     rc.set_defaults(fn=cmd_recent)
     vt = sub.add_parser("vault", help="保险箱（端到端加密）：init、add、list、show、rm、passwd、recover、recovery、status")
-    vt.add_argument("action", choices=["status", "init", "add", "list", "show", "rm", "passwd", "recover", "recovery"])
+    vt.add_argument("action", choices=["status", "init", "add", "list", "show", "rm", "passwd", "recover", "recovery"],
+                    help="status 看建没建；init 建保险箱、设主密码；add 存一条；list 列名称；show 看内容；rm 删除；"
+                         "passwd 改主密码；recover 忘了主密码时用恢复码重设；recovery 换一个新的恢复码")
     vt.add_argument("args", nargs="*", help="add <名称> [内容|-]；list [关键词]；show <id>；rm <id>...")
     vt.set_defaults(fn=cmd_vault)
     rm = sub.add_parser("remind", help="提醒：kb remind \"明天 9 点 给服务器续费\"；不带内容时列出未完成的")
@@ -1554,7 +1558,7 @@ def _parser_quick(sub: Any) -> None:
 def _parser_sync(sub: Any) -> None:
     """索引、镜像和统计：daemon、publish、pull、stats、eval、mcp。"""
     dm = sub.add_parser("daemon", help="让 QMD 常驻后台，加快语义检索（kb serve 会自动带起，不用手动）")
-    dm.add_argument("action", choices=["start", "stop", "status"])
+    dm.add_argument("action", choices=["start", "stop", "status"], help="start 启动、stop 停掉、status 看在不在运行")
     dm.set_defaults(fn=cmd_daemon)
     pb = sub.add_parser("publish", help="中心机：把普通文档导出到 Git 镜像仓库并推送（kb sync 之后会自动做）")
     pb.add_argument("--no-push", action="store_true", help="只导出并提交，不推送")
@@ -1675,14 +1679,40 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="kb", description="个人知识库：采集、清洗、分类、归档。")
     ap.add_argument("--config", help="kb.toml 路径（默认从当前目录向上查找，或读 KB_CONFIG）")
     ap.add_argument("--version", action="version", version=f"kb {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<子命令>", title="子命令（kb <子命令> --help 看各自的用法）")
     for group in (_parser_ingest, _parser_manage, _parser_find, _parser_service, _parser_quick, _parser_sync, _parser_browse):
         group(sub)                         # 按用途分成几组（T82）；顺序就是 kb --help 里的顺序
+    _polish(ap)
     return ap
+
+
+class _Help(argparse.HelpFormatter):
+    def add_usage(self, usage: Any, actions: Any, groups: Any, prefix: str | None = None) -> None:
+        super().add_usage(usage, actions, groups, "用法：" if prefix is None else prefix)
+
+
+def _polish(p: argparse.ArgumentParser, about: str | None = None) -> None:
+    """帮助里的框架文字说中文；每条子命令的 --help 开头带上它是干什么的（T89：以前只有用法和选项）。"""
+    p.formatter_class = _Help
+    p._positionals.title, p._optionals.title = "参数", "选项"
+    if about and not p.description:
+        p.description = about
+    for a in p._actions:
+        if isinstance(a, argparse._HelpAction):
+            a.help = "显示这段说明"
+        elif isinstance(a, argparse._VersionAction):
+            a.help = "显示版本号"
+        elif isinstance(a, argparse._SubParsersAction):
+            about_of = {c.dest: c.help for c in a._choices_actions}
+            for name, child in a.choices.items():
+                _polish(child, about_of.get(name))
 
 
 def main() -> int:
     ap = build_parser()
+    if len(sys.argv) == 1:                 # 只敲了 kb：给帮助，不是一句“缺少参数”的英文
+        ap.print_help()
+        return 2
     args = ap.parse_args()
     if getattr(args, "no_llm", False) and not args.category:
         ap.error("--no-llm 需要同时指定 --category")

@@ -606,7 +606,6 @@ class App:
                 "topic": re.sub(r"\s+", " ", str(body.get("topic") or "")).strip()[:60]}
 
     def _save_upload(self, who: dict[str, Any], body: dict[str, Any]) -> Path:
-        from . import __main__ as cli
         name = re.sub(r"[^\w.\- 一-鿿]+", "_", Path(str(body.get("filename") or "upload.txt")).name)[:120]
         name = re.sub(r" +", " ", name).strip() or "upload.txt"      # 空格留着：文件名是清单的主题、没有标题时的标题
         ext = Path(name).suffix.lower()

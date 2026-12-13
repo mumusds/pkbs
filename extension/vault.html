@@ -9,22 +9,22 @@
   <form id="create" class="card" hidden>
     <b>建立保险箱</b>
     <p>设一个主密码（至少 8 位）。它保护全部内容，没有“找回密码”：忘了只能用恢复码。</p>
-    <input class="input lg" id="newpw" type="password" placeholder="主密码" autocomplete="new-password">
-    <input class="input lg" id="newpw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+    <input class="input lg" id="newpw" aria-label="主密码" type="password" placeholder="主密码" autocomplete="new-password">
+    <input class="input lg" id="newpw2" aria-label="再输一遍主密码" type="password" placeholder="再输一遍" autocomplete="new-password">
     <div class="row"><button class="btn primary" type="submit">建立</button></div>
   </form>
 
   <form id="unlock" class="card" hidden>
     <b>解锁</b>
-    <input class="input lg" id="pw" type="password" placeholder="主密码" autocomplete="current-password">
+    <input class="input lg" id="pw" aria-label="主密码" type="password" placeholder="主密码" autocomplete="current-password">
     <div class="row"><button class="btn primary" type="submit">解锁</button><span class="spacer"></span><a href="#" id="forgot">忘了主密码</a></div>
   </form>
 
   <form id="recover" class="card" hidden>
     <b>用恢复码重设主密码</b>
-    <input class="input lg mono" id="code" placeholder="恢复码 XXXX-XXXX-…" autocomplete="off" spellcheck="false">
-    <input class="input lg" id="rpw" type="password" placeholder="新的主密码" autocomplete="new-password">
-    <input class="input lg" id="rpw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+    <input class="input lg mono" id="code" aria-label="恢复码" placeholder="恢复码 XXXX-XXXX-…" autocomplete="off" spellcheck="false">
+    <input class="input lg" id="rpw" aria-label="新的主密码" type="password" placeholder="新的主密码" autocomplete="new-password">
+    <input class="input lg" id="rpw2" aria-label="再输一遍新的主密码" type="password" placeholder="再输一遍" autocomplete="new-password">
     <div class="row"><button class="btn primary" type="submit">重设</button><button class="btn" type="button" id="recoverCancel">取消</button></div>
   </form>
 
@@ -38,17 +38,17 @@
   <section id="main" hidden>
     <form id="add" class="card">
       <b>存一条</b>
-      <input class="input lg" id="label" maxlength="200" placeholder="名称（明文，靠它搜索，例如：公司 VPN 账号）">
-      <textarea class="input mono" id="text" rows="3" placeholder="要加密的内容" spellcheck="false" autocomplete="off"></textarea>
+      <input class="input lg" id="label" aria-label="名称" maxlength="200" placeholder="名称（明文，靠它搜索，例如：公司 VPN 账号）">
+      <textarea class="input mono" id="text" aria-label="要加密的内容" rows="3" placeholder="要加密的内容" spellcheck="false" autocomplete="off"></textarea>
       <div class="row"><button class="btn primary" type="submit">加密并保存</button><span id="addState" class="help"></span></div>
     </form>
-    <input class="input" id="q" type="search" placeholder="按名称找">
+    <input class="input" id="q" aria-label="按名称找" type="search" placeholder="按名称找">
     <div id="list" class="card flush"></div>
     <details class="card"><summary>主密码和恢复码</summary><div class="stack">
       <p id="fp"></p>
       <form id="passwd" class="stack">
-        <input class="input lg" id="npw" type="password" placeholder="新的主密码" autocomplete="new-password">
-        <input class="input lg" id="npw2" type="password" placeholder="再输一遍" autocomplete="new-password">
+        <input class="input lg" id="npw" aria-label="新的主密码" type="password" placeholder="新的主密码" autocomplete="new-password">
+        <input class="input lg" id="npw2" aria-label="再输一遍新的主密码" type="password" placeholder="再输一遍" autocomplete="new-password">
         <div class="row"><button class="btn" type="submit">修改主密码</button><button class="btn" type="button" id="newCode">换一个恢复码</button></div>
       </form></div>
     </details>
