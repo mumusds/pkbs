@@ -6,7 +6,7 @@ from unittest import mock
 
 from kb import manage, pipeline, quick
 from kb import tags as T
-from kb.config import Config
+from kb.config import Config, ConfigError
 from kb.pipeline import Options, process_source
 from kb.search import KBError
 from tests.support import KBCase, MockLLM, TOML
@@ -451,7 +451,7 @@ class CaseSensitiveTest(TagCase):
         for bad in ('"ReAct"', '[1, 2]'):
             (self.root / "kb.toml").write_text(toml.replace("[categories.deploy]", f"[tags]\ncase_sensitive = {bad}\n[categories.deploy]"),
                                                encoding="utf-8")
-            with self.assertRaises(SystemExit) as e:
+            with self.assertRaises((SystemExit, ConfigError)) as e:          # 不是一组值的，T88 的类型检查先拦下
                 Config(self.root / "kb.toml")
             self.assertIn("case_sensitive", str(e.exception))
         (self.root / "kb.toml").write_text(toml.replace("[categories.deploy]", '[tags]\ncase_sensitive = ["ARC"]\n[categories.deploy]'),
