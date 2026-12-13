@@ -168,8 +168,16 @@ class Store:
     def queue_sources(self) -> set[str]:
         """还在排队或正在处理的任务用到的来源（清理上传文件时要避开）。"""
         with self._lock:
-            return {r["source"] for r in self._db.execute(
-                "SELECT source FROM queue WHERE status IN ('queued','running')")}
+            rows = self._db.execute("SELECT source, opts FROM queue WHERE status IN ('queued','running')").fetchall()
+        out = {r["source"] for r in rows}
+        for r in rows:                               # 浏览器送来的那份页面也算（T88）
+            try:
+                pf = json.loads(r["opts"] or "{}").get("prefetched_file")
+            except (ValueError, AttributeError):
+                pf = None
+            if isinstance(pf, str) and pf:
+                out.add(pf)
+        return out
 
     def get(self, item_id: str) -> sqlite3.Row | None:
         with self._lock:

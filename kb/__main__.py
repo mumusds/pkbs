@@ -24,7 +24,7 @@ from .pipeline import (Options, merge_note, outside_lock, private_by_rule, proce
                        render_doc, slugify, update_frontmatter)
 from . import usage
 from .manage import write_lock
-from .search import KBError
+from .search import KBError, LockLost
 from .store import Store
 
 SKIP_DIRS = {"_done", "_failed"}
@@ -97,6 +97,8 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
         src, opts = job
         try:
             return process_source(cfg, store, src, opts)
+        except LockLost:          # 写入锁拿不回来：这一批停下（T88）
+            raise
         except Exception as exc:  # 单个来源失败不影响其余
             return {"source": src, "status": "failed", "error": cli_error(exc)}
 

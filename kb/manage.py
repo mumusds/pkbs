@@ -12,7 +12,7 @@ from typing import Any, Iterator
 from . import assets, codeblocks, convert, trash
 from .config import Config, private_file
 from .pipeline import EXTRACT_SUFFIX, SUSPECT_END, SUSPECT_START, Options, code_meta, fm_line, list_versions, save_version, versions_dir, process_source, read_frontmatter, refresh_code_meta, update_frontmatter, write_atomic
-from .search import KBError
+from .search import KBError, LockLost
 from .store import Store, status_label
 
 
@@ -25,6 +25,27 @@ def _one(store: Store, item_id: str) -> Any:
 
 def _lock_file(cfg: Config, name: str) -> Path:
     return cfg.path("state").parent / f"{name}.lock"
+
+
+def serve_lock(state_dir: Path) -> Any:
+    """kb serve 活着的时候一直拿着的一把锁（.kb/serve.lock）。拿到返回打开的文件（留着别关），已经有一个在跑返回 None。
+    用它挡两件事：同一个库起第二个服务（两边会抢同一个任务队列）；服务开着时 kb restore --force 把状态库换掉（T88）。
+    没有 fcntl 的系统上不挡，返回 True。"""
+    try:
+        import fcntl
+    except ImportError:
+        return True
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        f = open(state_dir / "serve.lock", "a+", encoding="utf-8")
+    except OSError:
+        return True
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 @contextlib.contextmanager
@@ -81,7 +102,13 @@ def write_lock(cfg: Config, what: str, wait: float = 0, name: str = "write", not
         try:
             if name == "write":                # 抓网页、调模型时让出去，回来再拿（pipeline.outside_lock，T80）；拿回来最少等 10 分钟
                 from .pipeline import lock_hooks
-                with lock_hooks(drop, lambda: take(max(wait, 600), False)):
+                def retake() -> None:
+                    try:
+                        take(max(wait, 600), False)
+                    except KBError as e:
+                        raise LockLost(f"{e}（处理到一半把写入锁让了出去，没能拿回来；这一批没做完的停下了，等对方做完再试）", 423) from None
+
+                with lock_hooks(drop, retake):
                     yield
             else:
                 yield

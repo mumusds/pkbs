@@ -26,6 +26,11 @@ class KBError(Exception):
         self.name = name          # 给程序读的短名；没给就按状态码取（error_name）
 
 
+class LockLost(KBError):
+    """抓网页、调模型时把写入锁让了出去，回来拿不回来（另一个进程一直占着）。
+    碰到它整批停下：接着做的话，剩下的每一条都在别人拿着锁的时候写库，还各等上十几分钟（T88）。"""
+
+
 # 接口的错误除了给人看的 error，还带一个给程序读的 code（T82）。没有专门起名的按状态码取这张表里的。
 ERROR_NAMES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed",
                408: "request_timeout", 409: "conflict", 411: "length_required", 413: "too_large", 415: "unsupported_type", 422: "unprocessable", 423: "locked",

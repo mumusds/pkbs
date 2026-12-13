@@ -110,9 +110,16 @@ class Config:
     def save_overlay(self, overlay: dict) -> None:
         f = self.overlay_file
         f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(json.dumps(overlay, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, f)
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")      # 落盘再改名：断电后要么是旧的，要么是完整的新的（T88）
+        try:
+            with open(tmp, "w", encoding="utf-8") as out:
+                out.write(json.dumps(overlay, ensure_ascii=False, indent=1))
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, f)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     @property
     def remote(self) -> str:

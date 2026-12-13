@@ -79,14 +79,17 @@ def put(cfg: Config, store: Any, row: Any, was: str, by: str = "cli") -> bool:
     d = base(cfg) / row["id"]
     shutil.rmtree(d, ignore_errors=True)            # 同一篇第二次被删：只留最后一次
     d.mkdir(parents=True)
-    shutil.move(str(doc), str(d / "doc.md"))
     vdir = versions_dir(cfg, row["id"])
-    if vdir.is_dir():
-        shutil.move(str(vdir), str(d / "versions"))
+    size = doc.stat().st_size + (_size(vdir) if vdir.is_dir() else 0)
     info = {"id": row["id"], "title": row["title"] or "", "kind": row["kind"], "category": row["category"] or "",
             "privacy": row["privacy"] or "external", "was": was, "doc_path": row["doc_path"], "later": int(row["later"] or 0),
-            "source": _source(row["source_key"]), "deleted_at": time.time(), "by": by or "cli", "bytes": _size(d)}
+            "source": _source(row["source_key"]), "deleted_at": time.time(), "by": by or "cli", "bytes": size}
+    # 先写 info.json 再挪文档：以前反过来，中间断掉（被杀、盘满）文档就搁在一个回收站不认的目录里，
+    # 列表里没有、放不回、对账也指不到它（T88）。现在断在中间的话文档还在原处，下次删除重来。
     write_atomic(d / "info.json", json.dumps(info, ensure_ascii=False, indent=1))
+    shutil.move(str(doc), str(d / "doc.md"))
+    if vdir.is_dir():
+        shutil.move(str(vdir), str(d / "versions"))
     return True
 
 
@@ -144,14 +147,23 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
         dest = cfg.path("review") / Path(info["doc_path"]).name
     else:
         dest = origin
-    if dest.exists():
+    def same(p: Path) -> bool:
+        try:
+            return p.is_file() and p.read_bytes() == (d / "doc.md").read_bytes()
+        except OSError:
+            return False
+
+    if same(dest):
+        pass                                        # 上一次放回做到一半断了：文档已经在原处，接着把剩下的做完（T88）
+    elif dest.exists():
         dest = dest.with_name(dest.stem + "-restored" + dest.suffix)
         n = 2
         while dest.exists():
             dest = dest.with_name(re.sub(r"-restored(-\d+)?$", "", dest.stem) + f"-restored-{n}" + dest.suffix)
             n += 1
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(d / "doc.md"), str(dest))
+    if not same(dest):                              # 复制过去，回收站里那份等状态库改完再删：中间断了还能再放一次
+        write_atomic(dest, (d / "doc.md").read_bytes())
     if status == "review" and info["was"] == "archived":
         update_frontmatter(dest, {"status": "draft"})             # 在 review/ 里的文档头部都是 draft（T55）
     if (d / "versions").is_dir():

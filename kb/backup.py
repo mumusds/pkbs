@@ -532,8 +532,14 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         wrong = sorted(d for d in dirs if os.path.lexists(root / d) and not (root / d).is_dir())
         if wrong:
             raise KBError(f"{root} 里的 {wrong[0]} 是一个文件，备份里它是目录。没有写入任何文件；换一个空目录")
-        root.mkdir(parents=True, exist_ok=True)
         state_name = str(manifest.get("state") or ".kb/state.db")
+        alive: Any = True
+        if (root / state_name).parent.is_dir():         # 这个目录上开着 kb serve：它手里的数据库连接会把旧内容写回新库，库就坏了（T88）
+            from .manage import serve_lock
+            alive = serve_lock((root / state_name).parent)
+            if alive is None:
+                raise KBError(f"{root} 上有一个 kb serve 正在运行。先停掉它再恢复；没有写入任何文件")
+        root.mkdir(parents=True, exist_ok=True)
         for m in members:
             if m.name in META:
                 continue
@@ -542,11 +548,17 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
                 dest.mkdir(parents=True, exist_ok=True)
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
+            final = dest
             if m.name == state_name:            # 状态库一写出来就只给自己（T58）
+                # 先解到旁边再换上去，不在原文件上直接改：万一还有进程开着旧库，它留在旧文件上，写不坏新的（T88）
+                dest = dest.with_name(dest.name + ".part")
                 private_file(dest)
             try:
                 with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
                     shutil.copyfileobj(fsrc, fdst)
+                if dest != final:
+                    os.replace(dest, final)
+                    dest = final
             except (tarfile.TarError, EOFError, zlib.error):
                 dest.unlink(missing_ok=True)
                 raise KBError(f"{BROKEN}。解到 {m.name} 时断的，前面的文件已经写进 {root}，这个目录不能当知识库用") from None
@@ -558,4 +570,6 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         state.chmod(0o600)
         if state.parent != root:                # 状态库放在知识库目录本身时，不动知识库目录
             state.parent.chmod(0o700)
+    if hasattr(alive, "close"):
+        alive.close()
     return {"root": str(root), "manifest": manifest, "files": sum(m.isfile() and m.name not in META for m in members)}

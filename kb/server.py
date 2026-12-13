@@ -47,7 +47,7 @@ from . import tags as tagmod
 from .config import Config
 from .pipeline import DENIED_PRIVATE, Options, error_text, process_source
 from .pipeline import key_missing as llm_key_missing
-from .search import KBError
+from .search import KBError, LockLost
 from .store import Store
 
 
@@ -174,13 +174,16 @@ class App:
                     return hit["body"], True
                 out = run()
                 if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= IDEM_MAX_BYTES:
-                    with self.writing():              # meta 里的键都在写入锁里改
+                    def remember(old: str | None) -> str:
                         now = time.time()
-                        kept = {k: v for k, v in self._idem_load().items() if now - float(v.get("at") or 0) < IDEM_HOURS * 3600}
+                        kept = {k: v for k, v in self._idem_parse(old).items() if now - float(v.get("at") or 0) < IDEM_HOURS * 3600}
                         kept[full] = {"at": now, "path": path, "status": 200, "body": out}
                         for k in sorted(kept, key=lambda k: kept[k]["at"])[:max(0, len(kept) - IDEM_MAX_ITEMS)]:
                             del kept[k]
-                        self.store.meta_set("idem", json.dumps(kept, ensure_ascii=False))
+                        return json.dumps(kept, ensure_ascii=False)
+                    # 不拿写入锁，在状态库的一个事务里改：以前事情已经做成、这里等锁超时，客户端收到错误，
+                    # 拿同一个键重试就又做了一遍（T88）
+                    self.store.meta_update("idem", remember)
                 return out, False
         finally:
             with self._idem_guard:
@@ -189,8 +192,12 @@ class App:
                     self._idem_locks.pop(full, None)
 
     def _idem_load(self) -> dict[str, Any]:
+        return self._idem_parse(self.store.meta_get("idem"))
+
+    @staticmethod
+    def _idem_parse(text: str | None) -> dict[str, Any]:
         try:
-            data = json.loads(self.store.meta_get("idem") or "{}")
+            data = json.loads(text or "{}")
         except ValueError:
             return {}
         return {k: v for k, v in data.items() if isinstance(v, dict) and "body" in v} if isinstance(data, dict) else {}
@@ -637,6 +644,8 @@ class App:
         for i, (src, opts) in enumerate(jobs):
             try:
                 r = process_source(self.cfg, self.store, src, opts)
+            except LockLost:                     # 写入锁拿不回来：整批停下，任务记成失败并说是谁占着（T88）
+                raise
             except Exception as e:
                 r = {"source": src, "status": "failed", "error": error_text(e)}
             results.append({k: r.get(k) for k in keep if r.get(k) is not None})
@@ -931,7 +940,6 @@ class App:
         today = usage.day()
         if self.store.meta_get("quota_retry_day") == today:
             return 0
-        self.store.meta_set("quota_retry_day", today)
         n = 0
         for r in self.store.list("failed"):
             if (r["error"] or "").startswith(usage.QUOTA_PREFIX):
@@ -940,6 +948,7 @@ class App:
                     n += 1
                 except KBError:
                     pass                      # 原文件不在了之类：留着，让人处理
+        self.store.meta_set("quota_retry_day", today)      # 排完再记：中途出错的话今天还会再试（T88）
         return n
 
     def _loop(self, sync: bool) -> None:
@@ -970,7 +979,7 @@ class App:
             self._run_task(row)
         except Exception as e:
             log.error(f"[queue] 任务 {row['id']} 失败：{type(e).__name__}: {e}")
-            self.store.queue_update(row["id"], json.dumps({"error": f"{type(e).__name__}: {e}"},
+            self.store.queue_update(row["id"], json.dumps({"error": str(e) if isinstance(e, KBError) else f"{type(e).__name__}: {e}"},
                                                           ensure_ascii=False), "failed")
 
     def _run_task(self, row: Any) -> None:
@@ -1007,11 +1016,11 @@ class App:
                     except OSError:
                         pre = None           # 文件丢了：退回到由中心机自己抓取
                 results, lists = self._run_add(row["source"], o, pre, progress=save)
-                if pf:
+                save(results, len(results), "done")
+                if pf:                           # 记完“做完了”再删浏览器送来的那份：中间被杀的话重启后还能照原样重做（T88）
                     Path(pf).unlink(missing_ok=True)
                 if not convert.is_url(row["source"]):
                     self._drop_upload(row["source"], results)
-                save(results, len(results), "done")
                 if lists or any(r["status"] == "archived" for r in results):
                     self.schedule_sync()
                 log.info(f"[add] {row['device']}: {row['label']} → "
@@ -1705,8 +1714,14 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
     if left:
         print(f"  警告：“仅本地”分类里有 {sum(left.values())} 篇还没有标成私密（{'、'.join(left)}；分类改成仅本地之前入库的），"
               "它们还在普通检索里。在后台“分类”页点“标成私密”，或者运行 kb doctor --fix。")
-    threading.Thread(target=app.worker, daemon=True, name="kb-queue").start()
+    # 先占住这个库、绑上端口，再起队列线程：以前第二个 kb serve（端口被占，马上退出）在退出前会把第一个服务
+    # 正在做的任务改回排队、甚至取走一个再也没人做（T88）
+    from .manage import serve_lock
+    alive = serve_lock(cfg.path("state").parent)
+    if alive is None:
+        raise KBError("这个知识库已经有一个 kb serve 在运行。先停掉它；要换端口就改了端口再启动这一个")
     httpd = Server((host, port), make_handler(app), int(app.scfg.get("max_connections", 128)))
+    threading.Thread(target=app.worker, daemon=True, name="kb-queue").start()
     httpd.daemon_threads = True
     own_daemon = False
     if cfg["qmd"].get("daemon", True) and shutil.which("qmd"):
@@ -1728,4 +1743,6 @@ def serve(cfg: Config, store: Store, host: str, port: int, allow_internal_fetch:
         httpd.server_close()
         if own_daemon:
             qmdd.stop(cfg)
+        if hasattr(alive, "close"):
+            alive.close()
     return 0

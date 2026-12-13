@@ -24,6 +24,7 @@ from typing import Any
 
 from . import assets, codeblocks, convert, fetch, github, linklist, sensitive, similar, usage
 from . import tags as tagmod
+from .search import LockLost
 from .config import Config
 from .llm import LLM, NoKey, key_missing   # noqa: F401 —— key_missing 给 server 用（启动时的提醒）
 from .store import Store
@@ -393,9 +394,18 @@ def keyed_lock(key: str):
         slot = _KEYED.setdefault(key, [threading.RLock(), 0])
         slot[1] += 1
     try:
-        if not slot[0].acquire(blocking=False):
-            with outside_lock():
-                slot[0].acquire()
+        if slot[0].acquire(blocking=False):
+            got = True
+        else:
+            got = False
+            try:
+                with outside_lock():
+                    slot[0].acquire()
+                    got = True
+            except BaseException:            # 等到了这把锁，回来却拿不回写入锁：这把也放掉（T88）
+                if got:
+                    slot[0].release()
+                raise
         try:
             yield
         finally:
@@ -721,6 +731,8 @@ def _process_guarded(cfg: Config, store: Store, source: str, opts: Options) -> d
     """处理中途出错（例如本地模型没开）时把来源记进状态库再抛出，这样 kb status 看得到、kb retry 能补做。"""
     try:
         return _process_source(cfg, store, source, opts)
+    except LockLost:                 # 写入锁在别人手里：不往状态库里记，原样抛给调用方去停下整批（T88）
+        raise
     except usage.QuotaExceeded as exc:
         # 今天的外部模型调用次数用完了：不调用，这一条记为失败。error 以 "quota: " 开头，中心机第二天靠它自动重新排队。
         key = source_key(source, opts)[0]
