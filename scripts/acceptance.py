@@ -198,7 +198,7 @@ def step_env(c: Ctx) -> Result:
         raise Fail(f"Python 是 {sys.version.split()[0]}，需要 3.11 以上")
     import kb
     have, missing = [f"Python {sys.version.split()[0]}", f"pkbs {kb.__version__}"], []
-    for mod, why in (("trafilatura", "网页正文提取"), ("lxml", "代码块保真"), ("nacl", "命令行解锁保险箱"), ("fitz", "PDF"), ("docx", "Word")):
+    for mod, why in (("trafilatura", "网页正文提取"), ("lxml", "代码块保真"), ("nacl", "命令行解锁保险箱"), ("fitz", "PDF"), ("mammoth", "Word")):
         try:
             __import__(mod)
             have.append(mod)

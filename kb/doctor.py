@@ -720,11 +720,16 @@ def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool =
         rep.ok("qmd 已安装")
     else:
         rep.bad("找不到 qmd 命令", "npm install -g @tobilu/qmd")
-    for mod, what in (("trafilatura", "网页"), ("pymupdf4llm", "PDF"), ("docx", "Word")):
+    import warnings
+    # Word 靠 markitdown 和它带的 mammoth（不是 python-docx；以前查的是 docx，装全了也报没装，T88）
+    for mods, what in ((("trafilatura",), "网页"), (("pymupdf4llm",), "PDF"), (("markitdown", "mammoth"), "Word")):
         try:
-            __import__(mod)
+            with warnings.catch_warnings():            # 有的包导入时会往屏幕上打英文警告（设了代理时 urllib3 的那句）
+                warnings.simplefilter("ignore")
+                for mod in mods:
+                    __import__(mod)
         except ImportError:
-            rep.warning(f"没有安装 {mod}：{what}转换不可用", 'pip install -e ".[all]"')
+            rep.warning(f"没有安装 {mods[0]}：{what}转换不可用", '在程序目录里运行 pip install ".[all]"')
 
     check_library(cfg, rep)
     check_layers(cfg, rep, full=layers)

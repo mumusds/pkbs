@@ -589,6 +589,8 @@ def cmd_read(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
         res = client.read(cfg, args.ref, args.raw, args.all, args.private)
     else:
         res = search.read(cfg, store, args.ref, raw=args.raw, whole=args.all, allow_private=args.private)
+    if res.get("start", 0) > res.get("total", 0) > 0:         # kb read <ID>:99999：以前照样打一个“第 99999–56 行”的空壳（T88）
+        raise KBError(f"这篇只有 {res['total']} 行，没有第 {res['start']} 行")
     print(json.dumps(res, ensure_ascii=False, indent=1) if args.json else search.format_read(res))
     return 0
 
@@ -654,6 +656,8 @@ def cmd_eval(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             evalset.add(cfg, store, r["query"], r["expect"], category=r.get("category", ""))
         print(f"\n已写入 {len(rows)} 条，评测集现有 {len(evalset.load(cfg))} 个问题。")
         return 0
+    if not shutil.which("qmd"):                 # 以前每个问题都“查询出错”，还把全 0 的结果记成“上次”（T88）
+        raise KBError("找不到 qmd 命令，评测跑不了。先安装：npm install -g @tobilu/qmd")
     modes = ["keyword", "auto", "semantic"] + (["rerank"] if args.rerank else [])
     if args.mode:
         modes = [args.mode]
@@ -741,6 +745,9 @@ def remote_add(cfg: Config, args: argparse.Namespace) -> int:
             tail = r.get("error") or "；".join(r.get("reasons") or [])
             print(f"  {LABEL.get(st, st)} {r.get('title') or r.get('source')}" + (f"（{tail}）" if tail else ""))
 
+    if not urls and not files:                  # 和中心机上一样：什么都没交上去算失败（T88）
+        print("没有可处理的来源。")
+        return 1
     if urls:
         show(client.add_url(cfg, urls, opts))
     for f in files:
@@ -902,7 +909,8 @@ def cmd_backup(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             if opened["ok"]:
                 print(f"保险箱：{opened['opened']} 条都能用这个主密码解开。")
         return report(checked)
-    res = backup.create(cfg, store, out=args.out, with_sources=not args.no_sources, keep=args.keep, check=not args.no_verify)
+    res = backup.create(cfg, store, out=str(Path(args.out).expanduser().absolute()) if args.out else None,   # --out 按当前目录算，和 --verify 一样（T88）
+                         with_sources=not args.no_sources, keep=args.keep, check=not args.no_verify)
     print(res["summary"])
     print("备份里有私密文档和访问令牌的哈希，请按私密资料保管；最好再复制一份到另一块盘或另一台机器。")
     return report(res["check"]) if res.get("check") else 0
@@ -1180,6 +1188,8 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
         item = api("GET", "/items/" + args.args[0])
         print(vault.decrypt(unlocked(st), item))
     elif act == "rm":
+        if not args.args:
+            raise KBError("用法：kb vault rm <id> [更多 id]（id 在 kb vault list 里）")
         for vid in args.args:
             print(api("DELETE", "/items/" + vid)["message"], vid)
     elif act == "passwd":
@@ -1368,7 +1378,7 @@ def _parser_manage(sub: Any) -> None:
     s = sub.add_parser("status", help="查看入库状态与待确认队列")
     s.add_argument("--status", choices=["archived", "review", "failed", "gone", "blocked_private", "blocked_sensitive",
                                          "rejected", "removed"])
-    s.add_argument("--limit", type=int, default=30)
+    s.add_argument("--limit", type=_at_least(1), default=30, metavar="N", help="待处理的最多列多少条（默认 30）")
     s.set_defaults(fn=cmd_status)
 
     r = sub.add_parser("approve", help="确认待确认队列里的一篇文档")
@@ -1487,7 +1497,8 @@ def _parser_service(sub: Any) -> None:
     dr.add_argument("--external", action="store_true", help="对外部模型也做一次真实调用")
     dr.add_argument("--layers", action="store_true", help="四层核对查全部文档（默认只查最近更新的 50 篇）")
     dr.add_argument("--fix", action="store_true",
-                    help="不做检查，只处理两件事：把状态目录和备份包收紧到只有自己能读；把旧的拦下原因里露得太多的密码换成新写法")
+                    help="不做检查，只修三样（别的选项这时不起作用）：把状态目录和备份包收紧到只有自己能读；把旧的拦下原因里露得太多的密码换成新写法；"
+                         "文件和状态库对账，能自动修的修掉（含给“仅本地”分类里没标的文档补标私密），要人定的列出来")
     dr.set_defaults(fn=cmd_doctor)
     bk = sub.add_parser("backup", help="备份：把文档、原件、状态库和配置打成一个压缩包")
     bk.add_argument("--out", metavar="目录", help="备份放在哪里（默认 kb.toml 的 [backup] dir，没设就是知识库目录下的 backups/）")
@@ -1520,8 +1531,8 @@ def _parser_quick(sub: Any) -> None:
                     help="让模型给新收藏的网址写一句简介和几个标签（一次最多 20 条；默认不生成）")
     lk.set_defaults(fn=cmd_link)
     rc = sub.add_parser("recent", help="最近添加的内容；--later 看待看队列")
-    rc.add_argument("-n", type=int, default=20)
-    rc.add_argument("--days", type=float)
+    rc.add_argument("-n", type=_at_least(1), default=20, help="最多列多少篇（默认 20）")
+    rc.add_argument("--days", type=_at_least(0, float), help="只看最近这么多天入库的")
     rc.add_argument("--type", help="只看这种类型：web、repo、md、memo、link …")
     rc.add_argument("--later", action="store_true", help="只列待看队列里未读的（先存的在前）")
     rc.add_argument("--done", metavar="ID", help="把这条标为已读")
@@ -1553,7 +1564,7 @@ def _parser_sync(sub: Any) -> None:
     pl.add_argument("--no-embed", action="store_true", help="不生成向量（只用关键词查找，省掉模型下载）")
     pl.set_defaults(fn=cmd_pull)
     stp = sub.add_parser("stats", help="查询统计：哪些词搜不到、哪些文档常被读、哪些没人碰")
-    stp.add_argument("--days", type=float, default=30, help="统计最近多少天（默认 30；0 表示日志里的全部）")
+    stp.add_argument("--days", type=_at_least(0, float), default=30, help="统计最近多少天（默认 30；0 表示日志里的全部）")
     stp.add_argument("--top", type=int, default=10, help="每个榜单列多少条")
     stp.add_argument("--json", action="store_true")
     stp.set_defaults(fn=cmd_stats)
@@ -1564,7 +1575,7 @@ def _parser_sync(sub: Any) -> None:
     ev.add_argument("--category", help="add 时：这个问题查找时限定的分类")
     ev.add_argument("--rerank", action="store_true", help="run 时：加测“语义 + 重排序”（没有显卡时很慢）")
     ev.add_argument("--mode", choices=["keyword", "auto", "semantic", "rerank"], help="run 时：只测一种方式")
-    ev.add_argument("-n", type=int, default=5, help="每个问题取前几条结果（默认 5）")
+    ev.add_argument("-n", type=_at_least(1), default=5, help="每个问题取前几条结果（默认 5）")
     ev.add_argument("--verbose", action="store_true", help="列出所有没排在第 1 条的问题")
     ev.add_argument("--min-mrr", type=float, metavar="X", help="MRR 低于它时以失败退出（给定时任务或脚本用）")
     ev.add_argument("--no-save", action="store_true", help="不把这次的结果记为“上次”")
@@ -1692,8 +1703,16 @@ def main() -> int:
         except (OSError, ValueError):
             pass
         return 141
+    except EOFError:                            # 要输主密码、要确认，而标准输入不是终端（管道、</dev/null）
+        print("\n[错误] 这一步要在终端里输入，现在读不到输入。直接在终端里运行这条命令"
+              "（保险箱的主密码也可以放在环境变量 KB_VAULT_PASSWORD 里）", file=sys.stderr)
+        return 1
     except OSError as e:                        # 目标是个文件、没有权限、盘满了：说是哪个文件、怎么了
-        what = f"{e.strerror}：{e.filename}" if e.strerror and e.filename else str(e)
+        import errno
+        said = {errno.ENOENT: "没有这个文件或目录", errno.EEXIST: "已经有同名的文件", errno.ENOTDIR: "路径中间有一段不是目录",
+                errno.EISDIR: "这是一个目录，不是文件", errno.EACCES: "没有权限", errno.EPERM: "没有权限",
+                errno.ENOSPC: "磁盘满了", errno.EROFS: "这里是只读的"}.get(e.errno) or e.strerror
+        what = f"{said}：{e.filename}" if said and e.filename else (said or str(e))
         print(f"[错误] {what}", file=sys.stderr)
         return 1
 

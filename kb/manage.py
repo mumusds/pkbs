@@ -253,7 +253,7 @@ def release_item(cfg: Config, store: Store, item_id: str, action: str, by: str =
                    reuse_file=raw if is_file else None,
                    prefetched=raw.read_bytes() if (not is_file and raw.suffix == ".html") else None)
     res = process_source(cfg, store, key[5:] if is_file else key, opts)
-    label = {"archived": "已入库", "review": "已转入待确认", "blocked_private": "已转为私密，但没有可用的本地模型，暂未处理"}
+    label = {"archived": "已入库", "review": "已转入待确认", "blocked_private": "已转为私密，但没有可用的本地模型，暂未处理；配好 [llm.local] 之后运行 kb retry（或在网页上点“重新处理”）"}
     extra = {"local": "（按私密处理）", "redact": "（已打码）", "allow": ""}[action]
     if res["status"] in ("failed", "gone", "blocked_sensitive"):      # 没放行成：条目和草稿都还在，说原因和下一步
         why = res.get("error") or "；".join(res.get("reasons") or []) or status_label(res["status"])
@@ -315,7 +315,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     本来是私密的文档移到普通分类后仍然私密，除非 make_public=True。"""
     r = _one(store, item_id)
     if r["status"] != "archived" or not r["doc_path"]:
-        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”；只有已入库的文档可以改分类（待确认的用“确认入库”时选分类）", 409)
+        raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”；只有已入库的文档可以改分类（待确认的在确认入库时选分类：网页上点“确认入库”，或 kb approve <ID> --category <分类>）", 409)
     if category not in cfg.categories:
         raise KBError(f"没有分类 {category!r}，可选：{', '.join(cfg.categories)}")
     src = cfg.root / r["doc_path"]
@@ -352,14 +352,21 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
     if not doc.is_file():
         raise KBError(f"文档文件已不存在：{r['doc_path']}", 404)
     changes: dict[str, Any] = {}
+    cut: list[str] = []                        # 截掉了什么：说出来，不悄悄只存一部分（T88）
     if title is not None and title.strip():
-        changes["title"] = re.sub(r"\s+", " ", title).strip()[:80]
+        changes["title"] = re.sub(r"\s+", " ", title).strip()
+        if len(changes["title"]) > 80:
+            cut.append("标题只留了前 80 个字")
+        changes["title"] = changes["title"][:80]
     if note is not None:
         changes["note"] = re.sub(r"\s+", " ", note).strip()[:500]
     meta, old_body = read_frontmatter(doc)
     if tags is not None:
         from . import tags as tagmod
-        new_tags = tagmod.normalize(cfg, tagmod.load_index(cfg, store, fresh=True), list(tags), from_model=False)[:10]
+        new_tags = tagmod.normalize(cfg, tagmod.load_index(cfg, store, fresh=True), list(tags), from_model=False)
+        if len(new_tags) > 10:
+            cut.append("标签只留了前 10 个")
+        new_tags = new_tags[:10]
         changes["tags"] = new_tags
         if new_tags != [str(t) for t in meta.get("tags") or []]:       # 真的改了：记下是用户亲手定的，重新处理时原样保留
             changes["tags_by"], changes["tags_at"] = "user", time.strftime("%Y-%m-%d")
@@ -390,7 +397,8 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
         store.patch(r["id"], title=changes["title"])
     if new_body is not None:
         store.set_fields(r["id"], simhash=None)          # 相似度指纹按新正文重算
-    return {"id": r["id"], "status": r["status"], "message": "已保存", "body_changed": new_body is not None, **changes}
+    return {"id": r["id"], "status": r["status"], "message": "已保存" + ("（" + "；".join(cut) + "）" if cut else ""),
+            "body_changed": new_body is not None, **changes}
 
 
 def item_versions(cfg: Config, store: Store, item_id: str) -> dict[str, Any]:
@@ -505,7 +513,7 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
                 "message": _gone_message(cfg, r, "已丢弃", trashed)}
     category = category or r["category"]
     if category not in cfg.categories:
-        raise KBError(f"需要指定分类，可选：{', '.join(cfg.categories)}")
+        raise KBError((f"没有分类 {category!r}" if category else "需要指定分类") + f"，可选：{', '.join(cfg.categories)}")
     if not src.is_file():
         raise KBError(f"待确认的文件已不存在：{r['doc_path']}", 404)
     text = src.read_text(encoding="utf-8")

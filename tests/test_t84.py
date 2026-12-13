@@ -215,7 +215,7 @@ class CliTest(KBCase):
             self.assertEqual(self.run_cli("status")[0], 141)
         with mock.patch("kb.__main__._run", side_effect=FileExistsError(17, "File exists", "/x/y")):
             code, _, err = self.run_cli("status")
-        self.assertEqual((code, err.strip().splitlines()[-1]), (1, "[错误] File exists：/x/y"))       # 前面可能混进别的测试留下的警告
+        self.assertEqual((code, err.strip().splitlines()[-1]), (1, "[错误] 已经有同名的文件：/x/y"))       # 前面可能混进别的测试留下的警告
         a_file = self.inbox / "f.txt"
         a_file.write_text("x", encoding="utf-8")
         code, out, err = self.run_cli("init", str(a_file), "--no-qmd", config=False)

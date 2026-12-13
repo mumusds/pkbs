@@ -74,6 +74,18 @@ class Config:
         for key, default in DEFAULTS.items():   # 该是一节（[paths] 这样）的地方写成了一个值
             if isinstance(default, dict) and key in loaded and not isinstance(loaded[key], dict):
                 raise ConfigError(f"{self.file} 里的 {key} 应该是一节（写成 [{key}]，下面一行一项），现在是 {key} = {loaded[key]!r}")
+        for sec, defaults in DEFAULTS.items():  # 数字写成了带引号的字、开关写成了数字：在这里说清楚，不等到用的时候出一屏栈（T88）
+            for key, dv in (defaults.items() if isinstance(defaults, dict) and isinstance(loaded.get(sec), dict) else ()):
+                if key not in loaded[sec]:
+                    continue
+                v = loaded[sec][key]
+                want = ("true 或 false（不带引号）" if isinstance(dv, bool) and not isinstance(v, bool)
+                        else "一个数字（不带引号）" if isinstance(dv, (int, float)) and not isinstance(dv, bool)
+                        and (isinstance(v, bool) or not isinstance(v, (int, float)))
+                        else "一组值（用方括号括起来）" if isinstance(dv, list) and not isinstance(v, list)
+                        else "一节（一行一项）" if isinstance(dv, dict) and not isinstance(v, dict) else "")
+                if want:
+                    raise ConfigError(f"{self.file} 里 [{sec}] 的 {key} 要写成{want}，现在是 {key} = {v!r}")
         for name, one in (loaded.get("categories") or {}).items():      # dev = "编程" 这样：每个分类要是一节
             if not isinstance(one, dict):
                 raise ConfigError(f'{self.file} 里的分类 {name} 应该是一节（写成 [categories.{name}]，下面写 description = "…"），现在是 {name} = {one!r}')

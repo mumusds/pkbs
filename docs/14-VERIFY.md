@@ -35,8 +35,8 @@
 
   ```bash
   kb doctor --fix
-  kb doctor
   kb sync
+  kb doctor
   ```
 
 - 算过：`kb doctor --fix` 逐条说了改了什么（或“没有要改的”）；再跑 `kb doctor` 没有“别的用户也能进”这一类提醒，没有“还没同步到索引”；随便找一篇以前被拦下过的文档，原因里的密码只露第一个字符。

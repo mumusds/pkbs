@@ -46,6 +46,8 @@ def save(cfg: Config, queries: list[dict[str, Any]]) -> None:
 
 
 def add(cfg: Config, store: Any, query: str, refs: list[str], category: str = "", note: str = "") -> dict[str, Any]:
+    if not query.strip():
+        raise KBError("问题是空的。用法：kb eval add \"问题\" <文档 ID>")
     ids = []
     for ref in refs:
         rows = store.find_prefix(ref)

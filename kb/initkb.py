@@ -88,8 +88,26 @@ def run(args: argparse.Namespace) -> int:
     toml = root / "kb.toml"
     made: list[str] = []
 
+    for flag, value in (("--client", args.client), ("--mirror", args.mirror)):
+        if value is not None and not str(value).strip():      # 给了个空值：以前当成没给，直接建成了中心机（T88）
+            print(f"[错误] {flag} 后面要写地址，现在是空的")
+            return 1
     if args.mirror:
         return _init_mirror(args, root, toml)
+    if not args.client and toml.is_file():                    # 这里已经是客户端：只补说明文件，不建中心机的那一套目录（T88）
+        try:
+            import tomllib
+            have = tomllib.loads(toml.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            have = {}
+        client = isinstance(have.get("remote"), dict) and have["remote"].get("url")
+        mirror = isinstance(have.get("mirror"), dict) and have["mirror"].get("url")
+        if (client or mirror) and not have.get("categories"):
+            for name in ("AGENTS.md", "CLAUDE.md"):
+                _copy(SRC / name, root / name, made)
+            print(f"{root} 是客户端（" + (f"中心机：{client}" if client else f"镜像：{mirror}") + "），没有建中心机用的目录。"
+                  + (f"补上了：{'、'.join(made)}" if made else "说明文件都在，没有要补的。"))
+            return 0
     if args.client:
         url = args.client.rstrip("/")
         if not re.match(r"^https?://[^/\s]+", url):
