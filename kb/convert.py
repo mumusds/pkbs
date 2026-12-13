@@ -416,8 +416,11 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
     try:
         import pymupdf
         import pymupdf4llm
-        with pymupdf.open(path) as doc:
-            pages = len(doc)
+        try:
+            with pymupdf.open(path) as doc:
+                pages = len(doc)
+        except Exception as e:
+            raise BadFile("PDF 打不开，文件可能坏了，或者不是 PDF") from e
         try:
             pymupdf.set_messages(path=os.devnull)   # 该库会打印解析提示（如缺少 OCR 组件），与入库无关
         except Exception:
@@ -464,7 +467,11 @@ def _docx_builtin(path: Path) -> str:
     return "\n\n".join(lines)
 
 
-class NotWord(RuntimeError):
+class BadFile(RuntimeError):
+    """文件坏了，或者内容和扩展名对不上。话是写给人看的，原样给出去。"""
+
+
+class NotWord(BadFile):
     """扩展名是 .docx，内容不是 Word 文档。"""
 
 

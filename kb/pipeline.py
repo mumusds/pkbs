@@ -269,7 +269,7 @@ def keeps_doc(row: Any) -> bool:
 
 def error_text(exc: BaseException) -> str:
     """失败原因怎么写给人看。自己写的中文说明（没有密钥、页面太大）原样给；别的带上异常的类名，方便查。"""
-    if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig, convert.NotWord)):
+    if isinstance(exc, (NoKey, fetch.PageTooBig, convert.TooBig, convert.BadFile)):
         return str(exc)
     # 第三方库的报错里常带着文件在这台机器上的完整路径（上传目录、知识库目录）：只留文件名（T88）
     text = re.sub(r"(?<![:/\\\w.~-])(?:[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])+([^\s'\"/\\]+)", r"\1", str(exc))

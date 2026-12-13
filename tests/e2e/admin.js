@@ -37,6 +37,89 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T88：阅读区页脚不画“null”、抽屉保存后这一行跟着变、删掉后结果数减一、框里有字时按“/”不多打一个、
+     右栏没保存点别的行先问、离开这一页先问、坏的深链接不白屏、入库把关填错在页面上就说 */
+  async t88(page, job) {
+    const out = {};
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    const ta = '.sbox textarea';
+    await page.goto(job.base + '/#/');
+    await page.waitForSelector(ta);
+    await page.fill(ta, 'venv'); await page.press(ta, 'Enter');
+    await page.waitForSelector('.results .result');
+    out.head = await page.textContent('.section-title b');
+    await page.click('.results .result .result-title');
+    await page.waitForSelector('.results .result .reader-foot:not([hidden])');
+    out.foot = await page.textContent('.results .result .reader-foot');
+    /* 框里有字，在别处按“/”：光标过去，字不变 */
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('/');
+    out.slash = [await page.evaluate(() => document.activeElement.tagName), await page.inputValue(ta)];
+    /* 抽屉：打开焦点在标题上；改备注保存，这一行出现备注 */
+    const row = page.locator('.results .result').first();
+    await row.hover();
+    await row.locator('.acts .ic').click();
+    await page.waitForSelector('.drawer [data-act=save]');
+    await nap(100);
+    out.drawerFocus = await page.evaluate(() => { const a = document.activeElement; return a.tagName + ':' + a.value; });
+    await page.fill('.drawer input[maxlength="500"]', '改过的备注');
+    await page.click('.drawer [data-act=save]');
+    await page.waitForSelector('.drawer', { state: 'detached' });
+    out.note = await row.locator('.note').textContent();
+    out.noteShown = await row.locator('.note').isVisible();
+    /* 删掉一篇：标题行的数字跟着少 */
+    await row.locator('.acts .ic').click();
+    await page.waitForSelector('.drawer [data-act=save]');
+    await page.evaluate(() => [...document.querySelectorAll('.drawer-foot button, .drawer-foot .menu-item')].find(b => b.textContent.trim() === '删除').click());
+    await page.waitForSelector('.dialog');
+    await page.click('.dialog .btn.danger');
+    await page.waitForSelector('.drawer', { state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('.results .result').hidden);
+    out.headAfter = await page.textContent('.section-title b');
+    await page.click('.toast .linkbtn');                              // 撤销：放回来，数字也回来
+    await page.waitForFunction(() => !document.querySelector('.results .result').hidden);
+    out.headBack = await page.textContent('.section-title b');
+    /* 后台：坏的深链接照样画得出来 */
+    await page.goto(job.base + '/#/admin/items//%E0%A4%A');
+    await page.waitForSelector('.table tbody tr.click');
+    out.badLink = await page.locator('.table tbody tr.click').count();
+    out.kinds = await page.locator('.table tbody tr.click .tag').allTextContents();
+    /* 右栏改了没保存，点另一行：先问；不换，改的还在 */
+    await page.click('.table tbody tr.click >> nth=0');
+    await page.waitForSelector('.pane-body input[maxlength="80"]');
+    await page.fill('.pane-body input[maxlength="80"]', '改了一半的标题');
+    await page.click('.table tbody tr.click >> nth=1');
+    await page.waitForSelector('.dialog');
+    out.pickAsk = await page.textContent('.dialog');
+    await page.click('.dialog .actions button >> nth=0');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.pickKept = await page.inputValue('.pane-body input[maxlength="80"]');
+    /* 这时候换页：先问；留下，地址不变；再走一次点“离开”才走 */
+    const at = await page.evaluate(() => location.hash);
+    await page.evaluate(() => { location.hash = '#/admin/trash'; });
+    await page.waitForSelector('.dialog');
+    out.leaveAsk = await page.textContent('.dialog');
+    await page.click('.dialog .actions button >> nth=0');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+    out.stayed = (await page.evaluate(() => location.hash)) === at;
+    out.stayKept = await page.inputValue('.pane-body input[maxlength="80"]');
+    await page.evaluate(() => { location.hash = '#/admin/trash'; });
+    await page.waitForSelector('.dialog');
+    await page.click('.dialog .btn.danger');
+    await page.waitForFunction(() => location.hash === '#/admin/trash' && !document.querySelector('.pane-body input[maxlength="80"]'));
+    out.left = await page.evaluate(() => location.hash);
+    /* 入库把关：填 9 分，页面上直接说，不发请求 */
+    await go(page, job, '/settings', '.card h3');
+    let puts = 0;
+    page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/v1/admin/settings')) puts++; });
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: '入库把关' }) });
+    await card.locator('input >> nth=0').fill('9');
+    await card.locator('.btn.primary').click();
+    await page.waitForSelector('.toast.bad');
+    out.gateToast = await page.textContent('.toast.bad');
+    out.gatePuts = puts;
+    return out;
+  },
   /* T87：表格里带竖线的格子、不认识的状态、重试沿用任务号、等提交时新写的字不清、回收站天数留空 */
   async t87(page, job) {
     const out = {};

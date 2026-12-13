@@ -449,3 +449,51 @@ class DocsAndTemplatesTest(unittest.TestCase):
         text = (self.ROOT / "kb" / "doctor.py").read_text(encoding="utf-8")
         self.assertIn('("markitdown", "mammoth"), "Word")', text)
         self.assertNotIn('("docx", "Word")', text + (self.ROOT / "scripts" / "acceptance.py").read_text(encoding="utf-8"))
+
+
+class BadPdfTest(unittest.TestCase):
+    def test_broken_pdf_says_so_in_chinese(self):
+        try:
+            import pymupdf  # noqa: F401
+        except ImportError:
+            self.skipTest("没装 pymupdf")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "坏的.pdf"
+            p.write_bytes(b"this is not a pdf at all")
+            with self.assertRaises(convert.BadFile) as cm:
+                convert.pdf_to_markdown(p, None, 3)
+        self.assertEqual(str(cm.exception), "PDF 打不开，文件可能坏了，或者不是 PDF")
+        self.assertEqual(pipeline.error_text(cm.exception), "PDF 打不开，文件可能坏了，或者不是 PDF")
+        self.assertTrue(issubclass(convert.NotWord, convert.BadFile))
+
+
+class WebAndExtensionSourceTest(unittest.TestCase):
+    """无头浏览器里不好验的几处：看源码。浏览器里验的在 tests/test_e2e.py 的 test_t88。"""
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def read(self, rel: str) -> str:
+        return (self.ROOT / rel).read_text(encoding="utf-8")
+
+    def test_popup_cannot_submit_twice(self):
+        text = self.read("extension/popup.js")
+        self.assertIn("$('save').disabled = readOnly || busy;", text)
+        self.assertIn("if (readOnly || busy) return;", text)
+        self.assertIn("if (!res.added && !res.duplicate) $('form').hidden = false;", text)
+
+    def test_vault_page_has_one_timer_per_row(self):
+        text = self.read("extension/vaultpage.js")
+        self.assertEqual(text.count("120000"), 1)
+        self.assertIn("const fold = () => { clearTimeout(timer);", text)
+        self.assertIn("ta.addEventListener('input', arm);", text)
+        self.assertIn("浏览器没让复制", text)
+
+    def test_options_error_is_chinese(self):
+        self.assertNotIn("'申请权限失败：' + err.message", self.read("extension/options.js"))
+
+    def test_web_keeps_the_page_when_there_is_unsaved_work(self):
+        text = self.read("kb/web/app.js")
+        self.assertIn("confirmBox('离开这一页？'", text)
+        self.assertIn("sessionStorage.setItem('kb-after-login', location.hash)", text)
+        self.assertIn("{ label: '名称', value: it.label, plain: true }", text)
+        self.assertIn("menu.addEventListener('focusout', onOut)", text)
+        self.assertIn("white-space: nowrap", self.read("design/tokens.css").split(".toast .linkbtn", 1)[1].split("}", 1)[0])

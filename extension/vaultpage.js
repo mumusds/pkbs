@@ -69,22 +69,28 @@ function draw() {
 }
 function row(it) {
   const body = el('div', { class: 'vbody', hidden: true });
+  /* 两分钟不动自动收起。每一条只留一个计时：手动收起时清掉，在框里打字重新计（0.3.9；
+     以前收起再展开，上一次的计时还在，会把刚展开的提前收掉，正在改的内容也一起没了） */
+  let timer = 0;
+  const fold = () => { clearTimeout(timer); body.hidden = true; body.replaceChildren(); };
+  const arm = () => { clearTimeout(timer); timer = setTimeout(fold, 120000); };
   const open = async () => {
-    if (!body.hidden) { body.hidden = true; body.replaceChildren(); return; }
+    if (!body.hidden) return fold();
     if (!keys) { msg('先解锁才能查看。', 'warn'); $('pw').focus(); return; }
     await run(async () => {
       const text = await Vault.decrypt(keys, await api('GET', '/items/' + it.id));
       await saveKeys();                                       // 用了一次，重新计时
       const ta = el('textarea', { class: 'input mono', rows: Math.min(10, text.split('\n').length + 1), spellcheck: 'false' });
       ta.value = text;
+      ta.addEventListener('input', arm);
       body.replaceChildren(ta, el('div', { class: 'row' },
-        el('button', { class: 'btn sm', type: 'button', onclick: async () => { await navigator.clipboard.writeText(ta.value); msg('已复制。用完记得清掉剪贴板。', 'ok'); } }, '复制'),
+        el('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); msg('已复制。用完记得清掉剪贴板。', 'ok'); } catch (e) { ta.select(); msg('浏览器没让复制。内容已经选中，按 Ctrl+C（Mac 上是 ⌘C）。', 'warn'); } } }, '复制'),
         el('button', { class: 'btn sm', type: 'button', onclick: () => run(async () => { await api('POST', '/items/' + it.id, await Vault.encrypt(keys, it.id, ta.value)); msg('已保存。', 'ok'); }) }, '保存修改'),
         el('button', { class: 'btn sm ghost', type: 'button', onclick: () => run(async () => { const l = prompt('新的名称（明文）', it.label); if (l && l.trim()) { await api('POST', '/items/' + it.id, { label: l.trim() }); await load(); } }) }, '改名称'),
         el('span', { class: 'spacer' }),
         el('button', { class: 'btn sm ghost danger', type: 'button', onclick: () => run(async () => { if (confirm(`删除“${it.label}”？不能恢复。`)) { await api('DELETE', '/items/' + it.id); await load(); } }) }, '删除')));
       body.hidden = false;
-      setTimeout(() => { body.hidden = true; body.replaceChildren(); }, 120000);       // 两分钟后自动收起
+      arm();
     });
   };
   return el('div', { class: 'vitem' }, el('button', { class: 'vhead', type: 'button', onclick: open }, KB.icon('right'), el('b', {}, it.label),

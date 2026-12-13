@@ -1687,6 +1687,32 @@ class PolishE2E(HomeCase):
         self.assertNotEqual(out["trashDays"], 0)
         self.assertEqual(out["segPressed"], 1)
 
+    def test_t88(self):
+        a = self.upload("a.md", self.doc(extra="TAGS=k8s"), category="dev")[1]["results"][0]
+        b = self.upload("b.md", self.doc("另一篇"), category="dev")[1]["results"][0]
+        self.assertEqual((a["status"], b["status"]), ("archived", "archived"), (a, b))
+        from tests.test_find_tag import ready
+        for d in (a, b):
+            ready(self.cfg, d["path"].split("/", 1)[1], d["id"], d["title"])
+        with mock.patch("kb.search.shutil.which", return_value="/usr/bin/qmd"), mock.patch("kb.search._qmd", self.fake_qmd), \
+                mock.patch("kb.manage.reindex", return_value=True):
+            out = self.run_case("t88", as_="admin")
+        self.assertNotIn("null", out["foot"])
+        self.assertEqual(out["slash"], ["TEXTAREA", "venv"])                   # 光标过去了，没有多打一个“/”
+        self.assertRegex(out["drawerFocus"], r"^INPUT:.+")
+        self.assertEqual((out["note"], out["noteShown"]), ("备注：改过的备注", True))
+        n = int(out["head"].split()[0])
+        self.assertEqual((out["headAfter"], out["headBack"]), (f"{n - 1} 条结果", f"{n} 条结果"))
+        self.assertEqual(out["badLink"], 2)
+        self.assertNotIn("?", "".join(out["kinds"]))
+        self.assertIn("换一篇？", out["pickAsk"])
+        self.assertEqual((out["pickKept"], out["stayKept"]), ("改了一半的标题",) * 2)
+        self.assertIn("离开这一页？", out["leaveAsk"])
+        self.assertTrue(out["stayed"])
+        self.assertEqual(out["left"], "#/admin/trash")
+        self.assertIn("1 到 5 的整数", out["gateToast"])
+        self.assertEqual(out["gatePuts"], 0)
+
     def test_t87(self):
         with mock.patch("kb.manage.reindex", return_value=True):
             out = self.run_case("t87", as_="admin", doc1=self.doc("甲篇", "两个文件里的第一个。"), doc2=self.doc("乙篇", "两个文件里的第二个，内容不一样。"),

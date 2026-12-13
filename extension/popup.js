@@ -6,7 +6,7 @@ const HINTS = {
   linkPlain: '只存链接和标题，不存全文。',
 };
 const ICON = { ok: 'okc', warn: 'alert', bad: 'badc', info: 'info' };
-let cfg, tab, page = null, mode = 'article', articleOff = false, readOnly = false;
+let cfg, tab, page = null, mode = 'article', articleOff = false, readOnly = false, busy = false;
 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -45,7 +45,7 @@ function refresh() {
   $('articleFields').hidden = link; $('articleOptions').hidden = link; $('linkFields').hidden = !link;
   $('more').hidden = k === 'selection';
   $('save').textContent = k === 'selection' ? '保存选中内容' : link ? '存为网址' : '保存';
-  $('save').disabled = readOnly;
+  $('save').disabled = readOnly || busy;       // 正在提交时换方式、改选项，按钮不能跟着亮回来（0.3.9）
 }
 function setMode(m, remember) {
   mode = m === 'link' || articleOff ? 'link' : 'article'; idemKey = '';
@@ -138,6 +138,7 @@ async function saveLink() {
   if (tags.length) link.tags = tags;
   const res = await KB.api('POST', '/v1/add', KB.linkBody(cfg, link, topic, page), cfg, idemKey);
   $('form').hidden = true;
+  if (!res.added && !res.duplicate) $('form').hidden = false;      // 没存成：填的东西留着，不用重新打开弹窗（0.3.9）
   if (!res.added) return result(res.duplicate ? 'info' : 'bad', res.duplicate ? '这个网址已经收藏过' : '保存失败', res.duplicate ? ['没有重复保存。'] : ['这不是一个能收藏的网址。']);
   result('ok', '网址已收藏', describeLink({ tags }, topic).concat(res.job ? ['正在写简介和标签…'] : []), [outLink('打开知识库', cfg.url + '/')]);
   if (!res.job) return;
@@ -178,10 +179,10 @@ async function saveArticle(part) {
 let idemKey = '';
 async function save(e) {
   e.preventDefault();
-  if (readOnly) return;
+  if (readOnly || busy) return;
   const k = kind();
   idemKey = idemKey || KB.newKey();
-  $('save').disabled = true; $('notice').hidden = true;
+  busy = true; $('save').disabled = true; $('notice').hidden = true;
   result('work', '正在提交…');
   try {
     if (k === 'link') await saveLink(); else await saveArticle(k === 'selection');
@@ -190,6 +191,7 @@ async function save(e) {
     result('bad', '保存失败', [err.message], [button('重试', () => { $('result').hidden = true; $('form').requestSubmit(); }), button('检查设置', settings)]);
     $('form').hidden = false;
   }
+  busy = false;
   if (!$('form').hidden) $('save').disabled = readOnly;
 }
 init();

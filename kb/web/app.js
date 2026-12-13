@@ -137,6 +137,13 @@ async function api(method, path, body, idem, signal) {
   return data;
 }
 /* 提示条：普通 4 秒，错误 8 秒；鼠标停在上面或焦点在里面时不消失 */
+/* 结果里删掉或放回一篇之后，标题行的“N 条结果”“N 篇”跟着变（T88；以前删空了还写“1 条结果”） */
+function recount() {
+  const b = document.querySelector('#app .section-title b');
+  if (b && /\d+ (条结果|篇)$/.test(b.textContent)) b.textContent = b.textContent.replace(/\d+(?= (条结果|篇)$)/, String(document.querySelectorAll('#app article.result:not([hidden])').length));
+}
+/* 来源是本机文件时前面有个 file:，给人看的地方去掉 */
+const plainSource = s => String(s || '').replace(/^file:/, '');
 /* action = { label, run }：提示条右边多一个下划线的按钮（撤销、去看看）；这种提示条停 8 秒 */
 function toast(msg, bad, action) {
   const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status', tabindex: bad ? '0' : null }, icon(bad ? 'alert' : 'okc', 's16'), h('span', {}, msg),
@@ -362,7 +369,11 @@ function loginDialog(again) {
     e.preventDefault(); err.hidden = true; btn.disabled = true; btn.classList.add('is-loading'); btn.replaceChildren(h('span', { class: 'spinner' }), '正在登录…');
     try {
       await api('POST', '/v1/session', { token: input.value.trim() }); close();
-      if (!again) return await boot();
+      if (!again) {
+        const want = sessionStorage.getItem('kb-after-login'); sessionStorage.removeItem('kb-after-login');
+        if (want && want.startsWith('#/admin')) location.hash = want;     // 没登录时点开的后台地址：登录好了接着去（T88）
+        return await boot();
+      }
       const me = await api('GET', '/v1/me');
       if (was && me.name === was.name && me.scope === was.scope && !!me.allow_private === !!was.allow_private) { state.me = me; toast('登录好了。刚才没做成的那一步，再点一次'); }
       else { lockVault(); relCache.clear(); state.me = me; route(); }   // 换了一个令牌：能看的东西不一样，重画；上一个令牌取到的东西不留
@@ -453,6 +464,8 @@ function Avatar() {
   btn.addEventListener('click', e => { e.stopPropagation(); toggle(menu.hidden); });
   const away = () => toggle(false);
   const onKey = e => { if (e.key === 'Escape' && !menu.hidden) { toggle(false); btn.focus(); } };
+  const onOut = e => { if (!menu.hidden && e.relatedTarget && !btn.contains(e.relatedTarget) && !menu.contains(e.relatedTarget)) toggle(false); };   // Tab 走出去就收起（T88）
+  btn.addEventListener('focusout', onOut); menu.addEventListener('focusout', onOut);
   document.addEventListener('click', away); document.addEventListener('keydown', onKey);
   state.cleanup.push(() => { document.removeEventListener('click', away); document.removeEventListener('keydown', onKey); clearInterval(tick); });
   if (can('write')) api('GET', '/v1/status').then(s => {
@@ -518,8 +531,8 @@ function loadVault() {
 }
 function lockVault() { vaultKeys = null; vaultUntil = 0; clearTimeout(vaultTimer); }
 async function askSecret(title, help, fields, okLabel) {
-  const inputs = fields.map(f => h('input', { class: 'input', type: f.plain ? 'text' : 'password', placeholder: f.label, 'aria-label': f.label, autocomplete: f.auto || 'off', spellcheck: 'false' }));
-  setTimeout(() => inputs[0].focus(), 0);
+  const inputs = fields.map(f => h('input', { class: 'input', type: f.plain ? 'text' : 'password', value: f.value || '', placeholder: f.label, 'aria-label': f.label, autocomplete: f.auto || 'off', spellcheck: 'false' }));
+  setTimeout(() => { inputs[0].focus(); if (inputs[0].value) inputs[0].select(); }, 0);
   /* 回车：还有下一格就跳过去，最后一格就等于点“确定”（T83；以前只能用鼠标点） */
   const enter = btns => inputs.forEach((inp, i) => inp.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.isComposing) return;
@@ -945,10 +958,12 @@ function Home() {
     try {
       const [st, res] = await fresh(Promise.all([api('GET', '/v1/vault'), api('GET', '/v1/vault/items?q=' + encodeURIComponent(q))]));
       const again = () => { if (searched && !add && cmd && cmd[0] === '加密') doVault(q); };
+      const lockBtn = h('button', { class: 'btn sm ghost', hidden: !vaultKeys, onclick: () => { lockVault(); again(); } }, '锁上');
       const row = it => {
         const view = async () => {
           try {
             const keys = await unlockVault(); if (!keys) return;
+            lockBtn.hidden = false;                       // 解开了：标题右边出现“锁上”（T88；以前要再搜一次才看得到）
             const text = await window.Vault.decrypt(keys, await api('GET', '/v1/vault/items/' + it.id));
             const pre = h('pre', { class: 'secret' }, text);
             const copy = await dialog(it.label, h('div', { class: 'stack' }, pre, h('p', { class: 'help' }, '一分钟后自动关闭。')), [{ label: '复制', value: 'copy' }, { label: '关闭', value: false, cls: 'primary' }], 60000);
@@ -956,8 +971,8 @@ function Home() {
           } catch (e) { fail(e); }
         };
         const rename = async () => {
-          const got = await askSecret('修改名称', '名称是明文，别把密码本身写进去。', [{ label: it.label, plain: true }], '保存');
-          if (got && got[0].trim()) { try { await api('POST', '/v1/vault/items/' + it.id, { label: got[0].trim() }); again(); } catch (e) { fail(e); } }
+          const got = await askSecret('修改名称', '名称是明文，别把密码本身写进去。', [{ label: '名称', value: it.label, plain: true }], '保存');
+          if (got && got[0].trim() && got[0].trim() !== it.label) { try { await api('POST', '/v1/vault/items/' + it.id, { label: got[0].trim() }); again(); } catch (e) { fail(e); } }
         };
         return h('div', { class: 'remind vrow' }, h('span', { class: 'lock' }, icon('lock')),
           h('div', { class: 'body' }, h('div', { class: 'text' }, it.label), h('div', { class: 'meta' }, fmtTime(it.updated_at), st.web_unlock ? null : h('code', {}, 'kb vault show ' + it.id))),
@@ -966,7 +981,7 @@ function Home() {
           h('button', { class: 'ic sq', title: '删除', 'aria-label': '删除', onclick: async () => { if (await confirmBox('删除这一条？', `“${it.label}”会从保险箱里删掉，不能恢复。`, '删除', true)) { try { await api('DELETE', '/v1/vault/items/' + it.id); again(); } catch (e) { fail(e); } } } }, icon('x')));
       };
       const head = h('div', { class: 'section-title' }, !st.exists ? '保险箱' : `保险箱 ${res.items.length} 条 · 只按名称找` + (st.web_unlock ? '' : ' · 内容要在浏览器扩展或命令行里查看'), h('span', { class: 'spacer' }),
-        vaultKeys ? h('button', { class: 'btn sm ghost', onclick: () => { lockVault(); again(); } }, '锁上') : null);
+        lockBtn);
       out.replaceChildren(head, res.items.length ? h('div', { class: 'reminds' }, res.items.map(row))
         : h('div', { class: 'empty' }, h('b', {}, !st.exists ? '还没有保险箱' : q ? '没有这个名称的' : '保险箱是空的'),
           !st.exists ? (st.web_unlock ? '点左边的加号，输入 /加密 存第一条时会让你设主密码。' : '先在浏览器扩展里建，或在命令行运行 kb vault init 设一个主密码。') : '点左边的加号，输入 /加密，写下内容和一个名称。'));
@@ -1462,10 +1477,10 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         const links = isLink && !append && d.end >= d.total ? linkList(d.text) : null;
         body.append(links || md(d.text, d.assets ? { id: d.id, assets: d.assets } : null));
         foot.hidden = false;
-        foot.replaceChildren(
+        foot.replaceChildren(...[                     // 可有可无的几样收进数组再筛掉空的：replaceChildren(null) 会画出“null”四个字（T88）
           d.end < d.total ? h('button', { class: 'btn sm', onclick: () => load(`from=${end + 1}&count=120`, true) }, append || params ? '继续读' : '读原文') : h('span', { class: 'help' }, links ? `${links.childElementCount} 个网址` : '已到文末'),
           links ? null : h('span', { class: 'help' }, `第 ${d.start}–${d.end} 行，共 ${d.total} 行`), h('span', { class: 'spacer' }),
-          /^https?:\/\//i.test(r.source_url || '') ? h('a', { class: 'btn sm ghost', href: r.source_url, target: '_blank', rel: 'noopener noreferrer' }, icon('ext', 's16'), '打开来源') : null);
+          /^https?:\/\//i.test(r.source_url || '') ? h('a', { class: 'btn sm ghost', href: r.source_url, target: '_blank', rel: 'noopener noreferrer' }, icon('ext', 's16'), '打开来源') : null].filter(Boolean));
       } catch (e) { sp.remove(); body.append(banner('bad', e.message, h('button', { class: 'btn sm', onclick: ev => { ev.target.closest('.banner').remove(); load(params, append); } }, '重试'))); }
     }
     /* 这篇的标签（T40）：点一个就用它列出 */
@@ -1499,11 +1514,14 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
       r.later === 2 ? '已读' : ''].filter(Boolean).map((b, i) => h('span', { class: i ? 'sep' : '' }, b));
     if (r.origin_url) bits.push(h('span', { class: bits.length ? 'sep' : '' }, originLink(r)));        // 图片的来源页面（06 N7）
     const touch = matchMedia('(hover: none)').matches;
+    /* 分类和备注各留一个位置：在抽屉里改了之后，这一行跟着变（T88） */
+    const catTag = h('span', { class: 'tag', hidden: !(r.category && r.category[0] !== '_') }, r.category || '');
+    const noteEl = h('div', { class: 'note', hidden: !r.note }, '备注：' + (r.note || ''));
     const row = h('article', { class: 'result' + (r.rank ? ' rank' : '') }, r.rank ? h('span', { class: 'rank-no' }, String(r.rank)) : null, title,
       h('div', { class: 'meta' },
         r.rank && r.stars != null ? h('span', { class: 'stars', title: `${r.stars} 个星标` }, icon('star', 's14'), fmtStars(r.stars)) : null,
         r.source_type ? h('span', { class: 'tag' }, KIND[r.source_type] || '其他') : null,
-        r.category && r.category[0] !== '_' ? h('span', { class: 'tag' }, r.category) : null,
+        catTag,
         r.state && r.state !== 'archived' ? badge(r.state) : null,
         isPrivate ? h('span', { class: 'badge private' }, '私密') : null,
         r.archived ? h('span', { class: 'badge warn' }, '已归档') : (r.stale ? h('span', { class: 'badge warn' }, '久未更新') : null),
@@ -1516,11 +1534,11 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
           ev.target.disabled = true;
           try { await api('POST', `/v1/items/${r.editId || r.id}/edit`, { later: 'done' }); ev.target.replaceWith(h('span', { class: bits.length ? 'sep' : '' }, '已读')); if (state.me.counts) { state.me.counts.later = Math.max(0, state.me.counts.later - 1); drawQuick(); } } catch (e) { ev.target.disabled = false; fail(e); }
         } }, '标为已读') : null),
-      r.note ? h('div', { class: 'note' }, '备注：' + r.note) : null,
+      noteEl,
       showSnippet ? h('p', { class: 'snippet' }, snippet.slice(0, 260)) : null,
       r.why ? h('p', { class: 'why-here' }, r.why) : null,
       can('write') && editId ? h('div', { class: 'acts' }, h('button', { class: 'ic', title: '编辑', 'aria-label': '编辑：' + r.title,
-        onclick: () => editDrawer(editId, res => { if (res.removed) row.hidden = true; else if (res.restored) row.hidden = false; else if (res.title) title.textContent = res.title; }) }, icon(touch ? 'more' : 'edit'))) : null,
+        onclick: () => editDrawer(editId, res => { if (res.removed) { row.hidden = true; recount(); } else if (res.restored) { row.hidden = false; recount(); } else { if (res.title) title.textContent = res.title; if (res.category) { catTag.textContent = res.category; catTag.hidden = res.category[0] === '_'; } if (res.note != null) { noteEl.textContent = '备注：' + res.note; noteEl.hidden = !res.note; } } }) }, icon(touch ? 'more' : 'edit'))) : null,
       reader);
     return row;
   }
@@ -1653,7 +1671,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i' && !document.querySelector('.overlay, .drawer')) { e.preventDefault(); setMode(!add); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('.overlay')) { e.preventDefault(); window.scrollTo({ top: 0 }); ta.focus(); ta.select(); }
     else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && add && e.target !== ta && !document.querySelector('.overlay, .drawer')) { e.preventDefault(); submit(); }
-    else if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay, .drawer')) { ta.focus(); }
+    else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable && !document.querySelector('.overlay, .drawer')) { ta.focus(); if (ta.value) e.preventDefault(); }   // 框里已经有字：只把光标放过去，不多打一个“/”（T88）
   };
   /* 小窗口：窗口得到焦点时全选输入框——再按一次快捷键回到这个窗口就能直接打字 */
   const onWinFocus = () => { if (!document.querySelector('.overlay, .drawer')) { ta.focus(); ta.select(); } };
@@ -1809,11 +1827,12 @@ async function editDrawer(id, onDone) {
     return req;
   };
   dirty = () => editable && Object.keys(changes()).length > 0;
+  if (editable) setTimeout(() => { if (dr.contains(title) && !dr.contains(document.activeElement)) title.focus(); }, 0);   // 打开就能改标题（T88）
   const save = h('button', { class: 'btn primary', disabled: !editable, 'data-act': 'save', onclick: async () => {
     const req = changes();
     if (!Object.keys(req).length) return shut();
     save.disabled = true; save.classList.add('is-loading'); save.replaceChildren(h('span', { class: 'spinner' }), '正在保存…');
-    try { const res = await api('POST', `/v1/items/${id}/edit`, req); toast(res.body_changed ? '已保存，流程卡会在下次同步时重新生成' : '已保存'); onDone({ title: req.title }); shut(); }
+    try { const res = await api('POST', `/v1/items/${id}/edit`, req); toast(res.body_changed ? '已保存，流程卡会在下次同步时重新生成' : '已保存'); onDone({ title: req.title, category: req.category, note: req.note }); shut(); }
     catch (e) { fail(e); save.disabled = false; save.classList.remove('is-loading'); save.replaceChildren('保存'); }
   } }, '保存');
   const del = async () => {
@@ -1921,7 +1940,15 @@ function taskRows(tasks) {
         r.status === 'review' ? h('div', { class: 's' }, can('admin') ? h('a', { href: '#/admin/pending' }, '去确认') : '需要管理员在后台确认后才会入库') : null,
         r.status === 'blocked_sensitive' && r.id ? heldActions(r, '/v1/items/', res => {
           Object.assign(r, { status: res.status, reasons: res.reasons || [], category: res.category, privacy: res.privacy, title: res.title || r.title });
-          row.replaceWith(taskRows([{ results: [r], status: 'done' }])[0]);
+          const fresh = taskRows([{ results: [r], status: 'done' }])[0];
+          row.replaceWith(fresh);
+          /* 卡片头上的统计跟着重算：以前这一行已经是“已入库”，头上还写“已拦下 1”（T88） */
+          const card = fresh.closest('.tasks'), sum = card && card.querySelector('.tasks-head .muted');
+          if (sum) {
+            const have = [...card.querySelectorAll('.task[data-status]')].map(x => x.dataset.status);
+            sum.textContent = Object.keys(STATUS).map(st => { const k = have.filter(x => x === st).length; return k ? `${STATUS[st][0]} ${k}` : ''; }).filter(Boolean).join(' · ');
+          }
+          if (res.status === 'blocked_private') fresh.querySelector('.body').append(h('div', { class: 's' }, '已按私密处理，但本地模型不可用，暂时没有处理；没有发给任何外部接口。本地模型配好后在后台“待处理”里重新处理。'));
         }) : null));
     row.dataset.id = r.id || ''; row.dataset.status = r.status;
     /* 已入库的：下面挂“库里相关的 N 篇”。直存的（备忘、网址）不问；一批最多问 10 条；第一条默认展开 */
@@ -1967,7 +1994,7 @@ function heldActions(r, base, onDone) {
   const m = /（([^（）]*)）/.exec(why);
   const found = m ? m[1].replace(/ 等$/, '').split('，').map(x => /^(\S+)\s+(.+)$/.exec(x.trim())).filter(Boolean) : [];
   wrap.append(
-    h('div', {}, h('b', {}, '还没有发给任何模型。'), ' ' + (found.length ? why.replace(/（[^（）]*）/, '') : why || '内容里像是有证件号、密钥或密码。')),
+    h('div', {}, h('b', {}, '还没有发给任何模型。'), ' ' + ((found.length ? why.replace(/（[^（）]*）/, '') : why).replace(/^含敏感信息，已拦下，没有发往任何模型[：:，]?\s*/, '') || '内容里像是有证件号、密钥或密码。')),
     found.length ? h('div', { class: 'found' }, found.map(f => h('div', {}, h('span', { class: 'tag' }, f[1]), h('code', {}, f[2])))) : null,
     h('div', { class: 'opts' },
       h('button', { class: 'btn sm primary', title: '按私密处理，只交给本地模型；之后只有带私密权限的令牌能查到', onclick: go('local') }, '不外发，仅本地处理'),
@@ -2275,6 +2302,8 @@ function Items(page, status, q) {
   function drawSeg() { seg.replaceChildren(...options.map(([v, l]) => h('button', { class: v === current ? 'on' : '', 'aria-pressed': String(v === current), onclick: () => { current = v; offset = 0; open = null; picked.clear(); drawSeg(); load(); } }, l))); }
   search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { offset = 0; picked.clear(); load(); }, 250); });
   let paneDirty = () => false;               // 右栏里有没有还没保存的修改（T83）：有的话重读列表时不重画右栏
+  const paneUnsaved = () => paneDirty();
+  state.unsaved.add(paneUnsaved); state.cleanup.push(() => state.unsaved.delete(paneUnsaved));      // 离开这一页前也问（T88）
   const fresh = latest();
   async function load() {
     let res;
@@ -2291,25 +2320,31 @@ function Items(page, status, q) {
       const box = h('input', { type: 'checkbox', 'aria-label': '选择 ' + (it.title || it.source), checked: picked.has(it.id), onclick: e => e.stopPropagation(),
         onchange: () => { box.checked ? picked.add(it.id) : picked.delete(it.id); all.checked = boxes.every(b => b.checked); drawBulk(); } });
       boxes.push(box);
-      const tr = h('tr', { class: 'click', tabindex: 0, onclick: () => toggle(it, tr), onkeydown: e => { if (e.key === 'Enter' && e.target === tr) toggle(it, tr); } },
+      const tr = h('tr', { class: 'click', tabindex: 0, onclick: () => pick(it, tr), onkeydown: e => { if (e.key === 'Enter' && e.target === tr) pick(it, tr); } },
         h('td', { class: 'pick', onclick: e => e.stopPropagation() }, box),
-        h('td', {}, h('div', { class: 't' }, h('span', { class: 'tag' }, KIND[it.kind] || it.kind), ' ', it.title || it.source), h('div', { class: 's' }, it.title ? it.source : ''), it.reasons ? h('div', { class: 's', style: 'color:var(--warn)' }, it.reasons) : null, it.error ? h('div', { class: 's', style: 'color:var(--bad)' }, it.error) : null),
-        h('td', {}, badge(it.status)), h('td', { class: 's' }, [it.category, it.privacy === 'local' ? h('span', { class: 'badge private' }, '私密') : null]), h('td', { class: 's' }, fmtTime(it.updated_at)));
+        h('td', {}, h('div', { class: 't' }, h('span', { class: 'tag' }, KIND[it.kind] || '其他'), ' ', it.title || plainSource(it.source)), h('div', { class: 's' }, it.title ? plainSource(it.source) : ''), it.reasons ? h('div', { class: 's', style: 'color:var(--warn)' }, it.reasons) : null, it.error ? h('div', { class: 's', style: 'color:var(--bad)' }, it.error) : null),
+        h('td', {}, badge(it.status)), h('td', { class: 's' }, [it.category, it.privacy === 'local' && it.status !== 'blocked_private' ? h('span', { class: 'badge private' }, '私密') : null]), h('td', { class: 's' }, fmtTime(it.updated_at)));
       tbody.append(tr); rowsNow.push({ it, tr });
     }
     const th = (label, key) => h('th', { class: 'sortable' + (sort === key ? ' on' : ''), tabindex: 0, 'aria-sort': sort === key ? (dir === 'asc' ? 'ascending' : 'descending') : null,
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } },
       onclick: () => { if (sort === key) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = key; dir = key === 'updated' ? 'desc' : 'asc'; } offset = 0; load(); } }, label, sort === key ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
     const pages = Math.ceil(res.total / limit), cur = Math.floor(offset / limit) + 1;
-    const all = h('input', { type: 'checkbox', 'aria-label': '选择这一页的全部', checked: boxes.every(b => b.checked) ? '' : null,
+    const all = h('input', { type: 'checkbox', 'aria-label': '选择这一页的全部', checked: boxes.length > 0 && boxes.every(b => b.checked),
       onchange: () => { boxes.forEach((b, i) => { b.checked = all.checked; all.checked ? picked.add(res.items[i].id) : picked.delete(res.items[i].id); }); drawBulk(); } });
     drawBulk();
     body.replaceChildren(bulkBar, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, all), th('文档', 'title'), th('状态', 'status'), th('分类', 'category'), th('更新', 'updated'))), tbody)),
       h('div', { class: 'pager' }, `共 ${res.total} 篇`, pages > 1 ? [h('button', { class: 'btn sm', disabled: cur <= 1, onclick: () => { offset -= limit; load(); } }, '上一页'), `${cur} / ${pages}`, h('button', { class: 'btn sm', disabled: cur >= pages, onclick: () => { offset += limit; load(); } }, '下一页')] : null));
-    const keep = rowsNow.find(r => r.it.id === curId) || (pendingMode ? rowsNow[0] : null);
+    const keep = rowsNow.find(r => r.it.id === curId) || (pendingMode ? rowsNow[0] : null)
+      || (rowsNow.length === 1 && search.value.trim() === rowsNow[0].it.id ? rowsNow[0] : null);   // 按 ID 找来的只有这一篇：直接打开（T88）
     if (keep && keep.it.id === curId && paneDirty()) rowsNow.forEach(r => r.tr.classList.toggle('sel', r.tr === keep.tr));   // 只把那一行标出来
     else if (keep) toggle(keep.it, keep.tr);
     else if (!paneDirty()) { paneEmpty(); curId = ''; }                      // 这一页没有它了，但右栏里还有没保存的：留着
+  }
+  /* 右栏里改了还没保存，点别的行：先问（T88）。键盘 J/K 换行走的也是这里 */
+  async function pick(it, tr) {
+    if (it.id !== curId && paneDirty() && !(await confirmBox('换一篇？', '右边改了还没保存，换一篇就没有了。', '不保存，换一篇', true))) return;
+    return toggle(it, tr);
   }
   async function toggle(it, tr) {
     rowsNow.forEach(r => r.tr.classList.toggle('sel', r.tr === tr));
@@ -2333,7 +2368,7 @@ function Items(page, status, q) {
         : d.status === 'blocked_sensitive' ? heldActions(d, '/v1/admin/items/', () => load())
         : d.status === 'archived' ? archivedActions(d)
         : (['failed', 'blocked_private', 'gone'].includes(d.status) ? h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: run('retry', null, '已重新排队') }, '重新处理')) : null);
-      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || d.source), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || d.kind, d.category, d.code_blocks ? `${d.code_blocks} 段代码` : ''].filter(Boolean).join(' · '))),
+      cell.firstChild.replaceChildren(...[h('h3', { class: 'pane-title' }, d.title || plainSource(d.source)), h('div', { class: 'row', style: 'margin-bottom:8px' }, badge(d.status), h('span', { class: 's' }, [KIND[d.kind] || '其他', d.category, d.code_blocks ? `${d.code_blocks} 段代码` : ''].filter(Boolean).join(' · '))),
         /* 详情的第一块固定是“为什么没有直接入库”（改动清单第 33 条） */
         d.status !== 'archived' && (d.reasons || d.error) ? h('div', { class: 'why-box' + (d.error ? ' bad' : '') }, icon(d.error ? 'badc' : 'alert'), h('div', {}, h('b', {}, d.status === 'failed' ? '处理失败' : d.status === 'blocked_sensitive' ? '为什么被拦下' : '为什么没有直接入库'), h('div', {}, [d.reasons, d.error].filter(Boolean).join('；')))) : null,
         d.status === 'archived' && d.reasons ? h('p', { class: 's' }, d.reasons) : null,
@@ -2401,7 +2436,7 @@ function Items(page, status, q) {
   const onKey = e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.querySelector('.overlay, .drawer') || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase(), i = rowsNow.findIndex(r => r.it.id === curId);
-    if (k === 'j' || k === 'k') { const n = rowsNow[Math.max(0, Math.min(rowsNow.length - 1, i + (k === 'j' ? 1 : -1)))]; if (n) { e.preventDefault(); toggle(n.it, n.tr); n.tr.scrollIntoView({ block: 'nearest' }); } }
+    if (k === 'j' || k === 'k') { const n = rowsNow[Math.max(0, Math.min(rowsNow.length - 1, i + (k === 'j' ? 1 : -1)))]; if (n) { e.preventDefault(); pick(n.it, n.tr); n.tr.scrollIntoView({ block: 'nearest' }); } }
     else if (k === 'a' || k === 'x') { const b = pane.querySelector(`[data-key="${k}"]`); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
     else if (k === '/') { e.preventDefault(); search.focus(); }
   };
@@ -2487,7 +2522,7 @@ async function Tags(page, param) {
     tab = k;
     tabs.forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
     TAB_KEYS.forEach(x => { panels[x].hidden = x !== k; });
-    history.replaceState(null, '', '#/admin/tags/' + k);      // 不触发 hashchange：不重画整页，刷新后还在这一页
+    history.replaceState(null, '', '#/admin/tags/' + k); routedHash = location.hash;      // 不触发 hashchange：不重画整页，刷新后还在这一页
     clearTimeout(findTimer); sync();                         // 还没到时候的“找标签”这里一起做了，不再重画一次
   }
   /* 找标签：对当前的标签页生效，换标签页时带着。疑似重复、只用一次交给体检接口的 q，全部标签交给 /v1/tags 的 q，别名表在前端筛 */
@@ -3039,6 +3074,11 @@ async function System(page) {
       h('label', { class: 'field inline' }, c, h('span', {}, '分类最低把握（0–1）：低于它的文档进待确认')),
       h('label', { class: 'field inline' }, d, h('span', {}, '最大删除比例（0–1）：清洗时删掉的内容超过它就进待确认')),
       h('div', { class: 'row' }, h('span', { class: 'help' }, '立即生效，保存在 ', h('code', {}, s.overlay_file)), h('span', { class: 'spacer' }), h('button', { class: 'btn primary', onclick: async ev => {
+        /* 先在这里看一遍，说清是哪一格（T88；以前是服务器回一句带配置键名的话） */
+        const num = (el, lo, hi, whole) => { const v = el.value.trim(), n = Number(v); return v !== '' && Number.isFinite(n) && n >= lo && n <= hi && (!whole || Number.isInteger(n)); };
+        const wrong = !num(q, 1, 5, true) ? [q, '最低质量评分要填 1 到 5 的整数'] : !num(c, 0, 1) ? [c, '分类最低把握要填 0 到 1 之间的数'] : !num(d, 0, 1) ? [d, '最大删除比例要填 0 到 1 之间的数'] : null;
+        [q, c, d].forEach(el => el.removeAttribute('aria-invalid'));
+        if (wrong) { wrong[0].setAttribute('aria-invalid', 'true'); wrong[0].focus(); return toast(wrong[1], true); }
         ev.target.disabled = true;
         try { await api('PUT', '/v1/admin/settings', { pipeline: { min_quality: q.value, min_confidence: c.value, max_drop_ratio: d.value } }); toast('已保存'); } catch (e) { fail(e); }
         ev.target.disabled = false;
@@ -3073,10 +3113,12 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   if (parts[0] === 'admin') {
     const stop = (ic, title, text) => $app.replaceChildren(h('div', {}, Topbar(true), h('main', { class: 'narrow' }, empty(ic, title, text, h('a', { class: 'btn', href: '#/' }, '回到主页')))));
-    if (!state.me) { location.hash = '#/'; return; }
+    if (!state.me) { sessionStorage.setItem('kb-after-login', location.hash); location.hash = '#/'; return; }   // 登录之后回到这里（T88）
     if (!can('admin')) return stop('shield', '这个令牌没有管理权限', `现在登录的是“${state.me.name}”（${SCOPE[state.me.scope] || state.me.scope}）。在中心机上运行 kb token add 设备名 --scope admin 生成一个管理令牌，再用它登录。`);
     if (window.innerWidth < ADMIN_MIN_WIDTH) return stop('monitor', '管理功能请在电脑上使用', `后台有表格和并排的详情，窗口至少要 ${ADMIN_MIN_WIDTH} 像素宽。手机上可以查找、阅读和添加。`);
-    return $app.replaceChildren(Admin(parts[1] || '', parts[2] || '', decodeURIComponent(parts[3] || '')));
+    let word = '';
+    try { word = decodeURIComponent(parts[3] || ''); } catch (e) { /* 地址写坏了（%后面不是两位十六进制）：当成没带筛选词（T88） */ }
+    return $app.replaceChildren(Admin(parts[1] || '', parts[2] || '', word));
   }
   $app.replaceChildren(Home());
 }
@@ -3091,7 +3133,22 @@ async function boot() {
   try { state.me = await api('GET', '/v1/me'); } catch (e) { state.me = null; }
   route();
 }
-window.addEventListener('hashchange', route);
+/* 站内跳转（点导航、后退、改地址栏）前，有没保存的东西先问一句：以前只有关页面、刷新时问（T88） */
+const dirty = () => { for (const fn of [...state.unsaved]) { try { if (fn()) return true; } catch (x) { state.unsaved.delete(fn); } } return false; };
+let routedHash = location.hash, leaveOk = false, leaveAsking = false;
+window.addEventListener('hashchange', async () => {
+  const want = location.hash;
+  if (!leaveOk && dirty()) {
+    history.replaceState(null, '', routedHash || '#/');        // 先回到原来的地址（不触发 hashchange），问完再走
+    if (leaveAsking) return;
+    leaveAsking = true;
+    const go = await confirmBox('离开这一页？', '还有没保存的内容，离开之后就没有了。', '离开', true);
+    leaveAsking = false;
+    if (!go) return;
+    leaveOk = true; location.hash = want; return;
+  }
+  leaveOk = false; routedHash = want; route();
+});
 /* 有没保存的东西时关页面、刷新：浏览器先问一句（T77）。state.unsaved 里是一个个“现在有没有没保存的”函数 */
 window.addEventListener('beforeunload', e => {
   for (const fn of [...state.unsaved]) { let on = false; try { on = fn(); } catch (x) { state.unsaved.delete(fn); } if (on) { e.preventDefault(); e.returnValue = ''; return; } }

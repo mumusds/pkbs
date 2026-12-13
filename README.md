@@ -371,7 +371,7 @@ kb serve
 
 ## 浏览器扩展
 
-`extension/` 目录是浏览器扩展（0.3.8），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
+`extension/` 目录是浏览器扩展（0.3.9），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
 需要登录才能看的页面也能保存；也能只收藏网址、存图片、用快捷键调出输入框小窗口。安装和用法见 `extension/README.md`。
 Firefox 的包没有在真实的 Firefox 里试过。
 

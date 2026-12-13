@@ -33,7 +33,7 @@ $('form').addEventListener('submit', async e => {
     if (!(await asked)) {
       return show('没有获得访问这个地址的权限，扩展无法连接中心机。再点一次“保存并测试”，在浏览器的提示里选择允许。', 'bad');
     }
-  } catch (err) { return show('申请权限失败：' + err.message, 'bad'); }
+  } catch (err) { return show('浏览器没让申请访问这个地址的权限。看看地址写得对不对（要以 http:// 或 https:// 开头），再点一次“保存并测试”。', 'bad'); }
   $('state').textContent = '正在测试…';
   try {
     const me = await KB.api('GET', '/v1/me', undefined, cfg);
