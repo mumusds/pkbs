@@ -171,9 +171,10 @@ class LinkInfoTest(LinkCase):
     def test_url_with_parenthesis(self):
         url = "https://en.wikipedia.org/wiki/Rust_(programming_language)"
         self.save(url=url, title="Rust")
-        r = self.enrich()                                                      # 现有问题 15 不修：定位不到就不生成
-        self.assertEqual(r["summary"], "")
-        self.save(url=url, title="Rust")                                       # 不抛异常
+        r = self.enrich()                                                      # T89：带括号的网址也找得到那一行（以前定位不到就不生成）
+        self.assertEqual(r["summary"], "测试简介：Rust")
+        res = self.save(url=url, title="Rust")                                 # 再存一次认得出是同一条
+        self.assertEqual((res["added"], res["duplicate"]), (0, 1))
         self.assertIn("Rust_(programming_language)", self.body())
 
     def test_doc_tags_aggregate(self):

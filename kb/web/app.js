@@ -925,7 +925,7 @@ function Home() {
   }
   /* 提醒列表里的一行 */
   function Remind(r, refresh) {
-    const act = async body => { try { const res = await api('POST', '/v1/reminders/' + r.id, body); toast(res.message || '好了'); refresh(); } catch (e) { fail(e); } };
+    const act = async body => { try { const res = await api('POST', '/v1/reminders/' + r.id, { ...body, tz_offset: new Date().getTimezoneOffset() }); toast(res.message || '好了'); refresh(); } catch (e) { fail(e); } };
     const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime() / 1000; };
     const snooze = h('select', { class: 'select sm', 'aria-label': '推迟', onchange: () => {
       const v = snooze.value; snooze.value = '';

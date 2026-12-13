@@ -29,7 +29,9 @@ _NUM = r"(\d{1,4}|[零〇一二两三四五六七八九十]{1,3})"
 _WD = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6, "1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "7": 6}
 _WEEK = r"(?:周|星期|礼拜)([一二三四五六日天1-7])"
 _AMPM = r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明早|明晚)?"
-_TIME = re.compile(_AMPM + r"\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|" + _NUM + r"\s*[点时](?:\s*(半|一刻|三刻|" + _NUM + r"\s*分?))?)")
+# 分钟：带“分”的中间可以有空格；不带“分”的要紧贴着“点”，后面还不能是量词——“9点 3号楼开会”“10点20人团建”里的数不是分钟（T89）
+_TIME = re.compile(_AMPM + r"\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|" + _NUM + r"\s*[点时](?:\s*(半|一刻|三刻|" + _NUM + r"\s*分)|"
+                   + _NUM + r"(?![\d零〇一二两三四五六七八九十号个人楼层天月年日次位名张篇页条件份%]))?)")
 
 
 def _n(s: str) -> int:
@@ -183,7 +185,8 @@ def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
         else:
             hh = _n(m.group(4))
             tail = m.group(5) or ""
-            mm = 30 if tail == "半" else 15 if tail == "一刻" else 45 if tail == "三刻" else (_n(m.group(6)) if m.group(6) else 0)
+            bare = m.group(6) or m.group(7)
+            mm = 30 if tail == "半" else 15 if tail == "一刻" else 45 if tail == "三刻" else (_n(bare) if bare else 0)
         if not ap and (p := take(_PERIOD)):                # 时段词和钟点没挨着：“早上 开会 6点”
             ap = p.group(0)
         if ap in ("晚上", "今晚", "明晚") and hh == 12:
@@ -246,8 +249,8 @@ def next_due(due: float, recur: str, after: float | None = None, tz: Any = None)
         elif kind == "monthly":
             y, mo = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
             d = d.replace(year=y, month=mo, day=min(int(arg or d.day), _month_end(y, mo)))
-        elif kind == "yearly":
-            d = d.replace(year=d.year + 1, day=min(d.day, _month_end(d.year + 1, d.month)))
+        elif kind == "yearly":                      # 2 月 29 日的记着 29：平年落在 28，闰年回到 29
+            d = d.replace(year=d.year + 1, day=min(int(arg or d.day), _month_end(d.year + 1, d.month)))
         else:
             return due
         if d.timestamp() > after:
@@ -300,12 +303,16 @@ def create(store: Store, text: str, due: float | None = None, recur: str | None 
         raise KBError(f"这个时间已经过了（{fmt(when, now.tzinfo)}）。改个时间再存")
     rc = p["recur"] if recur is None else recur
     kind, _, arg = rc.partition(":")
-    if kind not in RECUR_LABEL or (arg and (kind != "monthly" or not re.fullmatch(r"([1-9]|[12]\d|3[01])", arg))):
+    if kind not in RECUR_LABEL or (arg and not (kind == "yearly" and arg == "29")
+                                   and (kind != "monthly" or not re.fullmatch(r"([1-9]|[12]\d|3[01])", arg))):
         raise KBError(f"不认识的重复规则：{rc}")
     if not 0 < float(when) < 4102444800:        # 2100 年以前
         raise KBError("时间不对")
     if rc == "monthly":
         rc = f"monthly:{datetime.fromtimestamp(when, now.tzinfo).day}"
+    at = datetime.fromtimestamp(when, now.tzinfo)
+    if kind == "yearly" and ((at.month, at.day) == (2, 29) or (p["recur"] == "yearly" and re.search(r"每年\s*(?:2|二)\s*月\s*(?:29|二十九)", text))):
+        rc = "yearly:29"
     rid = store.reminder_add(p["text"][:500], float(when), rc)
     return view(store.reminder_get(rid))
 
@@ -322,7 +329,9 @@ def _when(value: Any) -> float:
     return when
 
 
-def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | None = None, text: str | None = None) -> dict[str, Any]:
+def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | None = None, text: str | None = None,
+        tz: Any = None) -> dict[str, Any]:
+    """tz：操作的人所在的时区（浏览器给的）。重复提醒的下一次、话里的时间都按它算；没给就按这台机器的。"""
     r = store.reminder_get(rid)
     if not r:
         raise KBError("没有这条提醒", 404)
@@ -331,9 +340,9 @@ def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | No
         return {"id": r["id"], "deleted": True, "message": "已删除"}
     if action == "done":
         if r["recur"]:
-            nxt = next_due(r["due_at"], r["recur"])
+            nxt = next_due(r["due_at"], r["recur"], tz=tz)
             store.reminder_update(r["id"], due_at=nxt, notified_at=None, done_at=time.time())
-            return {**view(store.reminder_get(r["id"])), "message": f"已完成，下一次 {fmt(nxt)}"}
+            return {**view(store.reminder_get(r["id"])), "message": f"已完成，下一次 {fmt(nxt, tz)}"}
         store.reminder_update(r["id"], status="done", done_at=time.time())
         msg = "已完成"
     elif action == "undo":
@@ -342,7 +351,7 @@ def act(store: Store, rid: str, action: str, minutes: float = 0, due: float | No
     elif action == "snooze":
         when = _when(due) if due else _when(time.time() + max(1.0, min(float(minutes or 60), 5256000.0)) * 60)
         store.reminder_update(r["id"], status="todo", due_at=when, notified_at=None)
-        msg = f"已推迟到 {fmt(when)}"
+        msg = f"已推迟到 {fmt(when, tz)}"
     elif action == "edit":
         f: dict[str, Any] = {}
         if text is not None and not isinstance(text, str):

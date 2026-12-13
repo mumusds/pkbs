@@ -17,7 +17,8 @@ from pathlib import Path
 
 from . import convert, github
 
-URL_RE = re.compile(r"https?://[^\s<>\"'）)】，。；]+")
+# 成对的括号算网址的一部分（维基百科的词条 …/Python_(编程语言)）；落单的右括号是句子的，不是网址的
+URL_RE = re.compile(r"https?://(?:[^\s<>\"'（）()】，。；]|\([^\s<>\"'()]*\))+", re.I)
 LIST_EXT = {".txt", ".text", ".url", ".urls", ".list"}
 
 
@@ -87,7 +88,7 @@ def looks_like_list(path: Path, text: str | None = None) -> bool:
 
 
 def parse(path: Path) -> LinkList:
-    text = convert.decode_bytes(path.read_bytes())
+    text = convert.decode_bytes(path.read_bytes(), meta=False)
     if path.suffix.lower() == ".url" and re.search(r"(?im)^\[InternetShortcut\]", text):
         # Windows 的网页快捷方式：只要 URL= 那一行，[InternetShortcut]、IconIndex= 这些不是备注（T84）
         text = "\n".join(m.group(1).strip() for m in re.finditer(r"(?im)^URL=(\S+)", text))

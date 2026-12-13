@@ -903,7 +903,7 @@ class App:
                 return {**remind.create(self.store, str(body.get("text") or ""), num(body.get("due")),
                                         body.get("recur") if isinstance(body.get("recur"), str) else None, tz), "message": "已设好提醒"}
             return remind.act(self.store, rid, "delete" if method == "DELETE" else str(body.get("action") or ""),
-                              num(body.get("minutes")) or 0, num(body.get("due")), body.get("text"))
+                              num(body.get("minutes")) or 0, num(body.get("due")), body.get("text"), tz)
         except (TypeError, ValueError, OverflowError):
             raise KBError("时间格式不对") from None
 

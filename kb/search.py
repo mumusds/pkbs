@@ -345,6 +345,9 @@ BUILTIN_CATEGORIES = {"_collections": "收藏清单的索引页：每份清单�
                       "_memo": "备忘：随手记的小段文字，默认不参与查找"}
 
 
+QUERY_MAX = 1000
+
+
 def find(cfg: Config, query: str, *, category: str | None = None, source_type: str | None = None,
          trust: str | None = None, n: int = 5, deep: bool = False, private: bool = False,
          device: str = "local", log: bool = True, fallback: bool | None = None,
@@ -358,6 +361,9 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。
     tag_any：带其中任何一个；tag_not：不带这些（T64）。三样可以一起用，见 tag_scope。给了这两样时结果另带
     tag_any_names、tag_any_missing、tag_not_names。只给 tag_not 时要有查询词。"""
+    query = (query or "").replace("\x00", " ")          # NUL 传不进命令行参数；特别长的也传不进（T89：以前是 500）
+    if len(query) > QUERY_MAX:
+        raise KBError(f"查询太长了（{len(query)} 个字）。最多 {QUERY_MAX} 个字，挑几个关键词就够")
     if days is not None and days != "":
         try:
             days = float(days)
@@ -618,6 +624,8 @@ def read(cfg: Config, store: Store, spec: str, *, raw: bool = False, whole: bool
     if not m:
         raise KBError("要给出文档的 ID 或路径")
     ref, start_s, count_s = m.group(1), m.group(2), m.group(3)
+    if len(start_s or "") > 9 or len(count_s or "") > 9 or re.search(r":\s*[-+]?\d[\d.]*\s*$", ref):
+        raise KBError("行号要写成正整数：<引用>:<起始行>[:<行数>]，比如 a1b2c3:120:80")      # 以前报“找不到文档”，其实是行号写错
     if "\x00" in ref or len(ref) > 500:        # 这样的引用不会是哪篇文档；往下走会在文件系统那里出错（T87）
         raise KBError("没有这篇文档", 404)
     path, private = _resolve(cfg, store, ref)

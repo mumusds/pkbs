@@ -49,7 +49,7 @@ def save_memo(cfg: Config, store: Store, text: str, tags: tuple[str, ...] | list
         if later and not old["later"]:
             store.set_fields(item_id, later=1)
         return {"id": item_id, "status": "unchanged", "title": old["title"], "category": MEMO_CATEGORY}
-    first = re.sub(r"^#+\s*", "", text.split("\n", 1)[0]).strip()
+    first = re.sub(r"[\x00-\x1f\x7f]", "", re.sub(r"^#+\s*", "", text.split("\n", 1)[0])).strip()
     title = (first[:40] + "…") if len(first) > 40 else (first or "备忘")
     meta = {"id": item_id, "title": title, "status": "active", "category": MEMO_CATEGORY,
             "tags": tagmod.normalize(cfg, tagmod.load_index(cfg, store, fresh=True), list(tags), from_model=False)[:10], "trust": "own", "privacy": "external", "source_type": "memo",
@@ -172,7 +172,7 @@ def links_from_file(path: Path, topic: str = "") -> list[Link]:
         ll = linklist.parse(path)
         own = "" if linklist.generic_topic(ll.topic) else ll.topic      # urls.txt 这样的文件名不当主题，归到“未分组”（T41）
         return [Link(url=e.url, note=e.note, topic=topic or own) for e in ll.entries]
-    return [Link(url=x.url, title=x.title, note=x.note, topic=topic, tags=x.tags) for x in links_from_text(convert.decode_bytes(data))]
+    return [Link(url=x.url, title=x.title, note=x.note, topic=topic, tags=x.tags) for x in links_from_text(convert.decode_bytes(data, meta=False))]
 
 
 def _page_info(cfg: Config, url: str) -> tuple[str, str]:
@@ -203,6 +203,14 @@ _URL = r"(https?://(?:[^()\s]|\([^()\s]*\))+)"      # 网址里成对的括号�
 _ROW_URL = re.compile(r"^- \[.*?\]\(" + _URL + r"\)", re.M)
 _ROW = re.compile(r"^- \[(.*?)\]\(" + _URL + r"\)(.*)$((?:\n  (?:简介|标签)：.*)*)", re.M)
 _ROW_DATE = re.compile(r"（(\d{4}-\d{2}-\d{2})）\s*$")
+
+
+def row_url(url: str) -> str:
+    """写进“网址”文档那一行的网址：一定要能被 _ROW 读回来。空白、套着的或落单的括号换成百分号写法。"""
+    url = re.sub(r"\s", lambda m: "%%%02X" % ord(m.group(0)) if ord(m.group(0)) < 128 else "%20", url.strip())
+    if re.fullmatch(_URL, url):
+        return url
+    return url.replace("(", "%28").replace(")", "%29")
 
 
 def parse_rows(body: str) -> list[dict[str, Any]]:
@@ -252,6 +260,8 @@ def save_links(cfg: Config, store: Store, links: list[Link], topic: str = "", fe
         have = {linklist.source_key(u) for u in _ROW_URL.findall(old_body)}
         rows, dup = [], 0
         for ln in items:
+            ln.url = row_url(ln.url)
+            ln.title, ln.note = (re.sub(r"\s+", " ", x or "").strip() for x in (ln.title, ln.note))    # 一条一行：标题、说明里的换行收掉
             key = linklist.source_key(ln.url)
             if key in have:
                 dup += 1
@@ -330,7 +340,7 @@ def _doc_tags(topic: str, body: str) -> list[str]:
 
 def _link_row(body: str, url: str) -> re.Match[str] | None:
     key = linklist.source_key(url)
-    for m in re.finditer(r"^- \[.*?\]\((https?://[^)\s]+)\).*$", body, re.M):
+    for m in re.finditer(r"^- \[.*?\]\(" + _URL + r"\).*$", body, re.M):
         if linklist.source_key(m.group(1)) == key:
             return m
     return None

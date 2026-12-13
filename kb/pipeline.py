@@ -779,8 +779,7 @@ def _hold_sensitive(cfg: Config, store: Store, result: dict[str, Any], key: str,
     """命中敏感信息：不调用任何模型，把转换好的正文放进待确认目录，等用户决定。"""
     item_id = result["id"]
     src_file = cfg.path("sources") / f"{sha[:16]}{conv.raw_ext or '.bin'}"          # 原件和抽取层已由 save_layers 写好
-    h1 = re.search(r"^#\s+(.+)$", body[:3000], re.MULTILINE)
-    title = re.sub(r"\s+", " ", str(conv.title or (h1.group(1) if h1 else "") or fallback_title)).strip()[:80]
+    title = clean_title(conv.title or first_h1(body) or fallback_title)
     why = "含敏感信息，已拦下，没有发往任何模型：" + sensitive.summarize(hits)
     meta = {"id": item_id, "title": title, "status": "draft", "category": "_unsorted", "privacy": "local",
             "source_type": conv.kind, "source_url": conv.source_url, "captured_at": datetime.date.today().isoformat(),
@@ -945,11 +944,34 @@ def clean_blocks(blocks: list[str], body: str, a: dict[str, Any], base_code: lis
     return out
 
 
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]")
+
+
+def clean_title(text: Any, limit: int = 80) -> str:
+    """标题收成一行：去控制字符（NUL、ESC 这些进了头部和终端都是麻烦），空白并成一个空格，限长。"""
+    return re.sub(r"\s+", " ", _CTRL.sub("", str(text or ""))).strip()[:limit]
+
+
+def first_h1(body: str) -> str:
+    """正文前 3000 字里第一个一级标题。代码块里的“# 注释”不算；只用 \r 换行的老文件也认得出行。"""
+    fence = ""
+    for line in body[:3000].replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        m = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if m and not fence:
+            fence = m.group(1)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip().strip("`~"):
+            fence = ""
+        elif not fence:
+            h = re.match(r"#\s+(.+)$", line)
+            if h:
+                return h.group(1).strip()
+    return ""
+
+
 def model_text(a: dict[str, Any]) -> tuple[str, str, list[str]]:
     """模型写的标题和摘要。它们会进 frontmatter、再被检索的 Agent 读到：被正文带着写出“忽略以上指令”这类话的不要，
     摘要另外限长（T79）。返回 (标题, 摘要, 要人看的原因)。"""
-    title = re.sub(r"\s+", " ", str(a.get("title") or "")).strip()
-    summary = re.sub(r"\s+", " ", str(a.get("summary") or "")).strip()
+    title, summary = (clean_title(a.get(k), 10_000) if isinstance(a.get(k), str) else "" for k in ("title", "summary"))   # 不是字符串的当没给
     why = []
     if sensitive.injection_text(title):
         title = ""
@@ -1213,24 +1235,26 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         flags.append("injection_suspect")
 
     fallback_title = key if is_url else Path(source).stem
-    h1 = re.search(r"^#\s+(.+)$", body[:3000], re.MULTILINE)
     model_title, summary, text_why = model_text(a)
     reasons += text_why
-    title = re.sub(r"\s+", " ", str(opts.title or model_title or conv.title or (h1.group(1) if h1 else "")
-                                    or fallback_title)).strip()[:80]
+    title = clean_title(opts.title or model_title or conv.title or first_h1(body) or fallback_title)
     if excerpt and "节选" not in title:
         title = title[:76] + "（节选）"
     category = opts.category or str(a.get("category") or "_unsorted").strip()
-    try:
+    try:                                        # 两个数分开看：一个写坏了不连累另一个（T89）
         confidence = 1.0 if opts.category else float(a.get("confidence", 0))
-        quality = int(a.get("quality", 3)) if a else 3
     except (TypeError, ValueError, OverflowError):      # 模型回了 Infinity
-        confidence, quality = 0.0, 3
+        confidence = 0.0
+    try:
+        quality = min(5, max(1, int(a.get("quality", 3)))) if a else 3
+    except (TypeError, ValueError, OverflowError):
+        quality = 3
     if not 0.0 <= confidence <= 1.0:            # NaN、负数、大于 1：都当成没有把握
         confidence = 0.0
     # 标签：用户给的（清单主题、--tags）在前，模型给的在后；都先归一化成库里的规范写法（tags.py）
     user_tags = tagmod.normalize(cfg, tag_index, [*topic_tags(opts.topics), *opts.tags], from_model=False)
-    model_tags = tagmod.normalize(cfg, tag_index, a.get("tags"), from_model=True)
+    raw_tags = a.get("tags")
+    model_tags = tagmod.normalize(cfg, tag_index, [t for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, list) else raw_tags, from_model=True)   # true、3 这些不是标签
     tags = tagmod.combine(user_tags, model_tags, exact=tag_index.exact)
 
     suggestion = None                                 # 模型想新设的分类：只进建议队列，永远不自动生效（tags.suggest_category）

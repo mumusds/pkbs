@@ -41,6 +41,8 @@ def records(cfg: Config, days: float = 30) -> Iterator[dict[str, Any]]:
                     r = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(r, dict):
+                    continue
                 r["_t"] = _ts(r.get("ts", ""))
                 if r["_t"] >= cutoff and r.get("device") not in SKIP_DEVICES:
                     yield r

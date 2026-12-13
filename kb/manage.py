@@ -17,10 +17,23 @@ from .store import Store, status_label
 
 
 def _one(store: Store, item_id: str) -> Any:
+    if not re.fullmatch(r"[0-9a-f]{1,10}", str(item_id)):       # 空串、% 和 _ 在 LIKE 里什么都对得上：先挡掉（T89）
+        raise KBError(f"ID {item_id!r} 不对。ID 是 kb recent、kb status 里那一列十位的字母数字，可以只写前几位", 404)
     rows = store.find_prefix(item_id)
     if len(rows) != 1:
         raise KBError(f"ID {item_id!r} 匹配到 {len(rows)} 条记录", 404 if not rows else 400)
     return rows[0]
+
+
+def _free_name(dest: Path, item_id: str) -> Path:
+    """要把文档放到 dest：那里已经有一个别的文档（手工放的、同名的另一篇）就在名字后面加上完整的 ID，不把人家盖掉（T89）。"""
+    if not dest.exists():
+        return dest
+    try:
+        owner = str(read_frontmatter(dest)[0].get("id") or "")
+    except (OSError, UnicodeDecodeError, ValueError):
+        owner = ""
+    return dest if owner == item_id else dest.with_name(f"{dest.stem}-{item_id}{dest.suffix}")
 
 
 def _lock_file(cfg: Config, name: str) -> Path:
@@ -327,7 +340,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
         return {"id": r["id"], "status": "archived", "category": category, "message": "分类没有变化"}
     for p in _ready_copies(cfg, r["doc_path"]):
         p.unlink()
-    dest = cfg.path("library") / category / src.name
+    dest = _free_name(cfg.path("library") / category / src.name, r["id"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     src.replace(dest)
     update_frontmatter(dest, {"category": category, "privacy": privacy})
@@ -531,7 +544,7 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
     text = re.sub(r"^category: .*$", f'category: "{category}"', text, count=1, flags=re.MULTILINE)
     text = re.sub(r"^privacy: .*$", f'privacy: "{privacy}"', text, count=1, flags=re.MULTILINE)
     text = re.sub(r"^review_reasons: .*\n", "", text, count=1, flags=re.MULTILINE)
-    dest = cfg.path("library") / category / src.name
+    dest = _free_name(cfg.path("library") / category / src.name, r["id"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(dest, refresh_code_meta(text))
     src.unlink()

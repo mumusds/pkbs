@@ -126,7 +126,22 @@ def from_mhtml(raw: bytes) -> bytes:
     return raw
 
 
-def decode_bytes(data: bytes, content_type: str = "") -> str:
+def _utf16_guess(data: bytes) -> str | None:
+    """没有 BOM 的 UTF-16（PowerShell 5 的重定向、某些导出工具）：两种字节序都试，挑读得通的那个。"""
+    best, score = None, 0.0
+    for enc in ("utf-16-le", "utf-16-be"):
+        try:
+            text = data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+        ok = sum(1 for c in text if c.isascii() or "\u4e00" <= c <= "\u9fff" or "\u3000" <= c <= "\u303f" or "\uff00" <= c <= "\uffef")
+        if text and "\x00" not in text and ok / len(text) > max(score, 0.9):
+            best, score = text, ok / len(text)
+    return best
+
+
+def decode_bytes(data: bytes, content_type: str = "", meta: bool = True) -> str:
+    """meta=False：不是网页（Markdown、纯文本、网址清单），正文里提到的 charset=… 不是它自己的编码，不看。"""
     if data[:3] == b"\xef\xbb\xbf":                  # 带 UTF-8 的 BOM：就是 UTF-8，不看里面 <meta> 写的什么
         try:
             return data[3:].decode("utf-8")
@@ -140,9 +155,13 @@ def decode_bytes(data: bytes, content_type: str = "") -> str:
     m = re.search(r"charset=([\w-]+)", content_type)
     candidates = [m.group(1)] if m else []
     head = data[:2048].decode("ascii", errors="ignore")
-    m = re.search(r"charset=[\"']?([\w-]+)", head, re.I)
+    m = re.search(r"charset=[\"']?([\w-]+)", head, re.I) if meta else None
     if m:
         candidates.append(m.group(1))
+    if not candidates and len(data) % 2 == 0 and b"\x00" in data[:4096]:   # 文本里不该有 NUL：多半是不带 BOM 的 UTF-16
+        text = _utf16_guess(data)
+        if text is not None:
+            return text
     for enc in [*candidates, "utf-8-sig", "gb18030"]:
         try:
             return data.decode(enc)
@@ -512,24 +531,45 @@ def docx_to_markdown(path: Path) -> Converted:
 _FM_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*\n", re.DOTALL)
 
 
+def _is_front_matter(block: str) -> bool:
+    """两条 --- 之间是不是头部：第一行是“键: 值”，其余每行是键值、缩进的续行、列表项、注释或空行。"""
+    lines = block.split("\n")
+    key = re.compile(r"[A-Za-z_][\w.-]*[ \t]*:")
+    return bool(key.match(lines[0])) and all(
+        not ln.strip() or ln[0] in " \t#" or ln.startswith("- ") or key.match(ln) for ln in lines[1:])
+
+
+def _fm_value(raw: str) -> str:
+    """头部里一行的值：去引号；列表、对象、多行（> |）这些一行说不完的当没有。"""
+    val = raw.strip()
+    if val.startswith(("[", "{", "|", ">", "- ")) or val == "-":
+        return ""
+    if len(val) >= 2 and val[0] == val[-1] == '"':
+        return val[1:-1].replace('\\"', '"').replace("\\\\", "\\").strip()
+    return val.strip("'\"").strip()
+
+
 def _markdown_file(text: str) -> Converted:
     """已有的 Markdown：识别 frontmatter 里的来源网址和标题（常见于网页剪藏工具导出的文件）。"""
+    text = text.replace("\r\n", "\n")        # Windows 换行的文件：头部照样要认出来（里面的来源网址要过私密规则）
     conv = Converted("md", text)
     m = _FM_RE.match(text)
+    if m and not _is_front_matter(m.group(1)):       # 开头是一条分隔线、后面又有一条：中间是正文，不是头部
+        m = None
     if m:
         conv.markdown = text[m.end():]
         for key, attr in (("source_url", "source_url"), ("url", "source_url"), ("source", "source_url"),
                           ("title", "title"), ("author", "author"), ("date", "published")):
-            hit = re.search(rf"^{key}\s*:\s*(.+?)\s*$", m.group(1), re.MULTILINE)
+            hit = re.search(rf"^{key}[ \t]*:[ \t]*(.+?)[ \t]*$", m.group(1), re.MULTILINE)   # 不用 \s：空的值不能取到下一行去
             if hit and not getattr(conv, attr):
-                val = hit.group(1).strip().strip("'\"")
-                if attr != "source_url" or is_url(val):
+                val = _fm_value(hit.group(1))
+                if val and (attr != "source_url" or is_url(val)):
                     setattr(conv, attr, val)
         # Agent 写的草稿（kb-contribute）带着这三个字段，流程卡和时效判断要用，入库时不能丢
         for key in ("verified_at", "applies_to", "owner"):
-            hit = re.search(rf"^{key}\s*:\s*(.+?)\s*$", m.group(1), re.MULTILINE)
-            val = hit.group(1).strip().strip("'\"") if hit else ""
-            if val and not val.startswith(("[", "{", "|", ">")):
+            hit = re.search(rf"^{key}[ \t]*:[ \t]*(.+?)[ \t]*$", m.group(1), re.MULTILINE)
+            val = _fm_value(hit.group(1)) if hit else ""
+            if val:
                 conv.extra[key] = val[:200]
     return conv
 
@@ -552,9 +592,9 @@ def convert_file(path: Path, vision: Callable[[bytes, str], str] | None = None,
             raise NeedsVision("图片需要配置 vision_model 才能识别")
         conv = Converted("image", vision(raw, IMAGE_MIME[ext]), used_vision=True)
     elif kind == "md":
-        conv = _markdown_file(decode_bytes(raw))
+        conv = _markdown_file(decode_bytes(raw, meta=False))
     else:
-        conv = Converted("txt", decode_bytes(raw))
+        conv = Converted("txt", decode_bytes(raw, meta=False))
     conv.kind, conv.raw, conv.raw_ext = kind, raw, ext
     if not conv.title:
         conv.title = ""
