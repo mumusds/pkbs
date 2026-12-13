@@ -43,7 +43,11 @@ def _git(cwd: Path, *args: str, timeout: int = 180, check: bool = True) -> subpr
     except subprocess.TimeoutExpired:
         raise KBError(f"git {args[0]} 超过 {timeout} 秒没有完成（网络不通，或在等待输入密码）", 504) from None
     if check and p.returncode != 0:
-        raise KBError(f"git {args[0]} 失败：{(p.stderr or p.stdout).strip()[-400:]}", 502)
+        tail = (p.stderr or p.stdout).strip()[-400:]
+        tail = tail.split("\n", 1)[1] if len(tail) == 400 and "\n" in tail else tail     # 截出来的半行不要：从整行开始
+        hint = (f"。远端有这里没有的提交（别人推过，或仓库重建过）：删掉本机的镜像工作目录 {cwd} 再运行一次 kb publish"
+                if args[0] == "push" and re.search(r"non-fast-forward|fetch first|rejected", tail) else "")
+        raise KBError(f"git {args[0]} 失败：{tail}{hint}", 502)
     return p
 
 
@@ -144,7 +148,9 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
     (repo / "mirror.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (repo / "README.md").write_text(README, encoding="utf-8")
 
-    _git(repo, "add", "-A")
+    # 只提交自己生成的东西：镜像目录根上手放的文件（笔记、脚本）不跟着推出去（T89；以前是 git add -A）
+    _git(repo, "add", "-A", "--", "mirror.json", "README.md")
+    _git(repo, "add", "-A", "--", "docs", check=False)       # 一篇都没有、也从没有过的时候没有这个目录
     status = [ln for ln in _git(repo, "status", "--porcelain").stdout.splitlines() if ln.strip()]
     changed = sum(1 for ln in status if "docs/" in ln)
     res: dict[str, Any] = {"docs": len(want), "changed": changed, "pushed": False}
@@ -246,6 +252,8 @@ def pull(cfg: Config, embed: bool | None = None, timeout: int = 180) -> dict[str
         manifest = json.loads((repo / "mirror.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise KBError("仓库里没有 mirror.json：它不是 kb publish 生成的镜像，或中心机还没有发布过") from None
+    if not isinstance(manifest, dict) or not all(isinstance(manifest.get(k, 0), int) for k in ("format", "docs")):
+        raise KBError("仓库里的 mirror.json 格式不对：它不是 kb publish 生成的镜像，或者被手改过")
     if int(manifest.get("format", 0)) > FORMAT:
         raise KBError("镜像是更新版本的 kb 生成的，请先升级这台机器上的 kb")
     changed = 0

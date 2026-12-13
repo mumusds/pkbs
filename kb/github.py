@@ -22,7 +22,11 @@ def _dotted(*parts: str) -> bool:
 
 
 _RESERVED = {"orgs", "topics", "search", "settings", "marketplace", "features", "sponsors", "collections",
-             "trending", "explore", "about", "pricing", "login", "apps", "notifications"}
+             "trending", "explore", "about", "pricing", "login", "apps", "notifications",
+             # 两段的地址但不是仓库（T89：以前被当成仓库去查，404 后记成“已失效”的仓库）
+             "readme", "stars", "issues", "pulls", "watching", "codespaces", "new", "organizations", "enterprise", "team",
+             "customer-stories", "security", "resources", "solutions", "events", "contact", "site", "join", "signup", "logout",
+             "sessions", "account", "dashboard", "discussions", "users", "gist"}
 
 
 def parse_repo_url(url: str) -> tuple[str, str, str, str] | None:
@@ -61,18 +65,26 @@ def _api(cfg: dict[str, Any], fetch_cfg: dict[str, Any], path: str, raw: bool = 
             hint = "接口次数用完了" if left == "0" else "接口拒绝访问"
             more = "" if token else f"；在环境变量 {cfg.get('token_env') or 'GITHUB_TOKEN'} 里放一个只读令牌可提高限额"
             raise FetchBlocked(f"GitHub {hint}（HTTP {e.code}）{more}") from None
-        raise
+        if e.code == 401:
+            raise FetchBlocked(f"GitHub 不认环境变量 {cfg.get('token_env') or 'GITHUB_TOKEN'} 里的令牌（过期或被吊销了）。换一个，或者清空它不带令牌访问") from None
+        raise FetchBlocked(f"GitHub 接口暂时不可用（HTTP {e.code}），过一会儿再试") from None
 
 
 def repo_facts(cfg: dict[str, Any], fetch_cfg: dict[str, Any], owner: str, repo: str,
                stale_days: int = 365) -> dict[str, Any]:
     """仓库的基本信息。字段名就是写进文档头部的名字。"""
-    d = json.loads(_api(cfg, fetch_cfg, f"/repos/{owner}/{repo}"))
-    pushed = (d.get("pushed_at") or "")[:10]
+    try:
+        d = json.loads(_api(cfg, fetch_cfg, f"/repos/{owner}/{repo}"))
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):                # 代理、镜像站回了别的东西
+        raise FetchBlocked("GitHub 接口回来的不是仓库信息，过一会儿再试；用了 [github] api_base 的话看看它对不对")
+    pushed = str(d.get("pushed_at") or "")[:10]
     stale = False
-    if pushed:
-        age = (datetime.date.today() - datetime.date.fromisoformat(pushed)).days
-        stale = age > stale_days
+    try:
+        stale = bool(pushed) and (datetime.date.today() - datetime.date.fromisoformat(pushed)).days > stale_days
+    except ValueError:
+        pushed = ""
     return {
         "repo": d.get("full_name") or f"{owner}/{repo}",
         "repo_description": d.get("description") or "",

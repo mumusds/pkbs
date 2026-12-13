@@ -85,6 +85,24 @@ class Backend:
         self.related = related
 
 
+def _int(a: dict[str, Any], key: str, default: int | None) -> int | None:
+    """工具参数里的整数。写成 "abc"、[1] 的说中文，不把 Python 的英文报错原样给 Agent（T89）。"""
+    v = a.get(key)
+    if v in (None, "", 0) or isinstance(v, bool):
+        return default
+    try:
+        return int(v) if isinstance(v, (int, float, str)) and abs(float(v)) < 1e9 else 1 // 0
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        raise KBError(f"{key} 要是一个整数，现在是 {str(v)[:40]!r}") from None
+
+
+def _text(a: dict[str, Any], key: str) -> str:
+    v = a.get(key)
+    if v is not None and not isinstance(v, str):
+        raise KBError(f"{key} 要是一段文字")
+    return (v or "").strip()
+
+
 def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
     private = bool(a.get("private"))
     if private and not backend.allow_private:
@@ -94,34 +112,37 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
         return "\n".join(f"{t['name']}（{t['count']} 篇{'，私密' if t.get('local_only') else ''}）：{t['description']}"
                          for t in rows) or "知识库里还没有分类。"
     if name == "kb_find":
+        for k in ("tag", "tag_any", "tag_not"):
+            if not isinstance(a.get(k), (str, list, type(None))) or (isinstance(a.get(k), list) and not all(isinstance(x, str) for x in a[k])):
+                raise KBError(f"{k} 要是一个标签，或几个标签的列表")
         tags = search.split_tag_arg(a.get("tag"))
         tag_any, tag_not = search.split_tag_arg(a.get("tag_any")), search.split_tag_arg(a.get("tag_not"))
         if not str(a.get("query") or "").strip() and not tags and not tag_any:
             raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签" if tag_not else "query 和 tag 至少给一个")
-        res = backend.find(query=str(a.get("query") or ""), category=a.get("category") or None, type=a.get("type") or None,
-                           deep=bool(a.get("deep")), n=int(a.get("n") or 5), private=private,
+        res = backend.find(query=_text(a, "query"), category=_text(a, "category") or None, type=_text(a, "type") or None,
+                           deep=bool(a.get("deep")), n=_int(a, "n", 5), private=private,
                            **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}),
                            **({"tag_any": tag_any} if tag_any else {}), **({"tag_not": tag_not} if tag_not else {}))
         text = search.format_results(res)
         return text.replace("读流程卡：kb read <引用>    读原文片段：kb read <引用>:<起始行>:<行数>",
                             "读流程卡：kb_read(ref)    读原文片段：kb_read(ref, start, count)")
     if name == "kb_read":
-        ref = str(a.get("ref") or "").strip()
+        ref = _text(a, "ref")
         if not ref:
             raise KBError("ref 不能为空")
-        start = int(a["start"]) if a.get("start") else None
-        count = min(int(a.get("count") or 80), 400)
+        start = _int(a, "start", None)
+        count = min(_int(a, "count", 80), 400)
         res = backend.read(ref=ref, start=start, count=count if start else None, raw=bool(a.get("raw")), private=private)
         more = "" if res["end"] >= res["total"] else f"；继续读：kb_read(ref=\"{ref}\", start={res['end'] + 1})"
         return f"[{res['ref']} 第 {res['start']}–{res['end']} 行，共 {res['total']} 行{more}]\n{res['text']}"
     if name == "kb_related":
-        ref = re.sub(r"^.*-([0-9a-f]{6,10})\.md$", r"\1", str(a.get("ref") or "").strip())     # 也收 kb_find 给的路径
+        ref = re.sub(r"^.*-([0-9a-f]{6,10})\.md$", r"\1", _text(a, "ref"))     # 也收 kb_find 给的路径
         if not ref:
             raise KBError("ref 不能为空")
         if backend.related is None:
             raise KBError("这个入口不提供 kb_related")
         from . import related
-        return related.format_text(backend.related(ref, int(a.get("n") or 5), private))
+        return related.format_text(backend.related(ref, _int(a, "n", 5), private))
     raise KBError(f"没有这个工具：{name}")
 
 
@@ -220,7 +241,7 @@ def serve_stdio(cfg: Any, store: Any, allow_private: bool = False) -> int:
             continue
         try:
             msg = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):      # 套了几千层的 JSON：当成解析不了，进程不退
             reply: Any = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
         else:
             if isinstance(msg, list):

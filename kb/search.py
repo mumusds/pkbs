@@ -361,6 +361,9 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     tag_names（认出来的写法）、tag_missing（库里一篇都没有的那几个）。
     tag_any：带其中任何一个；tag_not：不带这些（T64）。三样可以一起用，见 tag_scope。给了这两样时结果另带
     tag_any_names、tag_any_missing、tag_not_names。只给 tag_not 时要有查询词。"""
+    for name, val in (("query", query), ("category", category), ("type", source_type), ("trust", trust)):
+        if val is not None and not isinstance(val, str):       # 接口和 MCP 传来的：列表、对象拿去查分类表会出 500（T89）
+            raise KBError(f"{name} 应该是一段文字")
     query = (query or "").replace("\x00", " ")          # NUL 传不进命令行参数；特别长的也传不进（T89：以前是 500）
     if len(query) > QUERY_MAX:
         raise KBError(f"查询太长了（{len(query)} 个字）。最多 {QUERY_MAX} 个字，挑几个关键词就够")

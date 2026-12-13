@@ -68,7 +68,12 @@ class NeedsVision(Exception):
 
 
 def is_url(s: str) -> bool:
-    return bool(re.match(r"^https?://", s, re.I))
+    if not re.match(r"^https?://", s, re.I):
+        return False
+    try:                                   # http://[::1/x 这种方括号没闭合的：不是网址（T89；以前一条这样的让整批导入出 500）
+        return bool(urllib.parse.urlsplit(s.strip()).netloc)
+    except ValueError:
+        return False
 
 
 def bare_url(url: str) -> str:
@@ -85,7 +90,10 @@ def bare_url(url: str) -> str:
 
 
 def canonical_url(url: str) -> str:
-    p = urllib.parse.urlsplit(url.strip())
+    try:
+        p = urllib.parse.urlsplit(url.strip())
+    except ValueError:                     # 写坏的网址：原样当键，不在这里出错
+        return url.strip()
     query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
              if not TRACKING_PARAMS.match(k)]
     path = p.path.rstrip("/") or "/"

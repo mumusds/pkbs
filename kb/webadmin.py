@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, search
-from .config import Config
+from .config import Config, ConfigError
 from . import tags as tagmod
 from . import trash
 from .manage import approve_item, edit_item, move_item, release_item, remove_item
@@ -381,7 +381,7 @@ def action(app: Any, who: dict[str, Any], name: str, body: dict[str, Any]) -> di
         except KBError:
             raise
         except Exception as e:
-            raise KBError(f"推送失败：{type(e).__name__}: {e}", 502) from None
+            raise KBError(f"推送失败：{remind.push_error(e)}", 502) from None
         return {"message": "已发出，去手机上看看收到没有"}
     if name == "backup":
         return {"job": app.enqueue("backup", who, "备份知识库")}
@@ -454,6 +454,10 @@ def settings_get(app: Any) -> dict[str, Any]:
 
 def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     cfg: Config = app.cfg
+    try:                                          # 存完要重新读一遍配置：kb.toml 在服务开着的时候被改坏了，就先说，不能存一半（T89）
+        Config(cfg.file)
+    except (ConfigError, SystemExit, OSError) as e:
+        raise KBError(f"kb.toml 现在读不了，设置没有保存。先在中心机上把它改好：{str(e).replace('[错误] ', '')}", 409) from None
     overlay = dict(cfg.overlay)
     if isinstance(body.get("pipeline"), dict):
         pl = dict(overlay.get("pipeline") or {})

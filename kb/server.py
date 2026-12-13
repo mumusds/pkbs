@@ -720,7 +720,8 @@ class App:
                 links[0].description, links[0].excerpt, links[0].icon = text("description", 500), text("excerpt", 1500), text("icon", 500)
             with self.writing():
                 res = quick.save_links(self.cfg, self.store, links[:5000], o["topic"], fetch_titles=True)
-            todo = quick.describe_jobs(res.pop("new", [])) if o["describe"] and quick.can_describe(self.cfg) else []
+            new = res.pop("new", [])                              # 内部用的：不管补不补写，都不随响应出去（T89；05 里没有这个字段）
+            todo = quick.describe_jobs(new) if o["describe"] and quick.can_describe(self.cfg) else []
             if todo:                                              # 链接已经存好；简介和标签在后台补写
                 job = uuid.uuid4().hex[:12]
                 for x in todo:
@@ -959,7 +960,7 @@ class App:
             try:
                 self._loop_once(sync, wake)
                 self.loop_errors.pop(name, None)
-            except Exception as e:                    # 取任务、记结果、定时清理出了错（状态库被占、盘满）：等一会儿再来，线程不能退
+            except (Exception, SystemExit) as e:      # 取任务、记结果、定时清理出了错（状态库被占、盘满、哪里调了 sys.exit）：等一会儿再来，线程不能退
                 n = self.loop_errors.get(name, (0, ""))[0] + 1
                 self.loop_errors[name] = (n, f"{type(e).__name__}: {e}"[:200])
                 if n in (1, 10) or n % 100 == 0:
@@ -1439,7 +1440,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self.send_header("Connection", "close")
 
         def _send(self, code: int, obj: dict[str, Any], cookie: str | None = None, headers: dict[str, str] | None = None) -> None:
-            data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            data = json.dumps(obj, ensure_ascii=False).encode("utf-8", errors="backslashreplace")    # 编不出来的字符不能让响应发不出去
             self.send_response(code)
             self._close_if_unread()
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1529,8 +1530,13 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             n = self._length()
             if n > max_bytes:
                 raise KBError("请求体过大" + ("" if limit else f"（上限 {app.scfg.get('max_upload_mb', 30)} MB）"), 413)
+            raw = self._read(n) or b"{}"
             try:
-                obj = json.loads(self._read(n) or b"{}")
+                obj = json.loads(raw)
+                if re.search(rb"\\u[dD][89a-fA-F]", raw):      # 写了 \ud83d 这样的转义：成对的没事，落单的存不了也发不回去
+                    json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            except UnicodeEncodeError:
+                raise KBError("请求里有写了一半的字符（落单的代理字符），改掉再发") from None
             except RecursionError:
                 raise KBError("请求体里的 JSON 套得太深") from None
             except ValueError:

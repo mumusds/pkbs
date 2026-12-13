@@ -34,7 +34,15 @@ def load(cfg: Config) -> list[dict[str, Any]]:
         raise KBError(f"{path_of(cfg)} 不是合法的 JSON：{e}") from None
     if not isinstance(obj, dict) or not isinstance(obj.get("queries", []), list):
         raise KBError(f"{path_of(cfg)} 的格式不对：最外层要是 {{\"queries\": [...]}}")
-    return [q for q in obj.get("queries", []) if isinstance(q, dict) and q.get("query") and q.get("expect")]
+    out = []
+    for q in obj.get("queries", []):           # 手写的评测集：expect 写成一个字符串的当一项（以前按字符逐个比，谁都能“命中”）
+        if not isinstance(q, dict) or not isinstance(q.get("query"), str) or not q["query"].strip():
+            continue
+        expect = [q["expect"]] if isinstance(q.get("expect"), str) else q.get("expect")
+        expect = [e.strip() for e in expect if isinstance(e, str) and e.strip()] if isinstance(expect, list) else []
+        if expect:
+            out.append({**q, "expect": expect})
+    return out
 
 
 def save(cfg: Config, queries: list[dict[str, Any]]) -> None:
@@ -131,9 +139,10 @@ def last_file(cfg: Config) -> Path:
 
 def previous(cfg: Config) -> dict[str, Any] | None:
     try:
-        return json.loads(last_file(cfg).read_text(encoding="utf-8"))
+        last = json.loads(last_file(cfg).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return last if isinstance(last, dict) and isinstance(last.get("modes", {}), dict) else None
 
 
 def format_report(rep: dict[str, Any], prev: dict[str, Any] | None = None, verbose: bool = False) -> str:

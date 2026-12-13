@@ -1219,7 +1219,7 @@ def cmd_remind(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     if cfg.remote:
         from . import client
         if rid:
-            res = client.call(cfg, "POST", f"/v1/reminders/{rid}", {"action": "done" if args.done else "delete"})
+            res = client.call(cfg, "POST", f"/v1/reminders/{rid}", {"action": "done" if args.done else "delete", "tz_offset": off})    # 带上时区：重复提醒的下一次按这台机器的日子算
         elif text:
             res = client.call(cfg, "POST", "/v1/reminders", {"text": text, "tz_offset": off})
         else:

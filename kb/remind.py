@@ -428,6 +428,24 @@ def push(cfg: Config, text: str, timeout: int = 10) -> None:
         raise KBError(f"推送地址返回 {e.code}" + ("（不跟随跳转，请填最终的地址）" if 300 <= e.code < 400 else ""), 502) from None
 
 
+def push_error(e: BaseException) -> str:
+    """推送没成的原因，写给人看。不带地址：推送地址的路径里常常就是设备的密钥（Bark、ntfy），不能进响应和日志（T89）。"""
+    import http.client
+    import socket
+    if isinstance(e, KBError):
+        return str(e)
+    why = getattr(e, "reason", e)
+    if isinstance(e, (http.client.InvalidURL, UnicodeError)) or (isinstance(e, ValueError) and not isinstance(e, OSError)):
+        return "推送地址写得不对（里面有空格或别的不该有的字符）"
+    if isinstance(why, socket.gaierror):
+        return "推送地址的域名解析不了"
+    if isinstance(why, ConnectionRefusedError):
+        return "推送地址拒绝连接"
+    if isinstance(why, TimeoutError):
+        return "推送地址没有回应（超时）"
+    return f"连不上推送地址（{type(why).__name__}）"
+
+
 def tick(cfg: Config, store: Store) -> int:
     """kb serve 每 30 秒调用一次：给到期、还没推送成功的提醒各推一次。返回推成功了几条。
     推成功才记下 notified_at；失败的过 1 分钟、5 分钟再试，三次都失败就放弃（也记下，不再试）。"""
@@ -450,10 +468,10 @@ def tick(cfg: Config, store: Store) -> int:
             if tries > len(RETRY_WAIT):
                 _retry.pop(r["id"], None)
                 store.reminder_update(r["id"], notified_at=now)
-                print(f"[remind] 推送失败 {tries} 次，不再重试（提醒 {r['id']}）：{type(e).__name__}: {e}", flush=True)
+                print(f"[remind] 推送失败 {tries} 次，不再重试（提醒 {r['id']}）：{push_error(e)}", flush=True)
             else:
                 _retry[r["id"]] = (tries, now + RETRY_WAIT[tries - 1])
-                print(f"[remind] 推送失败，{RETRY_WAIT[tries - 1] // 60} 分钟后再试（提醒 {r['id']}）：{type(e).__name__}: {e}", flush=True)
+                print(f"[remind] 推送失败，{RETRY_WAIT[tries - 1] // 60} 分钟后再试（提醒 {r['id']}）：{push_error(e)}", flush=True)
             continue
         _retry.pop(r["id"], None)
         store.reminder_update(r["id"], notified_at=now)
