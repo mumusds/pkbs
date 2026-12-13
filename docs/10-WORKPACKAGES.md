@@ -3480,7 +3480,7 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - 扩展 0.3.10（07 第 19 节）。
     - 测试：`tests/test_t89.py`，浏览器测试 `PolishE2E.test_t89`。
   - 和规格不同的：
-    - 改了三项旧测试的期望：`tests/test_linkinfo.py`（带括号的网址以前“定位不到就不生成简介”，现在生成）、`tests/test_trash.py`（放回的提示）、`tests/test_t73.py` 没动但那句话的后半变了。
+    - 改了几项旧测试的期望：`tests/test_linkinfo.py`（带括号的网址以前“定位不到就不生成简介”，现在生成）、`tests/test_trash.py` 和 `tests/test_e2e.py`（放回的提示跟着自动同步的设置走）、`tests/test_t79.py`（模型给的摘要是数字时以前转成文字，现在当没给）、`tests/test_tags.py`（配置写错抛 `ConfigError`）。
     - `kb --help` 没有按用途分组，只把子命令那一长串花括号收成了 `<子命令>`。
     - 没有做：
       - 文档删掉后、索引更新前还能搜到标题；一行里两个网址只存第一个；`from` 被当成跟踪参数去掉。

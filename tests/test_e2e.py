@@ -1028,7 +1028,7 @@ class TrashE2E(HomeCase):
         self.assertIn("保留 30 天，到期自动清掉", out["note"])
         self.assertRegex(out["foot"], r"^共 2 篇 · 占 \d+ (B|KB)$")
         self.assertEqual((out["clearText"], out["clearPicked"]), ("清空回收站", "彻底删除 1 篇"))
-        self.assertIn("已放回 dev 分类。索引约 60 秒后更新，之后就能搜到", out["restoreToast"])
+        self.assertIn("已放回 dev 分类。自动同步关着：在后台点“立即同步”之后才能搜到", out["restoreToast"])   # 测试服务的自动同步是关的（T89）
         self.assertIn("去看看", out["restoreToast"])
         self.assertEqual((out["badgeAfter"], out["itemsRows"]), ("1", 1))
         self.assertIn("venv a", out["itemsText"])
