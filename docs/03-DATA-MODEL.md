@@ -847,7 +847,8 @@ CREATE TABLE IF NOT EXISTS category_suggestions (
 |---|---|
 | `was` | 删除前的状态：`archived`、`review` 或 `blocked_sensitive`。放回去时据此决定回到哪里 |
 | `doc_path` | 删除前文档的相对路径 |
-| `later` | 删除前的待看标记（0、1、2） |
+| `later` | 删除前的待看标记（0、1、2）。放回时 0 存成空（T91） |
+| `reasons` | 删除前“要人看的原因”（T91 起记；老的记录没有这一项，放回时用状态库里的） |
 | `source` | 给列表显示用：文件只留文件名，网址去掉协议 |
 | `by` | 发起删除的令牌名；命令行是 `cli` |
 | `bytes` | 这个目录的总大小，放进去时算一次 |

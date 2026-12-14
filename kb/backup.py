@@ -102,7 +102,7 @@ def _listing(cfg: Config, with_sources: bool, dest_dir: Path) -> list[tuple[Path
         top = cfg.root / rel
         if top.is_symlink():                    # 数据目录是一个指到别处的链接：以前不声不响地跳过，包里就没有这一块
             raise KBError(f"{top} 是一个符号链接（指向 {os.readlink(top)}），备份不跟着链接走，这一块不会在包里。"
-                          f"把 kb.toml 的 [paths] 里这一项直接写成真实的目录，再备份")
+                          f"数据目录要真的放在知识库目录里面：把里面的东西搬回来，去掉这个链接，再备份")
         if not wanted(top):
             continue
         if top.is_file():

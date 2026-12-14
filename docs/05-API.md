@@ -1008,6 +1008,7 @@ curl -s $KB/v1/jobs/9a1b2c3d4e5f -H "Authorization: Bearer $KB_TOKEN"
 | `overdue` | 布尔 | 未完成且已到期 |
 
 时区：解析“明天 9 点”这类话时需要知道调用方的时区。用 `tz_offset` 传，含义同 JavaScript 的 `getTimezoneOffset()`（UTC 减本地，单位分钟；北京时间是 `-480`）。POST 时放请求体，也可以放查询参数。不传就用中心机的时区。
+另外可以带 `tz`：时区名（`Intl.DateTimeFormat().resolvedOptions().timeZone` 给的，如 `Europe/Berlin`）。中心机认得这个名字时用它，不认得就退回 `tz_offset`。有夏令时的地方要带它：只凭偏移，跨切换日的时间会差一小时。网页每次都带。
 
 #### GET /v1/reminders — 列出提醒
 

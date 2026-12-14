@@ -375,6 +375,7 @@ User=你的用户名
 WorkingDirectory=/home/你的用户名/kb
 EnvironmentFile=/home/你的用户名/.config/pkbs/env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=TZ=Asia/Shanghai
 ExecStart=/home/你的用户名/pkbs/.venv/bin/kb serve
 Restart=on-failure
 RestartSec=5
@@ -382,6 +383,9 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 ```
+
+`TZ` 写你自己所在的时区。云服务器多半是 UTC：不写的话，“今天存了几篇”、存入日期、每天几点备份这些按日期算的地方都按 UTC。
+网页上建的提醒不受它影响（浏览器会把自己的时区名带上，夏令时也算得对）；命令行里 `kb remind` 用的是运行命令那台机器的时区。
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now kb
@@ -666,7 +670,10 @@ kb backup                          # 打包到 ~/kb/backups/，只留最近 7 �
 kb backup --out /mnt/nas/kb        # 放到另一块盘（推荐）
 ```
 
-`--no-sources` 不带原件（包小很多，但以后不能重新处理），`--keep N` 改保留份数。
+`--no-sources` 不带原件（包小很多，但以后不能重新处理；文档里存在本地的图片也在原件目录里，同样不在包里），`--keep N` 改保留份数。
+清旧包按文件的修改时间，最新的留着，刚做的这一份不会被清掉。
+上传之后还没处理成的文件（失败的、等本地模型的）不在包里，备份时有的话会说一句有几个；先在网页“待处理”里重试或删掉再备份。
+换过保险箱主密码的话，以前做的备份里的保险箱仍然要用当时的主密码解开。
 
 备份包里是整个库和状态库，不加密。包只有自己能读（0600），第一次建的备份目录也只有自己能进；放到共享的盘上时，注意那里别人能不能读。`.kb/` 同样只给自己（0.8.0 起；旧库的 `.kb/` 别人能进时，`kb doctor --fix` 可以一次收紧，`kb doctor` 会提醒运行 `chmod 700`）。
 
@@ -1021,6 +1028,8 @@ cd ~/kb && kb doctor
 ```
 
 再照 3.4 节装好服务。令牌保存在状态库里，迁移后继续有效；其他设备只需要改中心机地址。
+做备份那一刻还在排队、正在做的任务，恢复后记成“没做完”，不会自己重跑：在网页“待处理”里看一眼，要的话重新提交。
+`[paths]` 里的数据目录必须真的在知识库目录里面，不能是指到别的盘的符号链接；想换盘就把整个知识库目录搬过去。
 新机器上的 kb 版本不能比生成备份的那台旧。
 
 ---
