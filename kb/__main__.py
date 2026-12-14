@@ -801,7 +801,7 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             print(f"今天的外部模型调用次数用完了（上限 {usage.limit(cfg)} 次）：这次不生成新的流程卡，已有的照常。明天再运行 kb sync。")
     report = cfg.path("state").parent / f"enrich-report-{os.getpid()}.json"
     cmd += ["--report", str(report)]
-    rc = subprocess.run(cmd, env=env).returncode
+    rc = _step(cmd, "生成流程卡", SYNC_TIMEOUT, env=env)
     try:                                       # 流程卡工具是另一个进程：它在报告里写了调用次数，这里记到当天
         used = json.loads(report.read_text(encoding="utf-8")).get("llm") or {}
         for route in usage.ROUTES:
@@ -816,7 +816,7 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         rc = rc or 1
     else:
         for step in (["qmd", "update"], ["qmd", "embed"]):
-            rc = subprocess.run(step, cwd=cfg.root, env=search.qmd_env(cfg.root)).returncode or rc     # 在知识库目录下运行，项目内的索引才会被用到
+            rc = _step(step, "更新索引" if step[1] == "update" else "生成向量", SYNC_TIMEOUT, cwd=cfg.root, env=search.qmd_env(cfg.root)) or rc     # 在知识库目录下运行，项目内的索引才会被用到
     store.meta_set("last_sync", json.dumps({"at": time.time(), "rc": rc}))
     from .manage import cleanup
     cleanup(cfg, store)
@@ -943,7 +943,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
     print("重建索引（流程卡在备份里，不用重新调用模型；生成向量可能要几分钟）……")
     rc = 0
     for step in (["qmd", "update"], ["qmd", "embed"]):
-        rc = subprocess.run(step, cwd=root, env=search.qmd_env(root), capture_output=True).returncode or rc
+        rc = _step(step, "重建索引", SYNC_TIMEOUT, cwd=root, env=search.qmd_env(root), capture_output=True) or rc
     print("索引已重建。" if rc == 0 else "[注意] 索引重建有步骤失败，进入目录后运行 kb sync 查看原因。")
     print(f"接下来：cd {here} && kb doctor；密钥在环境变量里，不在备份里，换了机器要重新设置。")
     return rc
@@ -1058,6 +1058,18 @@ def cmd_recent(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     return 0
 
 
+SYNC_TIMEOUT = 6 * 3600       # 同步里每一步最长跑这么久：卡死的子进程不能一直占着写入锁（T90）
+
+
+def _step(cmd: list[str], what: str, timeout: int, **kw: Any) -> int:
+    """跑同步的一步，返回退出码。超时就杀掉，说一句话，算失败。"""
+    try:
+        return subprocess.run(cmd, timeout=timeout, **kw).returncode
+    except subprocess.TimeoutExpired:
+        print(f"[错误] {what}跑了 {timeout // 3600} 小时还没完，已经停掉。再运行一次 kb sync 会从没做完的地方接着做。", file=sys.stderr)
+        return 1
+
+
 def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     """保险箱：加密和解密都在这台机器上做，中心机只存密文。"""
     import getpass
@@ -1166,6 +1178,8 @@ def cmd_vault(cfg: Config, store: Store | None, args: argparse.Namespace) -> int
             raise KBError("用法：kb vault add <名称> [内容 | -]；不写内容会提示输入（不回显），- 表示从标准输入读")
         label, rest = args.args[0], args.args[1:]
         text = sys.stdin.read() if rest == ["-"] else " ".join(rest) if rest else getpass.getpass("内容（不回显，一行）：")
+        if rest and rest != ["-"]:
+            print("[提示] 内容写在命令行里会留在 shell 的历史记录里。下次只写名称，按提示输入（不回显），或用 - 从标准输入读。", file=sys.stderr)
         if not text.strip():
             raise KBError("内容是空的")
         # 不用输主密码：只用公钥加密。公钥来自中心机，所以和本机记下的比一下；对不上就解锁，改用自己的密钥加密

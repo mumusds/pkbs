@@ -94,6 +94,23 @@ def _with_fresh(cfg: Config, rows: list[dict]) -> None:
             r["metadata"] = {**{k: v for k, v in (r.get("metadata") or {}).items() if k not in FRESH_KEYS}, **h}
 
 
+def _still_there(cfg: Config, rows: list[dict]) -> list[dict]:
+    """去掉库里已经没有的文档：删除、改分类之后索引要等下一次同步才更新，这期间不该再搜到它（T90）。
+    镜像客户端没有库目录，不查。"""
+    if cfg.mirror:
+        return rows
+    lib = cfg.path("library")
+    if not lib.is_dir():
+        return rows
+    keep = []
+    for r in rows:
+        rel = re.sub(r"^qmd://[^/]+/", "", r.get("file") or "")
+        p = (lib / rel).resolve() if rel else None
+        if p is None or lib not in p.parents or p.is_file():
+            keep.append(r)
+    return keep
+
+
 def _filter(category: str | None, source_type: str | None, trust: str | None) -> dict | None:
     conds = [{"field": k, "operator": "eq", "value": v}
              for k, v in (("category", category), ("source_type", source_type), ("trust", trust)) if v]
@@ -453,6 +470,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         if hidden:
             rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") not in hidden]
     _with_fresh(cfg, rows)
+    rows = _still_there(cfg, rows)
     if mode == "tag":
         cats = [(category, "category"), (source_type, "source_type"), (trust, "trust")]
         rows = [r for r in rows if all(not v or (r.get("metadata") or {}).get(k) == v for v, k in cats)]

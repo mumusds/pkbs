@@ -839,12 +839,15 @@ def main() -> int:
             out_sig = _sig(out) if out is not None and res["status"] in ("ok", "reused", "skipped_unchanged") else None
             if out_sig is not None and sigs.get(rel) is not None:
                 now_seen[rel] = [*sigs[rel], str(out), out_sig[0], out_sig[1]]
+            shown = rel                          # 私密文档的文件名里常带标题：进度行（会进服务日志）里不写
+            if out is not None and args.private_output_dir and Path(args.private_output_dir).expanduser().resolve() in out.parents:
+                shown = "（私密内容）"
             if res["status"] == "failed":
-                print(f"  [{idx}/{total}] 失败 {rel}: {res.get('error')}", file=sys.stderr)
+                print(f"  [{idx}/{total}] 失败 {shown}: {res.get('error')}", file=sys.stderr)
             if res["status"] == "ok":
                 n = len(res.get("unverified") or [])
                 tail = f"（{n} 条未核实）" if n else ""
-                print(f"  [{idx}/{total}] 完成 {rel}{tail}")
+                print(f"  [{idx}/{total}] 完成 {shown}{tail}")
 
     save_seen(output_dir, enrich_version, now_seen)
     removed = prune_orphans(input_dir, output_dir, dry_run=False) if args.prune else []

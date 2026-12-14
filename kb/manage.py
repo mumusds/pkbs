@@ -161,9 +161,9 @@ def reindex(cfg: Config, wait: float = 20) -> bool:
         return False
     try:
         with write_lock(cfg, "更新索引", wait=wait, name="sync"):
-            subprocess.run(["qmd", "update"], cwd=cfg.root, env=qmd_env(cfg.root), capture_output=True)
+            subprocess.run(["qmd", "update"], cwd=cfg.root, env=qmd_env(cfg.root), capture_output=True, timeout=1800)
         return True
-    except KBError:
+    except (KBError, subprocess.TimeoutExpired):
         return False
 
 

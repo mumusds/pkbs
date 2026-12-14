@@ -1284,6 +1284,8 @@ def _r_find(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) ->
 
 @api("GET", "/v1/docs/(.*)")
 def _r_docs(h: Any, app: App, who: dict[str, Any], q: dict[str, str], m: Any) -> Any:
+    if q.get("private") in ("1", "true"):        # 私密文档的路径里常带标题：访问日志里不写（T90）
+        h.log_path = "/v1/docs/（私密）"
     return app.read(who, m.group(1), q)
 
 
@@ -1651,7 +1653,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     return self._send(200, {"ok": True}, self._cookie("", 0))
                 if path == "/mcp":
                     if method != "POST":             # 不提供服务器主动推送的流
-                        raise KBError("这个地址只接受 POST", 405)
+                        e405 = KBError("这个地址只接受 POST", 405)
+                        e405.allow = "POST"
+                        raise e405
                     if not self.headers.get("Authorization"):
                         raise KBError("需要在 Authorization 请求头里带访问令牌", 401)
                     who = self._auth(method)
@@ -1674,7 +1678,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._send(500, {"error": "服务器内部错误", "code": "internal"})
             finally:
                 if path not in STATIC:
-                    shown = "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in path)[:300]   # 路径里的换行不能造出一行假日志
+                    shown = "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in (self.__dict__.pop("log_path", "") or path))[:300]   # 路径里的换行不能造出一行假日志
                     log.info(f"{time.strftime('%H:%M:%S')} {who_name} {method} {shown} {code}")
 
         def do_GET(self) -> None:
