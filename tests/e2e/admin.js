@@ -37,6 +37,23 @@ const CASES = {
     out.leftText = await page.textContent('.table.trash tbody');
     return out;
   },
+  /* T90：命令菜单里内置分类写中文名、添加时不列它们；回来的是 200 却不是 JSON 时说得清 */
+  async t90(page, job) {
+    const out = {};
+    const ta = '.sbox textarea';
+    await page.goto(job.base + '/#/');
+    await page.waitForSelector(ta);
+    await page.fill(ta, '/'); await page.waitForSelector('.slash .opt');
+    out.findMenu = await page.textContent('.slash');
+    await page.fill(ta, ''); await page.press(ta, 'Control+i');
+    await page.waitForSelector('.ic.plus[aria-pressed=true]');
+    await page.fill(ta, '/'); await page.waitForSelector('.slash .opt');
+    out.addMenu = await page.textContent('.slash');
+    out.addCats = await page.evaluate(() => [...document.querySelectorAll('select')].filter(s => [...s.options].some(o => o.textContent === '自动')).flatMap(s => [...s.options].map(o => o.value)));
+    await page.route('**/v1/topics', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<html>请先登录</html>' }));
+    out.notJson = await page.evaluate(() => api('GET', '/v1/topics').then(() => 'ok', e => e.message));
+    return out;
+  },
   /* T89：内置分类不露内部名字、后台右栏的空提示排成一行、标签输入框有名字、自动同步关着时不说“约 60 秒” */
   async t89(page, job) {
     const out = {};

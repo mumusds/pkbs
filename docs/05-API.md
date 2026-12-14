@@ -1642,7 +1642,7 @@ curl -s $KB/v1/admin/actions/doctor -H "Authorization: Bearer $KB_TOKEN" -H 'Con
 
 实现：`webadmin.inbox_list`。列出知识库目录下 `inbox/` 里的 Markdown 文件（Agent 按 `kb-contribute` 技能写的知识草稿，等人审核）。符号链接和子目录不列。
 
-返回 `{"drafts": [...]}`，每项：
+返回 `{"drafts": [...], "total": N}`。草稿多于 100 份时只给最近改过的 100 份，`total` 是全部的份数（T90）。每项：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -2439,6 +2439,16 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 不给 `start` 和 `raw` 时只返回流程卡。没有“读全文”的选项。
 
 返回：第一行是 `[<路径> 第 A–B 行，共 N 行；继续读：kb_read(ref="...", start=B+1)]`（读到末尾时没有“继续读”），后面是内容。
+
+T90 起：
+
+- 第一行和 `kb read` 用同一个函数拼，读流程卡时带上“原链接已失效”“项目：★… · 最近提交…”“用户备注：…”。
+- 一次最多给 40000 个字，在行边界截，第一行多一句“太长，只给到第 N 行”；单独一行就超了的截在字上，写“第 N 行有 M 个字，只给了前 40000 个”。
+- `start` 超过总行数回错误 `这篇只有 N 行，start 写大了`。
+- 四个工具都不收没定义的参数：回 `kb_find 没有参数 tags。可用的有：…`。以前悄悄忽略。
+- `arguments` 不是对象回 JSON-RPC 错误 `Invalid params: arguments 应该是一个对象`（以前说成 `Unknown tool`）。
+- 提示里的命令行写法换成工具的写法（`--deep` → `deep=true`、`--category / --type` → `category、type 参数`、`--private` → `private=true`）。
+- `kb_find` 的每条结果多一行 `标签：a、b`（最多 8 个；`kb find` 也一样）。语义检索试过仍没有结果时说“关键词和语义检索都试过了”，不再叫人加 `--deep`。
 
 失败：`ref 不能为空`、`找不到文档 ...`、`这是私密文档。...`。
 

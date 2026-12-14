@@ -1687,6 +1687,19 @@ class PolishE2E(HomeCase):
         self.assertNotEqual(out["trashDays"], 0)
         self.assertEqual(out["segPressed"], 1)
 
+    def test_t90(self):
+        from kb import quick
+        self.upload("a.md", self.doc(), category="dev")
+        quick.save_memo(self.cfg, self.store, "记一条备忘，用来看命令菜单里内置分类怎么显示")
+        out = self.run_case("t90", as_="admin")
+        self.assertIn("备忘", out["findMenu"])
+        self.assertNotIn("_memo", out["findMenu"])
+        self.assertNotIn("备忘只在这个分类", out["addMenu"])
+        self.assertNotIn("_memo", out["addMenu"])
+        self.assertIn("dev", out["addCats"])
+        self.assertFalse([v for v in out["addCats"] if v.startswith("_")], out["addCats"])
+        self.assertIn("服务器的回应看不懂", out["notJson"])
+
     def test_t89(self):
         from kb import quick
         a = self.upload("a.md", self.doc(), category="dev")[1]["results"][0]
