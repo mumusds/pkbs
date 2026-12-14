@@ -39,7 +39,7 @@ def _git(cwd: Path, *args: str, timeout: int = 180, check: bool = True) -> subpr
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}        # 需要输密码时直接失败，不要卡住等输入
     try:
         p = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=cwd, env=env, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         raise KBError(f"git {args[0]} 超过 {timeout} 秒没有完成（网络不通，或在等待输入密码）", 504) from None
     if check and p.returncode != 0:
@@ -86,7 +86,8 @@ def _prepare_repo(cfg: Config) -> Path:
         remote = str(bare)
         if not bare.exists():                      # 放在中心机本机的裸仓库：不存在就建一个
             bare.parent.mkdir(parents=True, exist_ok=True)
-            _git(bare.parent, "init", "--bare", "-b", branch, str(bare))
+            _git(bare.parent, "init", "--bare", str(bare))             # 不用 -b：Git 2.28 之前不认（T91）
+            _git(bare, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
     repo = repo_dir(cfg)
     if not (repo / ".git").is_dir():
         if repo.exists() and any(repo.iterdir()):
@@ -198,7 +199,7 @@ def _save_state(cfg: Config, **kw: Any) -> None:
 
 def _qmd(cfg: Config, *args: str, timeout: int = 1800, quiet: bool = True) -> tuple[int, str]:
     try:
-        p = subprocess.run(["qmd", *args], cwd=cfg.root, env=qmd_env(cfg.root), capture_output=quiet, text=True,
+        p = subprocess.run(["qmd", *args], cwd=cfg.root, env=qmd_env(cfg.root), capture_output=quiet, text=True, encoding="utf-8", errors="replace",
                            timeout=timeout)
     except subprocess.TimeoutExpired:
         return 1, f"qmd {args[0]} 超时"

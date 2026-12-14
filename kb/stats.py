@@ -72,7 +72,7 @@ def pairs(recs: list[dict[str, Any]], ref_to_id: dict[str, str]) -> list[tuple[d
 
 def compute(cfg: Config, store: Any, days: float = 30, top: int = 10) -> dict[str, Any]:
     recs = list(records(cfg, days))
-    lib = cfg["paths"]["library"].rstrip("/") + "/"
+    lib = Path(cfg["paths"]["library"]).as_posix().rstrip("/") + "/"      # 写成 ./raw_mds 也对得上（T91）
     docs = {r["id"]: r for r in store.list("archived") if r["doc_path"]} if store is not None else {}
     ref_to_id = {r["doc_path"][len(lib):] if r["doc_path"].startswith(lib) else r["doc_path"]: i for i, r in docs.items()}
 

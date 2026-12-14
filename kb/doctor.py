@@ -299,7 +299,7 @@ def check_library(cfg: Config, rep: Report) -> None:
     if shutil.which("qmd"):
         try:
             p = subprocess.run(["qmd", "collection", "list"], cwd=cfg.root, env=qmd_env(cfg.root),
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             have = set(re.findall(r"(?m)^(\S+) \(qmd://", p.stdout))
             where = "知识库目录里的 .qmd" if (cfg.root / ".qmd").is_dir() else "全局索引（这台机器上所有项目共用）"
             want = [cfg["qmd"]["collection"]] + ([cfg["qmd"]["private_collection"]] if cfg.has_local_only() else [])

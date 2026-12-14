@@ -1121,6 +1121,8 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], max_connections: int = 128) -> None:
+        if ":" in str(address[0]):                # ::1、Tailscale 的 v6 地址：以前报一句英文的 gaierror 就退了（T91）
+            self.address_family = socket.AF_INET6
         super().__init__(address, handler)
         self.max_connections = max(1, int(max_connections))
         self._slots = threading.BoundedSemaphore(self.max_connections)

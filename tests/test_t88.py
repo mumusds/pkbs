@@ -68,7 +68,7 @@ class LockLostTest(KBCase):
         def now():
             clock["t"] += 400
             return clock["t"]
-        fake = types.SimpleNamespace(time=now, sleep=lambda s: None, strftime=__import__("time").strftime)
+        fake = types.SimpleNamespace(time=now, monotonic=now, sleep=lambda s: None, strftime=__import__("time").strftime)     # 等锁用的是单调时钟（T91）
         try:
             with mock.patch.object(convert, "convert_file", slow), app.writing():
                 with mock.patch.object(manage, "time", fake), self.assertRaises(LockLost) as cm:

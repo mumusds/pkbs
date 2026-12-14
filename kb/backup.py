@@ -40,6 +40,33 @@ def backup_dir(cfg: Config, out: str | None = None) -> Path:
     return (cfg.root / Path(d).expanduser()).resolve()
 
 
+def _settle_queue(snap: Path) -> None:
+    """快照里还排着、正做着的任务记成没做完（T91）。不然恢复后一起服务，它们全被重新排队：
+    “正在运行的备份”再做一次并清掉最旧的一份，当时的上传任务因为文件不在而失败。"""
+    import sqlite3
+    try:
+        db = sqlite3.connect(snap)
+        try:
+            db.execute("UPDATE queue SET status = 'failed', finished_at = ?, result = ? WHERE status IN ('queued', 'running')",
+                       (time.time(), json.dumps({"error": "做备份的时候这个任务还没做完"}, ensure_ascii=False)))
+            db.commit()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        pass
+
+
+def _waiting_uploads(cfg: Config, store: Any) -> int:
+    """上传之后还没处理成的文件有几个（失败、等本地模型）：唯一的一份在 .kb/uploads/ 里，不进备份。"""
+    up = (cfg.path("state").parent / "uploads").as_posix().rstrip("/") + "/"
+    n = 0
+    for st in ("failed", "blocked_private"):
+        for r in store.list(st):
+            key = r["source_key"] or ""
+            n += key.startswith("file:") and Path(key[5:]).as_posix().startswith(up)
+    return n
+
+
 def _members(cfg: Config, with_sources: bool) -> list[Path]:
     """要备份的目录和文件（相对知识库目录）。"""
     keys = ["library", "review", "ready", "ready_private", "versions"] + (["sources"] if with_sources else [])
@@ -47,7 +74,16 @@ def _members(cfg: Config, with_sources: bool) -> list[Path]:
     out.append(Path(cfg["paths"]["state"]).parent / "trash")          # 回收站：里面的东西还能放回去
     out += [Path("inbox"), Path("eval"), Path("kb.toml"), Path("AGENTS.md"), Path("CLAUDE.md"), Path(".gitignore"),
             Path("tools"), Path(".claude")]
-    return [p for p in out if not p.is_absolute() and (cfg.root / p).exists()]
+    root = cfg.root.resolve()
+    rel = []
+    for p in out:                              # 写成绝对路径的（在知识库目录里）换成相对的照常备份（T91；以前不声不响地跳过，验证还说通过）
+        if p.is_absolute():
+            try:
+                p = p.resolve().relative_to(root)
+            except ValueError:
+                raise KBError(f"{p} 不在知识库目录里，备不进包。[paths] 里的目录要放在 {root} 里面") from None
+        rel.append(p)
+    return [p for p in rel if (cfg.root / p).exists()]
 
 
 def _listing(cfg: Config, with_sources: bool, dest_dir: Path) -> list[tuple[Path, str, bool]]:
@@ -97,6 +133,7 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
     dest_dir = private_dir(backup_dir(cfg, out))       # 新建的备份目录 0700（T58）
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{PREFIX}{stamp}.tar.gz"
+    waiting = _waiting_uploads(cfg, store)
     tmp = dest.with_name(dest.name + ".part")
     state_rel = Path(cfg["paths"]["state"])
     if lock is None:
@@ -111,6 +148,7 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
         snap = Path(td) / "state.db"
         with lock():
             store.backup_to(snap)               # 用 SQLite 的在线备份取一份一致的快照，服务不用停
+            _settle_queue(snap)
             counts = store.counts()
             entries = _listing(cfg, with_sources, dest_dir)
         manifest = {"format": FORMAT, "created": time.time(), "created_text": stamp, "with_sources": with_sources,
@@ -156,15 +194,24 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
     keep = int(cfg["backup"].get("keep", 7) if keep is None else keep)
     dropped = 0
     if keep > 0 and (checked is None or checked["ok"]):     # 只留最近的几份；新的这份验证没过时，旧的一份都不删
-        for old in sorted(dest_dir.glob(f"{PREFIX}*.tar.gz"), reverse=True)[keep:]:
-            old.unlink()
+        # 按修改时间排，刚做好的这份不算在里面（T91）：以前按文件名排，机器的时区往西改过、时钟回拨过之后，
+        # 新的这份名字比旧的“早”，keep = 1 时当场把它自己删了
+        def age(p: Path) -> float:
+            try:
+                return p.stat().st_mtime
+            except OSError:
+                return 0.0
+        others = sorted((p for p in dest_dir.glob(f"{PREFIX}*.tar.gz") if p != dest), key=age, reverse=True)
+        for old in others[max(0, keep - 1):]:
+            old.unlink(missing_ok=True)
             dropped += 1
     docs = counts.get("archived", 0)
     out_res = {"file": str(dest), "size": size, "files": files, "dropped": dropped,
                "message": f"已备份到 {dest}（{size / 1048576:.1f} MB，{docs} 篇已入库文档，{files} 个文件"
                           + ("" if with_sources else "，不含原件") + (f"；清掉了 {dropped} 份旧备份" if dropped else "") + "）"
                           + (f"。打包期间有 {len(skipped)} 个文件被删掉或挪走了，没有进包"
-                             + (f"（其中 {docs_skipped} 个是文档）" if docs_skipped else "") if skipped else ""),
+                             + (f"（其中 {docs_skipped} 个是文档）" if docs_skipped else "") if skipped else "")
+                          + (f"。有 {waiting} 个上传的文件还没处理完（失败或等本地模型），它们不在备份里：先重试或重新提交，再备份" if waiting else ""),
                "skipped": skipped}
     out_res["summary"] = out_res["message"]                # 不带验证结果的那句（命令行把验证结果单独放在最后一行）
     if checked is not None:
@@ -568,6 +615,8 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
                 dest.unlink(missing_ok=True)
                 raise KBError(f"{BROKEN}。解到 {m.name} 时断的，前面的文件已经写进 {root}，这个目录不能当知识库用") from None
             os.utime(dest, (m.mtime, m.mtime))
+            if os.name == "posix" and m.name != state_name:      # 权限照包里的来（T91）：脚本的可执行位、你特意收紧过的目录。只取读写执行九位
+                os.chmod(dest, (m.mode & 0o777) or 0o600)
     state = root / state_name
     for extra in (state.with_name(state.name + "-wal"), state.with_name(state.name + "-shm")):
         extra.unlink(missing_ok=True)           # 覆盖恢复时，旧库留下的日志文件不能和新库混用

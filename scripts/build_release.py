@@ -189,7 +189,7 @@ def main() -> None:
             old.unlink()
     run([sys.executable, "-m", "pip", "wheel", "-q", ".", "--no-deps", "-w", str(DIST)], cwd=ROOT)
     for junk in ("build", *(f"{stem}.egg-info" for stem in (NAME, *OLD_NAMES))):
-        subprocess.run(["rm", "-rf", str(ROOT / junk)])
+        shutil.rmtree(ROOT / junk, ignore_errors=True)
     wheel = next(DIST.glob(f"{NAME}-*.whl"))
 
     target = DIST / f"{NAME}-{version}.zip"

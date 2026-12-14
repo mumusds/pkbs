@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import urllib.parse
+from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__, search
@@ -241,6 +242,20 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
             raise KBError("镜像里没有私密文档；这台机器也没有配置中心机")
         return private
 
+    def fresh() -> None:
+        """镜像客户端：mirror.json 变了就重读配置（T91）。常驻的 kb mcp 以前只在自己拉到文档变动时重读：
+        别的进程拉的、只改了标签和备注的那几次都看不到，新文档按 ID 读不到。"""
+        if not cfg.mirror:
+            return
+        try:
+            sig = (cfg.root / Path(cfg["mirror"].get("dir") or "mirror") / "mirror.json").stat().st_mtime_ns
+        except OSError:
+            sig = 0
+        if sig != state.get("sig"):
+            if "sig" in state:
+                state["cfg"] = Config(cfg.file)
+            state["sig"] = sig
+
     def find(query: str, category: str | None, type: str | None, deep: bool, n: int, private: bool,
              tag: str | list[str] | None = None, tag_any: list[str] | None = None, tag_not: list[str] | None = None) -> dict:
         if hub(private):
@@ -248,8 +263,8 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
                                tag_any=tag_any, tag_not=tag_not)
         if cfg.mirror:
             from . import mirror
-            if mirror.maybe_pull(cfg):
-                state["cfg"] = Config(cfg.file)
+            mirror.maybe_pull(cfg)
+            fresh()
         return search.find(state["cfg"], query, category=category, source_type=type, n=n, deep=deep, private=private,
                            device="mcp", tag=tag, store=store, tag_any=tag_any, tag_not=tag_not)
 
@@ -257,6 +272,7 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
         spec = ref + (f":{start}" + (f":{count}" if count else "") if start else "")
         if hub(private):
             return client.read(cfg, spec, raw, False, private)
+        fresh()
         return search.read(state["cfg"], store, spec, raw=raw, allow_private=private, device="mcp")
 
     def topics() -> list:
@@ -273,6 +289,11 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
 
 def serve_stdio(cfg: Any, store: Any, allow_private: bool = False) -> int:
     backend = local_backend(cfg, store, allow_private)
+    for stream in (sys.stdin, sys.stdout, sys.stderr):      # MCP 规定用 UTF-8：系统代码页不是 UTF-8 的机器上中文会坏（T91）
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     out = sys.stdout
     sys.stdout = sys.stderr                       # 标准输出只能有协议消息：别处不小心 print 的内容改走标准错误
     for line in sys.stdin:

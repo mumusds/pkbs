@@ -55,9 +55,12 @@ def serve_lock(state_dir: Path) -> Any:
         return True
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         f.close()
         return None
+    except OSError:                # 这个文件系统不支持文件锁（没开锁服务的 NFS、部分网络盘）：和没有 fcntl 一样，不拦（T91）
+        f.close()
+        return True
     return f
 
 
@@ -82,22 +85,25 @@ def write_lock(cfg: Config, what: str, wait: float = 0, name: str = "write", not
         state = {"held": False}
 
         def take(limit: float, tell: bool) -> None:
-            start = time.time()
+            start = time.monotonic()           # 单调时钟：合盖再开、对时跳变不会让它一下子“等满了”（T91）
             told = False
             while True:
                 try:
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
-                except OSError:
+                except BlockingIOError:
                     f.seek(0)
                     holder = f.read().strip() or "另一个 kb 进程"
-                    if time.time() - start >= limit:
+                    if time.monotonic() - start >= limit:
                         doing = "同步索引" if name == "sync" else "写入知识库"
                         raise KBError(f"{holder} 正在{doing}，请稍后再试", 423) from None
-                    if tell and not told and time.time() - start > 2:
+                    if tell and not told and time.monotonic() - start > 2:
                         told = True
                         print(f"正在等 {holder} 做完（最多等 {int(limit)} 秒）……", file=sys.stderr, flush=True)
                     time.sleep(0.2)
+                except OSError:                # 文件系统不支持文件锁：不加锁照做，不是“有人占着”（T91；以前等满 300 秒再报错）
+                    state["nolock"] = True
+                    return
             f.seek(0)
             f.truncate()
             f.write(f"{what}（进程 {os.getpid()}）")
@@ -142,9 +148,11 @@ def lock_holder(cfg: Config, name: str) -> str | None:
     try:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             f.seek(0)
             return f.read().strip() or "另一个 kb 进程"
+        except OSError:
+            return None
         fcntl.flock(f, fcntl.LOCK_UN)
         return None
     finally:

@@ -39,6 +39,8 @@ def port_of(cfg: Config) -> int:
 
 
 def _alive(pid: int) -> bool:
+    if os.name == "nt":                     # Windows 上 os.kill(pid, 0) 不是“看一眼”，是结束那个进程：只靠端口通不通判断（T91）
+        return True
     try:
         os.kill(pid, 0)
     except (OSError, ValueError):
@@ -47,6 +49,12 @@ def _alive(pid: int) -> bool:
         cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
         return b"qmd" in cmd
     except OSError:
+        pass
+    try:                                    # 没有 /proc 的系统（macOS）：问 ps（T91；以前只要进程号活着就算数）
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=5).stdout
+        return "qmd" in out
+    except (OSError, subprocess.SubprocessError):
         return True
 
 
@@ -92,8 +100,8 @@ def start(cfg: Config, wait: float = 40.0) -> dict[str, Any]:
         raise RuntimeError(f"启动 qmd 失败：{e}") from None
     finally:
         log.close()
-    deadline = time.time() + wait
-    while time.time() < deadline:
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise RuntimeError(f"qmd 后台进程启动后退出了，日志见 {log_file(cfg)}")
         if _health(port, 0.5):
@@ -112,6 +120,8 @@ def stop(cfg: Config) -> bool:
     except OSError:
         pass
     if not st:
+        return False
+    if not _alive(int(st["pid"])):             # 进程号已经是别人的了：只删状态文件，不发信号
         return False
     try:
         os.kill(int(st["pid"]), signal.SIGTERM)

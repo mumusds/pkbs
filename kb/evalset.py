@@ -76,7 +76,7 @@ def add(cfg: Config, store: Any, query: str, refs: list[str], category: str = ""
 
 def suggest(cfg: Config, store: Any, days: float = 90, limit: int = 20) -> list[dict[str, Any]]:
     """从日志里找“查了之后读了”的组合，去掉评测集里已有的。出现次数多的排前面。"""
-    lib = cfg["paths"]["library"].rstrip("/") + "/"
+    lib = Path(cfg["paths"]["library"]).as_posix().rstrip("/") + "/"
     docs = {r["id"]: r for r in store.list("archived") if r["doc_path"]}
     ref_to_id = {r["doc_path"][len(lib):]: i for i, r in docs.items() if r["doc_path"].startswith(lib)}
     have = {(q["query"].strip(), d) for q in load(cfg) for d in q["expect"]}

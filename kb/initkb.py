@@ -47,7 +47,7 @@ def _client_rules(root: Path, made: list[str]) -> None:
 
 
 def _qmd(root: Path, *args: str) -> tuple[int, str]:
-    p = subprocess.run(["qmd", *args], cwd=root, env={**os.environ, "PWD": str(root)}, capture_output=True, text=True,
+    p = subprocess.run(["qmd", *args], cwd=root, env={**os.environ, "PWD": str(root)}, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=120)
     return p.returncode, (p.stdout + p.stderr).strip()
 

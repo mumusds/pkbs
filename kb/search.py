@@ -288,7 +288,7 @@ def _qmd(cfg: Config, mode: str, query: str, coll: str, n: int, flt: dict | None
     if mode == "query" and not rerank:
         cmd.append("--no-rerank")
     try:
-        p = subprocess.run(cmd, cwd=cfg.root, env=qmd_env(cfg.root), capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, cwd=cfg.root, env=qmd_env(cfg.root), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         raise KBError(f"qmd {mode} 超过 {timeout} 秒没有返回（语义检索在没有显卡的机器上较慢）", 504) from None
     out = p.stdout.strip()

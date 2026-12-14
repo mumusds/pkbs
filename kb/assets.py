@@ -95,7 +95,7 @@ def localize(cfg: Config, markdown: str, page_url: str, src_file: Path, private:
     limit = int(fcfg.get("images_per_doc", 40))
     ua = fcfg.get("user_agent") or fetch.BROWSER_UA
     page_host = (urllib.parse.urlsplit(page_url).hostname or "") if page_url else ""
-    started, changed = time.time(), False
+    started, changed = time.monotonic(), False
     have = sum(1 for u in urls if images.get(u, {}).get("file"))
     size = sum(int(images[u].get("bytes") or 0) for u in urls if images.get(u, {}).get("file"))
     for url in urls:
@@ -104,7 +104,7 @@ def localize(cfg: Config, markdown: str, page_url: str, src_file: Path, private:
             continue                                     # 以前存过：重新处理时不重复下载
         if old.get("error") in FINAL:
             continue
-        if have >= limit or size >= TOTAL_BYTES or time.time() - started > TOTAL_SECONDS:
+        if have >= limit or size >= TOTAL_BYTES or time.monotonic() - started > TOTAL_SECONDS:
             images[url], changed = {"error": "超过上限"}, True
             continue
         try:

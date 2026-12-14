@@ -182,7 +182,8 @@ def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
             kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
             later += r["later"] == 1
     day = lambda t: time.strftime("%m-%d", time.localtime(t))
-    daily = {day(time.time() - i * 86400): {"added": 0, "searches": 0} for i in range(13, -1, -1)}
+    import datetime                                 # 按日历日往回数：减 86400 秒在夏令时切换前后会重一天、漏一天（T91）
+    daily = {(datetime.date.today() - datetime.timedelta(days=i)).strftime("%m-%d"): {"added": 0, "searches": 0} for i in range(13, -1, -1)}
     for r in rows:
         if r["status"] != "removed" and day(r["added_at"]) in daily and time.time() - r["added_at"] < 15 * 86400:
             daily[day(r["added_at"])]["added"] += 1
@@ -442,7 +443,7 @@ def action(app: Any, who: dict[str, Any], name: str, body: dict[str, Any]) -> di
         if not body.get("full"):
             cmd.append("--quick")
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=900 if body.get("full") else 90,
+            p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900 if body.get("full") else 90,
                                cwd=app.cfg.root)
             return {"ok": p.returncode == 0, "output": (p.stdout + p.stderr).strip()}
         except subprocess.TimeoutExpired:
