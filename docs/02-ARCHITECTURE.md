@@ -54,7 +54,7 @@
 |---|---|---|---|---|
 | HTTP | `ThreadingHTTPServer`，`daemon_threads = True` | `server.serve` | 静态页、`/share`、`/v1/*`、`/v1/admin/*`、`/mcp`。同步的 `POST /v1/add`（不带 `async`）直接在请求线程里入库 | `kb/server.py: make_handler, serve` |
 | `kb-queue` | 线程 | `server.serve` → `App.worker` | 启动时 `queue_reset`（上次没做完的重新排队，删掉 30 天前完成的）；循环取 `kind NOT IN ('sync','publish')` 的任务；空闲超过 1 小时做一次 `_housekeeping`（清理 + 到期自动备份） | `App.worker, _loop(False), _housekeeping` |
-| `kb-sync` | 线程 | `App.worker` | 循环取 `kind IN ('sync','publish')` 的任务（后台页面点的“同步”“发布镜像”） | `App._loop(True)`，`store.queue_next(sync=True)` |
+| `kb-sync` | 线程 | `App.worker` | 循环取 `kind IN ('sync','publish','backup')` 的任务（后台页面点的“同步”“发布镜像”） | `App._loop(True)`，`store.queue_next(sync=True)` |
 | 自动同步 | `threading.Timer` | `App.schedule_sync` | 有文档入库后延时 `[serve] auto_sync_seconds`（默认 60）运行一次 `cmd_sync`；期间再有入库则重新计时。**不经过队列**，但和 `kb-sync` 共用同步锁 | `App.schedule_sync, _sync` |
 | `kb-remind` | 线程 | `App.worker` | 每 30 秒调用 `remind.tick`：到期且没推送过的提醒各推一次（没配推送地址时什么也不做） | `App._remind_loop`，`kb/remind.py: tick` |
 | `kb-qmd-warm` | 线程（一次性） | `server.serve` | 发一次查询让向量模型加载；实测重排序耗时写进 `.kb/rerank.json` | `kb/qmdd.py: warm, measure_rerank` |

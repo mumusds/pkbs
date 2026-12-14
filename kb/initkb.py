@@ -31,6 +31,21 @@ def _copy(src: Path, dest: Path, made: list[str]) -> None:
     made.append(dest.name + ("/" if src.is_dir() else ""))
 
 
+CONTRIBUTE = "- 解决了一个知识库没有收录的问题后，按 `kb-contribute` 技能把经验写成草稿放进 `inbox/`，由用户审核。\n"
+CONTRIBUTE_CLIENT = "- 解决了一个知识库没有收录的问题后，把经验整理成一段给用户看，由用户决定要不要存进知识库（这台机器是客户端，没有交草稿的目录）。\n"
+
+
+def _client_rules(root: Path, made: list[str]) -> None:
+    """客户端目录的 AGENTS.md、CLAUDE.md。客户端没有 kb-contribute 技能，也没有 inbox/：
+    那一条换成“交给用户”，不然 Agent 会自己建一个本地 inbox/，写进去的草稿中心机看不到（T90）。"""
+    dest = root / "AGENTS.md"
+    if not dest.exists():
+        text = (SRC / "AGENTS.md").read_text(encoding="utf-8")
+        dest.write_text(text.replace(CONTRIBUTE, CONTRIBUTE_CLIENT), encoding="utf-8")
+        made.append("AGENTS.md")
+    _copy(SRC / "CLAUDE.md", root / "CLAUDE.md", made)
+
+
 def _qmd(root: Path, *args: str) -> tuple[int, str]:
     p = subprocess.run(["qmd", *args], cwd=root, env={**os.environ, "PWD": str(root)}, capture_output=True, text=True,
                        timeout=120)
@@ -64,8 +79,7 @@ def _init_mirror(args: argparse.Namespace, root: Path, toml: Path) -> int:
     if not (root / ".gitignore").exists():
         (root / ".gitignore").write_text(".kb/\n.qmd/\nmirror/\n", encoding="utf-8")
     made: list[str] = []
-    for name in ("AGENTS.md", "CLAUDE.md"):
-        _copy(SRC / name, root / name, made)
+    _client_rules(root, made)
     print(f"已把 {root} 设成镜像模式：{args.mirror}" + (f"；中心机 {hub}" if hub else ""))
     try:
         res = mirror.pull(Config(toml), embed=False)
@@ -103,8 +117,7 @@ def run(args: argparse.Namespace) -> int:
         client = isinstance(have.get("remote"), dict) and have["remote"].get("url")
         mirror = isinstance(have.get("mirror"), dict) and have["mirror"].get("url")
         if (client or mirror) and not have.get("categories"):
-            for name in ("AGENTS.md", "CLAUDE.md"):
-                _copy(SRC / name, root / name, made)
+            _client_rules(root, made)
             print(f"{root} 是客户端（" + (f"中心机：{client}" if client else f"镜像：{mirror}") + "），没有建中心机用的目录。"
                   + (f"补上了：{'、'.join(made)}" if made else "说明文件都在，没有要补的。"))
             return 0
@@ -117,8 +130,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"[错误] {toml} 已经存在。要改成客户端，请手动编辑它，只保留 [remote] 一节。")
             return 1
         toml.write_text(CLIENT_TOML.format(url=url), encoding="utf-8")
-        for name in ("AGENTS.md", "CLAUDE.md"):
-            _copy(SRC / name, root / name, made)
+        _client_rules(root, made)
         print(f"已把 {root} 设成客户端，中心机：{url}")
         print("\n接下来：")
         print("  1. 在中心机上运行 kb token add <这台设备的名字> --scope write，得到令牌")

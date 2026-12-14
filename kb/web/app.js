@@ -2449,14 +2449,15 @@ function Items(page, status, q) {
   async function loadDrafts() {
     if (!pendingMode) return;
     let list = [];
-    try { list = (await api('GET', '/v1/admin/inbox')).drafts; } catch (e) { return; }
+    let draftTotal = 0;
+    try { const got = await api('GET', '/v1/admin/inbox'); list = got.drafts; draftTotal = got.total || list.length; } catch (e) { return; }
     drafts.hidden = !list.length;
     const act = (d, action) => async ev => {
       if (action === 'delete' && !await confirmBox(`删除草稿 ${d.name}？`, '草稿文件会从 inbox/ 里删掉，不能恢复。', '删除', true)) return;
       ev.target.disabled = true;
       try { const r = await api('POST', '/v1/admin/inbox', { name: d.name, action }); toast(r.message); loadDrafts(); load(); } catch (e) { ev.target.disabled = false; fail(e); }
     };
-    drafts.replaceChildren(h('h3', {}, `inbox 里的草稿（${list.length}）`, h('span', { class: 'spacer' }), h('span', { class: 'help' }, 'Agent 解决问题后写的经验，等你看过再入库')),
+    drafts.replaceChildren(h('h3', {}, `inbox 里的草稿（${draftTotal > list.length ? `最近改过的 ${list.length} 份，共 ${draftTotal} 份` : list.length}）`, h('span', { class: 'spacer' }), h('span', { class: 'help' }, 'Agent 解决问题后写的经验，等你看过再入库')),
       h('table', { class: 'table' }, h('tbody', {}, list.map(d => h('tr', {},
         h('td', {}, h('b', {}, d.title), h('div', { class: 's' }, `${d.name} · ${fmtTime(d.updated_at)}`)),
         h('td', { class: 'actions-cell' }, h('button', { class: 'btn sm', onclick: () => dialog(d.title, h('pre', { class: 'pre' }, d.preview), [{ label: '关闭', value: false, cls: 'primary' }]) }, '查看'), ' ',

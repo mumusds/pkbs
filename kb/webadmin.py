@@ -71,19 +71,24 @@ def guard(app: Any, who: dict[str, Any], item_id: str) -> None:
         raise KBError("这是私密文档，当前令牌没有私密权限", 403)
 
 
+INBOX_MAX = 100
+
+
 def inbox_list(app: Any) -> dict[str, Any]:
     """inbox/ 里等审核的草稿（Agent 按 kb-contribute 技能写的）。只列 Markdown 文件。"""
     d = app.cfg.root / "inbox"
     out = []
-    for p in sorted(d.glob("*.md")) if d.is_dir() else []:
-        if p.is_symlink() or not p.is_file():
-            continue
+    files = [p for p in d.glob("*.md") if not p.is_symlink() and p.is_file()] if d.is_dir() else []
+    total = len(files)
+    if total > INBOX_MAX:                      # 攒了几百份没人审：只给最近改过的 100 份，不然一次响应十几 MB（T90）
+        files = sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:INBOX_MAX]
+    for p in sorted(files):
         text = p.read_text(encoding="utf-8", errors="replace")
         m = re.search(r"^title\s*:\s*(.+?)\s*$", text[:2000], re.MULTILINE) or re.search(r"^#\s+(.+)$", text[:4000], re.MULTILINE)
         st = p.stat()
         out.append({"name": p.name, "title": (m.group(1).strip().strip("'\"") if m else p.stem)[:120], "size": st.st_size,
                     "updated_at": st.st_mtime, "preview": text[:20000]})
-    return {"drafts": out}
+    return {"drafts": out, "total": total}
 
 
 def inbox_act(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
@@ -140,6 +145,29 @@ def _no_key_warning(app: Any) -> str:
     return app._no_key_warning
 
 
+_SEARCH_DAYS: dict[str, Any] = {}
+
+
+def _search_days(cfg: Any) -> dict[str, int]:
+    """最近 14 天每天查了几次。查询日志没变（大小、修改时间）就用上一次数的：概览页几秒问一次，
+    20 MB 的日志每次从头解析要一秒，批量导入时和入库线程抢时间（T90）。"""
+    from . import stats
+    f = stats.log_file(cfg)
+    try:
+        st = f.stat()
+        sig = (str(f), st.st_size, st.st_mtime_ns, time.strftime("%m-%d"))
+    except OSError:
+        return {}
+    if _SEARCH_DAYS.get("sig") != sig:
+        days: dict[str, int] = {}
+        for rec in stats.records(cfg, 14):
+            if rec.get("query") is not None:
+                d = time.strftime("%m-%d", time.localtime(rec["_t"]))
+                days[d] = days.get(d, 0) + 1
+        _SEARCH_DAYS.update(sig=sig, days=days)
+    return dict(_SEARCH_DAYS["days"])
+
+
 def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
     from . import backup, trash
     from .manage import lock_holder
@@ -158,10 +186,9 @@ def overview(app: Any, who: dict[str, Any] | None = None) -> dict[str, Any]:
     for r in rows:
         if r["status"] != "removed" and day(r["added_at"]) in daily and time.time() - r["added_at"] < 15 * 86400:
             daily[day(r["added_at"])]["added"] += 1
-    from . import stats
-    for rec in stats.records(cfg, 14):
-        if rec.get("query") is not None and day(rec["_t"]) in daily:
-            daily[day(rec["_t"])]["searches"] += 1
+    for d, n in _search_days(cfg).items():
+        if d in daily:
+            daily[d]["searches"] = n
     return {"mirror": _mirror(cfg, store), "qmd": _qmd_state(cfg), "kinds": kinds, "later": later,
             "daily": [{"day": k, **v} for k, v in daily.items()],
             "remind": _remind(app), "vault": _vault(app), "tags_check": _tags_check(store),

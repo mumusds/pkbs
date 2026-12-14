@@ -94,20 +94,27 @@ def _with_fresh(cfg: Config, rows: list[dict]) -> None:
             r["metadata"] = {**{k: v for k, v in (r.get("metadata") or {}).items() if k not in FRESH_KEYS}, **h}
 
 
-def _still_there(cfg: Config, rows: list[dict]) -> list[dict]:
-    """去掉库里已经没有的文档：删除、改分类之后索引要等下一次同步才更新，这期间不该再搜到它（T90）。
-    镜像客户端没有库目录，不查。"""
-    if cfg.mirror:
+def _still_there(cfg: Config, store: Any, rows: list[dict]) -> list[dict]:
+    """去掉已经删除、或改了分类之后留在旧位置的那一份：索引要等下一次同步才更新，这期间不该再搜到它（T90）。
+    按状态库判断；库里没有记录的（手放进去的文件）不动。镜像客户端没有状态库，不查。"""
+    if cfg.mirror or store is None:
         return rows
-    lib = cfg.path("library")
-    if not lib.is_dir():
-        return rows
+    lib = Path(cfg["paths"]["library"])
     keep = []
     for r in rows:
-        rel = re.sub(r"^qmd://[^/]+/", "", r.get("file") or "")
-        p = (lib / rel).resolve() if rel else None
-        if p is None or lib not in p.parents or p.is_file():
-            keep.append(r)
+        mid = str((r.get("metadata") or {}).get("id") or "")
+        row = store.get(mid) if re.fullmatch(r"[0-9a-f]{10}", mid) else None
+        if row is not None:
+            if row["status"] not in ("archived", "gone"):
+                continue
+            rel = re.sub(r"^qmd://[^/]+/", "", r.get("file") or "")
+            try:
+                now = Path(row["doc_path"]).relative_to(lib).as_posix() if row["doc_path"] else ""
+            except ValueError:
+                now = ""
+            if now and rel and now != rel:
+                continue
+        keep.append(r)
     return keep
 
 
@@ -470,7 +477,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         if hidden:
             rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") not in hidden]
     _with_fresh(cfg, rows)
-    rows = _still_there(cfg, rows)
+    rows = _still_there(cfg, store, rows)
     if mode == "tag":
         cats = [(category, "category"), (source_type, "source_type"), (trust, "trust")]
         rows = [r for r in rows if all(not v or (r.get("metadata") or {}).get(k) == v for v, k in cats)]
@@ -541,7 +548,9 @@ def format_results(res: dict[str, Any]) -> str:
         return f"没有文档{both}。少给一个条件试试。"
     if not rows and scoped:
         return (f"{both} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
-                + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步，先运行 kb sync。"))
+                + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步（同步由用户来做：kb sync）。"))
+    if not rows and res.get("mode") == "query":         # 语义检索也试过了（--deep，或关键词没命中时自动补的那一次）：不再叫人加 --deep（T90）
+        return "没有找到：关键词和语义检索都试过了。换一组词再试，或去掉 --category / --type。"
     if not rows:
         return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
                 "只能描述现象时加 --deep 用语义检索。")
@@ -570,6 +579,8 @@ def format_results(res: dict[str, Any]) -> str:
                        else f"   图片来自：{r['origin_url']}")
         if r.get("note"):
             out.append(f"   用户备注：{r['note']}")
+        if r.get("tags"):                              # 让人和 Agent 知道库里的标签怎么写，下一次能按标签找（T90）
+            out.append("   标签：" + "、".join(str(t) for t in r["tags"][:8]))
         snippet = re.sub(r"\s+", " ", r["snippet"])[:220]
         if snippet and not snippet.startswith("---") and not re.search(r"\b(captured_at|source_url|unverified_count|source_sha256|keywords|enrich_version): ", snippet):
             out.append(f"   {snippet}")
@@ -609,8 +620,8 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
                 from . import tags as tagmod
                 private = tagmod.private_doc(cfg, store, row=row, rel=rel)
             return p, private
-    raise KBError(f"找不到文档 {ref}。" + ("镜像里没有它：先运行 kb pull；私密文档不在镜像里" if cfg.mirror
-                                       else "如果刚入库，先运行 kb sync"), 404)
+    raise KBError(f"找不到文档 {ref}。" + ("镜像里没有它：刚存的加 --hub 向中心机要（或由用户运行 kb pull）；私密文档不在镜像里" if cfg.mirror
+                                       else "如果刚入库，要等同步之后才读得到（同步由用户来做：kb sync）"), 404)
 
 
 BLOCK_EXTRA = 400             # blocks=True 时，为了不把代码块劈开最多多给这么多行；再长的代码块还是切，两头补上围栏

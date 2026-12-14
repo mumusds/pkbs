@@ -426,9 +426,10 @@ class Store:
             return int(cur.lastrowid)
 
     def queue_next(self, sync: bool = False) -> sqlite3.Row | None:
-        """取下一个任务。同步索引的任务和其他任务分开取：它们由不同的线程做，互不等待。"""
+        """取下一个任务。同步索引的任务和其他任务分开取：它们由不同的线程做，互不等待。
+        备份也归同步那个线程（T90）：大库打包要几分钟，放在入库线程里这期间新提交的内容都停在“排队”。"""
         with self._lock:
-            r = self._db.execute(f"SELECT * FROM queue WHERE status = 'queued' AND kind {'' if sync else 'NOT '}IN ('sync', 'publish') "
+            r = self._db.execute(f"SELECT * FROM queue WHERE status = 'queued' AND kind {'' if sync else 'NOT '}IN ('sync', 'publish', 'backup') "
                                  "ORDER BY id LIMIT 1").fetchone()
             if r:
                 self._db.execute("UPDATE queue SET status = 'running' WHERE id = ?", (r["id"],))
@@ -448,10 +449,28 @@ class Store:
         """服务启动时调用：上次没做完的任务重新排队。"""
         with self._lock:
             n = self._db.execute("UPDATE queue SET status = 'queued' WHERE status = 'running'").rowcount
-            self._db.execute("DELETE FROM queue WHERE finished_at IS NOT NULL AND finished_at < ?",
-                             (time.time() - 30 * 86400,))
+            self._db.commit()
+        self.queue_prune()
+        return n
+
+    def queue_active(self, kind: str) -> bool:
+        """这种任务有没有正排着或正在做的。"""
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM queue WHERE kind = ? AND status IN ('queued', 'running') LIMIT 1", (kind,)).fetchone() is not None
+
+    def queue_prune(self) -> int:
+        """删掉做完超过 30 天的任务。启动时和每小时的清理里各做一次（T90；以前只在启动时，服务连开几个月就一直攒着）。"""
+        with self._lock:
+            n = self._db.execute("DELETE FROM queue WHERE finished_at IS NOT NULL AND finished_at < ?",
+                                 (time.time() - 30 * 86400,)).rowcount
             self._db.commit()
             return n
+
+    def list_in(self, statuses: tuple[str, ...], limit: int = 200) -> list[sqlite3.Row]:
+        """这几种状态里最近动过的若干条。给只要“待处理的前几十条”的接口用，不把整张表搬出来（T90）。"""
+        with self._lock:
+            return self._db.execute(f"SELECT * FROM items WHERE status IN ({','.join('?' * len(statuses))}) "
+                                    "ORDER BY updated_at DESC LIMIT ?", (*statuses, limit)).fetchall()
 
     def queue_job(self, job: str) -> list[sqlite3.Row]:
         with self._lock:

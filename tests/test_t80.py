@@ -199,7 +199,7 @@ class BackupTest(ServerCase):
             return real(*a, **kw)
         qid = self.store.queue_add("j1", "backup", "", "备份", "{}", "admin")
         with mock.patch("kb.backup.verify", side_effect=verify):
-            self.app._run_task(self.store.queue_next())
+            self.app._run_task(self.store.queue_next(sync=True))
             backup.create(self.cfg, self.store)
         self.assertEqual(held, [(False, None), (False, None)])
         self.assertEqual(self.store.queue_job("j1")[0]["status"], "done", qid)

@@ -145,6 +145,7 @@ class App:
         self._share_hits: dict[str, collections.deque] = {}
         self._lock = threading.Lock()
         self._add_lock = threading.Lock()         # 入库一次只做一批，保证只有一个写入方
+        self._sync_waiting = False
         self._sync_lock = threading.Lock()        # 同步索引一次只做一个；与入库互不等待
         self.syncing_since = 0.0
         self._sync_timer: threading.Timer | None = None
@@ -563,8 +564,8 @@ class App:
 
     def status(self, who: dict[str, Any]) -> dict[str, Any]:
         self.need(who, "write")
-        rows = [dict(r) for r in self.store.list() if r["status"] in ("review", "failed", "blocked_private", "blocked_sensitive")
-                and self.can_see(who, r)][:50]
+        rows = [dict(r) for r in self.store.list_in(("review", "failed", "blocked_private", "blocked_sensitive"), 400)
+                if self.can_see(who, r)][:50]
         keep = ("id", "status", "title", "category", "reasons", "error", "source_key")
         from . import usage
         for r in rows:
@@ -826,7 +827,7 @@ class App:
     def enqueue(self, kind: str, who: dict[str, Any], label: str, opts: dict[str, Any] | None = None) -> str:
         job = uuid.uuid4().hex[:12]
         self.store.queue_add(job, kind, kind, label, json.dumps(opts or {}, ensure_ascii=False), who["name"])
-        (self._wake_sync if kind in ("sync", "publish") else self._wake).set()
+        (self._wake_sync if kind in ("sync", "publish", "backup") else self._wake).set()
         return job
 
     def job(self, who: dict[str, Any], job: str) -> dict[str, Any]:
@@ -919,8 +920,9 @@ class App:
             log.error(f"[cleanup] 失败：{e}")
         try:
             from . import backup
-            if backup.due(self.cfg, self.store):
-                log.info(f"[backup] {backup.create(self.cfg, self.store, lock=self.writing)['message']}")
+            if backup.due(self.cfg, self.store) and not self.store.queue_active("backup"):
+                self.enqueue("backup", {"name": "自动"}, "自动备份")      # 交给同步那个线程做，不占入库线程（T90）
+            self.store.queue_prune()
         except Exception as e:
             log.error(f"[backup] 自动备份失败：{e}")
         try:
@@ -1059,11 +1061,19 @@ class App:
 
     def _sync(self) -> None:
         from . import __main__ as cli
-        with self.syncing():                       # 不必等入库队列清空：同步期间入库的文档由下一次同步带上
-            try:
-                cli.cmd_sync(self.cfg, self.store, None)
-            except Exception as e:
-                log.error(f"[sync] 失败：{e}")
+        with self._lock:                           # 已经有一次在等上一次同步做完：不再排第二个（T90；以前攒几个就接着空跑几遍）
+            if self._sync_waiting:
+                return
+            self._sync_waiting = True
+        try:
+            with self.syncing():                   # 不必等入库队列清空：同步期间入库的文档由下一次同步带上
+                self._sync_waiting = False         # 开始做了：之后入库的要再来一次，可以再等一个
+                try:
+                    cli.cmd_sync(self.cfg, self.store, None)
+                except Exception as e:
+                    log.error(f"[sync] 失败：{e}")
+        finally:
+            self._sync_waiting = False
 
 
 HEAD_PROBE = 65536
