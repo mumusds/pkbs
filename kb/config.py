@@ -4,9 +4,12 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
+
+CATEGORY_DIR = re.compile(r'[^/\\\x00-\x1f:*?"<>|]{1,60}')      # kb.toml 里的分类名：比网页上新建的宽（老库里有中文、大写的），只挡当不了目录名的
 
 DEFAULTS: dict[str, Any] = {
     "paths": {"library": "raw_mds", "ready": "rag_ready_mds", "ready_private": "rag_ready_private", "review": "review",
@@ -83,18 +86,44 @@ class Config:
                         else "一个数字（不带引号）" if isinstance(dv, (int, float)) and not isinstance(dv, bool)
                         and (isinstance(v, bool) or not isinstance(v, (int, float)))
                         else "一组值（用方括号括起来）" if isinstance(dv, list) and not isinstance(v, list)
-                        else "一节（一行一项）" if isinstance(dv, dict) and not isinstance(v, dict) else "")
+                        else "一节（一行一项）" if isinstance(dv, dict) and not isinstance(v, dict)
+                        else "一段带引号的文字" if isinstance(dv, str) and not isinstance(v, str) else "")
                 if want:
                     raise ConfigError(f"{self.file} 里 [{sec}] 的 {key} 要写成{want}，现在是 {key} = {v!r}")
         for name, one in (loaded.get("categories") or {}).items():      # dev = "编程" 这样：每个分类要是一节
             if not isinstance(one, dict):
                 raise ConfigError(f'{self.file} 里的分类 {name} 应该是一节（写成 [categories.{name}]，下面写 description = "…"），现在是 {name} = {one!r}')
+        for i, rule in enumerate((loaded.get("privacy") or {}).get("rules") or [], start=1):
+            # 写成 rules = ["*/private/*"] 时以前不报错也不生效：该私密的来源照常发给外部模型（T91）
+            if not isinstance(rule, dict) or not rule or any(k not in ("glob", "domain") or not isinstance(v, str) or not v for k, v in rule.items()):
+                raise ConfigError(f'{self.file} 里 [privacy] rules 的第 {i} 项要写成 {{ glob = "…" }} 或 {{ domain = "…" }}，现在是 {rule!r}')
+        names: dict[str, str] = {}
+        for name in (loaded.get("categories") or {}):            # 分类名会直接当目录名用（T91）
+            if not CATEGORY_DIR.fullmatch(name) or name.startswith(".") or name != name.strip():
+                raise ConfigError(f"{self.file} 里的分类名 {name!r} 不能用：它会直接当目录名，不能带斜杠、冒号、引号这类符号，不能以点开头，最长 60 个字")
+            if name.lower() in names:
+                raise ConfigError(f"{self.file} 里的分类 {names[name.lower()]} 和 {name} 只差大小写，在不分大小写的磁盘上是同一个目录。改掉一个")
+            names[name.lower()] = name
         self.data = _merge(copy.deepcopy(DEFAULTS), loaded)      # 深拷贝：后面会改动其中的嵌套项
         self.file_categories = set(self.data["categories"])      # kb.toml 里写的分类；其余是网页上加的
         self.overlay = self._load_overlay()
+        strict = {n for n, c in self.data["categories"].items() if isinstance(c, dict) and c.get("local_only")}
+        if isinstance(self.overlay.get("categories"), dict):      # 不是对象的项丢掉：以前 {"dev": "x"} 让每条命令都崩（T91）
+            self.overlay["categories"] = {k: v for k, v in self.overlay["categories"].items() if isinstance(v, dict)}
         for key in ("pipeline", "categories", "trash"):
             if isinstance(self.overlay.get(key), dict):
                 self.data[key] = _merge(self.data[key], self.overlay[key])
+        for n in strict:                                    # kb.toml 里写了“仅本地”的，网页存过的旧设置盖不掉它：只会变严（T91）
+            if isinstance(self.data["categories"].get(n), dict):
+                self.data["categories"][n]["local_only"] = True
+        root = self.root.resolve()
+        for key, rel in self.data["paths"].items():         # 数据目录必须真的在知识库目录里面（T91）：软链到别的盘、写成库外的绝对路径，
+            if not isinstance(rel, str):                    # 以前每次入库都以一句英文的路径错误失败，还留下没人指着的文件
+                continue
+            p = (self.root / Path(rel).expanduser()).resolve()
+            if p != root and root not in p.parents:
+                raise ConfigError(f"{self.file} 里 [paths] 的 {key} 指到了知识库目录外面（{p}）。数据目录要真的放在 {root} 里面，"
+                                  "不能是指到别处的符号链接；想放到别的盘，就把整个知识库目录搬过去")
         if self.data["tags"].get("aliases"):                # 别名成环在这里就报错，不等到入库时
             from .tags import check_alias_config
             self.data["tags"]["aliases"] = check_alias_config(self.data["tags"]["aliases"])
@@ -195,10 +224,10 @@ class Config:
 
 def find_config(explicit: str | None) -> Config:
     if explicit:
-        return Config(Path(explicit))
+        return Config(Path(explicit).expanduser())
     env = os.environ.get("KB_CONFIG")
     if env:
-        return Config(Path(env))
+        return Config(Path(env).expanduser())            # systemd 的 Environment= 不经过 shell，~ 要自己展开
     cur = Path.cwd().resolve()
     for d in [cur, *cur.parents]:
         if (d / "kb.toml").is_file():

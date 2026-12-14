@@ -16,6 +16,7 @@ import re
 import secrets
 import sys
 import threading
+import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -195,8 +196,12 @@ def sha256_bytes(b: bytes) -> str:
 
 
 def slugify(title: str) -> str:
-    s = re.sub(r"[^\w]+", "-", title, flags=re.UNICODE).strip("-_").lower()
-    return s[:60].rstrip("-") or "doc"
+    """标题变成文件名的一段。最长 60 个字、180 个字节：文件名上限是 255 字节，四字节的字（花体字母、生僻字）60 个就超了（T91）。
+    先做 NFKC：macOS 来的文件名是拆开的写法（NFD），不合起来的话浊音符号会被当成分隔符。"""
+    s = re.sub(r"[^\w]+", "-", unicodedata.normalize("NFKC", title), flags=re.UNICODE).strip("-_").lower()[:60]
+    while len(s.encode("utf-8")) > 180:
+        s = s[:-1]
+    return s.rstrip("-") or "doc"
 
 
 SUSPECT_START, SUSPECT_END = "<!-- KB_SUSPECT_START -->", "<!-- KB_SUSPECT_END -->"
@@ -873,6 +878,8 @@ def inherit(cfg: Config, existing: Any, meta: dict[str, Any], opts: Options, tag
         meta["user_tags"] = tagmod.combine(earlier, user_tags, exact=tag_index.exact)
         meta["tags"] = tagmod.combine(meta["user_tags"], model_tags, exact=tag_index.exact)
     meta["revisions"] = old_meta.get("revisions")
+    if old_meta.get("content_sha256") == sha and old_meta.get("captured_at"):
+        meta["captured_at"] = old_meta["captured_at"]      # 内容没变（kb reprocess 用留存的原件重做）：入库日期不改成今天（T91）
     if old_meta.get("edited_at"):          # 人改过正文的文档要被新内容盖掉：先把改过的那一版留下
         kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])
         reasons.append("这篇文档的正文你手动改过；这次重新处理用新内容替换了它，你改的那一版存在 "

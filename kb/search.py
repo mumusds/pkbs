@@ -612,7 +612,10 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
             # 原链接失效但文档还留着的（kb refresh 标的 gone）照样能读：这时候库里这份最有价值
             if row["status"] not in ("archived", "gone") or not row["doc_path"]:
                 raise KBError(f"{ref} 还没有入库（现在是“{status_label(row['status'])}”）", 404)
-            rel = Path(row["doc_path"]).relative_to(cfg["paths"]["library"]).as_posix()
+            try:
+                rel = Path(row["doc_path"]).relative_to(cfg["paths"]["library"]).as_posix()
+            except ValueError:               # 文档不在库目录里（还在 review/ 的草稿）：以前出栈，接口回 500（T91）
+                raise KBError(f"{ref} 还没有入库（文档在待确认里）", 404) from None
     if rel is None:
         rel = re.sub(r"^qmd://[^/]+/", "", ref).lstrip("/")
     for base, private in ((ready, False), (ready_private, True)):

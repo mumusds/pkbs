@@ -327,7 +327,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     私密属性只会变严不会自动放宽：移进“仅本地”分类的文档变成私密；
     本来是私密的文档移到普通分类后仍然私密，除非 make_public=True。"""
     r = _one(store, item_id)
-    if r["status"] != "archived" or not r["doc_path"]:
+    if r["status"] not in ("archived", "gone") or not r["doc_path"]:       # “已失效”的文档还在，照样能改（T91）
         raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”；只有已入库的文档可以改分类（待确认的在确认入库时选分类：网页上点“确认入库”，或 kb approve <ID> --category <分类>）", 409)
     if category not in cfg.categories:
         raise KBError(f"没有分类 {category!r}，可选：{', '.join(cfg.categories)}")
@@ -359,7 +359,7 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
     if tags is not None and not isinstance(tags, (list, tuple)):
         raise KBError("tags 应该是数组或逗号分隔的文字")
     r = _one(store, item_id)
-    if r["status"] not in ("archived", "review") or not r["doc_path"]:
+    if r["status"] not in ("archived", "review", "gone") or not r["doc_path"]:
         raise KBError(f"{r['id']} 的状态是“{status_label(r['status'])}”，没有可以修改的文档", 409)
     doc = cfg.root / r["doc_path"]
     if not doc.is_file():
@@ -540,10 +540,14 @@ def approve_item(cfg: Config, store: Store, item_id: str, category: str | None =
         text = re.sub(r"^flags: (.*)\n", unflag, text, count=1, flags=re.MULTILINE)
     head_private = re.search(r'^privacy: "?local"?\s*$', text.split("\n---", 1)[0], flags=re.MULTILINE) is not None
     privacy = "local" if (cfg.local_only(category) or r["privacy"] == "local" or head_private) else "external"      # 头部标了私密的不降（T87）
-    text = re.sub(r"^status: .*$", 'status: "active"', text, count=1, flags=re.MULTILINE)
-    text = re.sub(r"^category: .*$", f'category: "{category}"', text, count=1, flags=re.MULTILINE)
-    text = re.sub(r"^privacy: .*$", f'privacy: "{privacy}"', text, count=1, flags=re.MULTILINE)
-    text = re.sub(r"^review_reasons: .*\n", "", text, count=1, flags=re.MULTILINE)
+    # 只在头部里改：头部缺某一行时，以前会改到正文里长得像的那一行（代码块里的 privacy: public、review_reasons: …）（T91）
+    head, sep, tail = text.partition("\n---\n") if text.startswith("---\n") else ("", "", text)
+    for key, val in (("status", "active"), ("category", category), ("privacy", privacy)):
+        head, n = re.subn(rf"^{key}: .*$", lambda m: f'{key}: "{val}"', head, count=1, flags=re.MULTILINE)
+        if not n and sep:
+            head += f'\n{key}: "{val}"'
+    head = re.sub(r"^review_reasons: .*\n?", "", head, count=1, flags=re.MULTILINE).rstrip("\n")
+    text = head + sep + tail
     dest = _free_name(cfg.path("library") / category / src.name, r["id"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(dest, refresh_code_meta(text))
@@ -666,9 +670,10 @@ def reprocess_one(cfg: Config, store: Store, r: Any, *, mode: str = "code", dry_
     if dry_run or result == "unchanged":
         return done(result, message)
 
+    from . import tags as tagmod
     conv.raw = src.read_bytes()
     _, extract_file, _ = save_layers(cfg, conv, sha256_bytes(conv.raw))
-    saved, _, _ = assets.localize(cfg, conv.markdown, conv.source_url, src, r["privacy"] == "local")
+    saved, _, _ = assets.localize(cfg, conv.markdown, conv.source_url, src, tagmod.private_doc(cfg, store, row=r, head=meta))   # 头部标了私密的也算（T91）
     if changed:
         save_version(cfg, r["id"], doc)                      # 先留下改之前的整篇
     new_meta = {**meta, "extract_file": extract_file.relative_to(cfg.root).as_posix(), "assets": saved or None, **cm}

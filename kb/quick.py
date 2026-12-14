@@ -34,6 +34,13 @@ def _rel(cfg: Config, p: Path) -> str:
     return p.relative_to(cfg.root).as_posix()
 
 
+def _memo_body(cfg: Config, doc_path: str) -> str:
+    try:
+        return (cfg.root / doc_path).read_text(encoding="utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def save_memo(cfg: Config, store: Store, text: str, tags: tuple[str, ...] | list[str] = (), later: bool = False,
               source: str = "") -> dict[str, Any]:
     """原样存一段文字。第一行当标题。内容完全相同的不重复存。"""
@@ -45,6 +52,10 @@ def save_memo(cfg: Config, store: Store, text: str, tags: tuple[str, ...] | list
     sha = hashlib.sha256(text.encode()).hexdigest()
     item_id = sha[:10]
     old = store.get(item_id)
+    if old and old["status"] == "archived" and old["kind"] == "memo" and old["doc_path"] and text not in _memo_body(cfg, old["doc_path"]):
+        # 这条备忘后来改过正文，现在又存原来那段：以前回“已有”，原文其实哪儿都没有了。另存一条（T91）
+        item_id = hashlib.sha256((sha + old["doc_path"]).encode()).hexdigest()[:10]
+        old = store.get(item_id)
     if old and old["status"] == "archived" and old["kind"] == "memo":
         if later and not old["later"]:
             store.set_fields(item_id, later=1)
@@ -281,12 +292,16 @@ def save_links(cfg: Config, store: Store, links: list[Link], topic: str = "", fe
         if rows:
             body = old_body.strip() or f"# {title}\n\n用户收藏的网址，主题“{name}”。每行一条：标题与链接 — 说明（收藏日期）。只有链接本身，没有保存网页内容。"
             body = body + "\n" + "\n".join(rows) + "\n"
+            # 用户亲手改过的标签、标成私密的：追加一条时不动（T91；以前标签被重算、私密被改回普通，随后进镜像）
+            old_row = store.get(doc_id)
+            privacy = "local" if old_meta.get("privacy") == "local" or (old_row and old_row["privacy"] == "local") else "external"
+            doc_tags = [str(t) for t in old_meta.get("tags") or []] if old_meta.get("tags_by") == "user" else _doc_tags(name, body)
             meta = {**old_meta, "id": doc_id, "title": title, "status": "active", "category": LINKS_CATEGORY,
-                    "tags": _doc_tags(name, body), "trust": "own", "privacy": "external", "source_type": "link", "no_card": True,
+                    "tags": doc_tags, "trust": "own", "privacy": privacy, "source_type": "link", "no_card": True,
                     "captured_at": old_meta.get("captured_at") or today, "updated_at": today}
             write_atomic(out, render_doc(meta, body))
             store.upsert(id=doc_id, source_key=f"links:{name}", content_sha="", kind="link", status="archived",
-                         category=LINKS_CATEGORY, privacy="external", title=title, doc_path=_rel(cfg, out))
+                         category=LINKS_CATEGORY, privacy=privacy, title=title, doc_path=_rel(cfg, out))
         results.append({"id": doc_id, "status": "archived" if rows else "unchanged", "title": title,
                         "category": LINKS_CATEGORY, "added": len(rows), "duplicate": dup,
                         "reasons": [f"新增 {len(rows)} 条" + (f"，{dup} 条已经有了" if dup else "")]})
@@ -399,7 +414,9 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     extra = (f"\n  简介：{summary}" if summary else "") + (f"\n  标签：{'、'.join(tags)}" if tags else "")
     body = body[:hit.end()] + extra + rest
     topic = [str(t) for t in meta.get("tags") or []][:1]
-    changes = {"tags": _doc_tags(topic[0] if topic else "", body), "updated_at": time.strftime("%Y-%m-%d")}
+    changes = {"updated_at": time.strftime("%Y-%m-%d")}
+    if meta.get("tags_by") != "user":
+        changes["tags"] = _doc_tags(topic[0] if topic else "", body)
     if summary and meta.get("trust") == "own":
         changes["trust"] = "external"         # 简介是模型照着外部网页写的，不能再当作用户自己的话
     write_atomic(doc, render_doc({**meta, **changes}, body.lstrip("\n")))

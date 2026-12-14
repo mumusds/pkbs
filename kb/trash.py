@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
-from .pipeline import update_frontmatter, versions_dir, write_atomic
+from .pipeline import read_frontmatter, update_frontmatter, versions_dir, write_atomic
 from .search import KBError
 
 ID_RE = re.compile(r"[0-9a-f]{10}")
@@ -83,7 +83,8 @@ def put(cfg: Config, store: Any, row: Any, was: str, by: str = "cli") -> bool:
     size = doc.stat().st_size + (_size(vdir) if vdir.is_dir() else 0)
     info = {"id": row["id"], "title": row["title"] or "", "kind": row["kind"], "category": row["category"] or "",
             "privacy": row["privacy"] or "external", "was": was, "doc_path": row["doc_path"], "later": int(row["later"] or 0),
-            "source": _source(row["source_key"]), "deleted_at": time.time(), "by": by or "cli", "bytes": size}
+            "source": _source(row["source_key"]), "deleted_at": time.time(), "by": by or "cli", "bytes": size,
+            "reasons": row["reasons"] or ""}                 # 待确认的为什么被拦：放回之后还要给人看（T91）
     # 先写 info.json 再挪文档：以前反过来，中间断掉（被杀、盘满）文档就搁在一个回收站不认的目录里，
     # 列表里没有、放不回、对账也指不到它（T88）。现在断在中间的话文档还在原处，下次删除重来。
     write_atomic(d / "info.json", json.dumps(info, ensure_ascii=False, indent=1))
@@ -138,7 +139,7 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
         raise KBError("这条已经重新入库了，回收站里的是旧的一份；要它的话先删掉现在这篇", 409)
     d = base(cfg) / item_id
     origin = _inside(cfg, info["doc_path"])
-    category, status, reasons = info.get("category") or "", info["was"], row["reasons"]
+    category, status, reasons = info.get("category") or "", info["was"], info.get("reasons") or row["reasons"]
     known = category in cfg.categories or category in BUILTIN
     if status == "archived" and not (known and origin and cfg.path("library") in origin.parents):
         status, reasons = "review", f"从回收站放回；原来的分类 {category} 已不存在"
@@ -149,8 +150,13 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
         dest = origin
     def same(p: Path) -> bool:
         try:
-            return p.is_file() and p.read_bytes() == (d / "doc.md").read_bytes()
-        except OSError:
+            if not p.is_file():
+                return False
+            if p.read_bytes() == (d / "doc.md").read_bytes():
+                return True
+            # 上一次已经放过去并改了头部（status: draft）才断的：内容对不上了，按头部的 id 认，不再另存一个 -restored（T91）
+            return read_frontmatter(p)[0].get("id") == item_id
+        except (OSError, UnicodeDecodeError):
             return False
 
     if same(dest):
@@ -166,6 +172,10 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
         write_atomic(dest, (d / "doc.md").read_bytes())
     if status == "review" and info["was"] == "archived":
         update_frontmatter(dest, {"status": "draft"})             # 在 review/ 里的文档头部都是 draft（T55）
+    # 删掉之后分类改成了“仅本地”：放回去就是私密的。以前照删除时的样子放回，下次同步就交给外部模型了（T91）
+    privacy = "local" if cfg.local_only(category) or (info.get("privacy") or row["privacy"]) == "local" else (info.get("privacy") or row["privacy"])
+    if privacy == "local":
+        update_frontmatter(dest, {"privacy": "local"})
     if (d / "versions").is_dir():
         vdir = versions_dir(cfg, item_id)
         if vdir.exists():                                         # 不该有；有就逐个挪过去，不覆盖
@@ -177,8 +187,8 @@ def restore(cfg: Config, store: Any, item_id: str) -> dict[str, Any]:
             shutil.move(str(d / "versions"), str(vdir))
     rel = dest.relative_to(cfg.root.resolve()).as_posix()
     store.patch(item_id, status=status, doc_path=rel, category=category or None,
-                privacy=info.get("privacy") or row["privacy"], reasons=reasons, error=None)
-    store.set_fields(item_id, later=int(info.get("later") or 0))
+                privacy=privacy, reasons=reasons, error=None)
+    store.set_fields(item_id, later=int(info.get("later") or 0) or None)
     shutil.rmtree(d, ignore_errors=True)
     # 什么时候能搜到由调用方接着说：命令行要自己 kb sync，kb serve 看自动同步开没开（T89；以前这里写死“约 60 秒”）
     message = (f"已放回 {category} 分类" if status == "archived" and category[:1] != "_"

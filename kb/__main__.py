@@ -130,6 +130,7 @@ def run_batch(cfg: Config, store: Store, jobs: list[tuple[str, Options]], worker
 
 def write_collection(cfg: Config, store: Store, ll: LinkList) -> Path:
     """每份清单生成一页索引：保留原来的分组，列出每条链接入库后的标题、状态和位置。"""
+    from . import tags as tagmod
     coll = cfg["qmd"]["collection"]
     rows, counts = [], {}
     for e in ll.entries:
@@ -138,7 +139,7 @@ def write_collection(cfg: Config, store: Store, ll: LinkList) -> Path:
         counts[st] = counts.get(st, 0) + 1
         label = {**LABEL, "pending": "未处理"}.get(st, st)
         note = f"；备注：{e.note}" if e.note else ""
-        if r and r["privacy"] == "local":
+        if r and tagmod.private_doc(cfg, store, row=r):
             rows.append(f"- （私密条目，不在此列出）— {label}")
         elif r and st == "archived" and r["doc_path"]:
             loc = "qmd://" + coll + "/" + Path(r["doc_path"]).relative_to(cfg["paths"]["library"]).as_posix()
@@ -211,7 +212,7 @@ def cmd_watch(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             if f.suffix.lower() not in convert.EXT_KIND and f.suffix.lower() not in linklist.LIST_EXT:
                 continue
             mtime = f.stat().st_mtime
-            if now - mtime < args.settle:      # 还在写入或下载中
+            if 0 <= now - mtime < args.settle:      # 还在写入或下载中。修改时间在未来的（别的设备时钟快）不算，不然一直等下去
                 continue
             sub = rel.parts[0] if len(rel.parts) > 1 else None
             opts = replace(base, category=sub if sub in cfg.categories else base.category)
@@ -1297,7 +1298,7 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             print("失效标记的变化，查找结果里马上就有。" + _mirror_hint(cfg))
         args.touched = stats["touched"]
         return 1 if stats["failed"] and not (stats["checked"] - stats["failed"]) else 0
-    rows = [r for r in store.list() if r["kind"] == "repo" and r["status"] in ("archived", "review") and r["doc_path"]]
+    rows = [r for r in store.list() if r["kind"] == "repo" and r["status"] in ("archived", "review", "gone") and r["doc_path"]]   # 已失效的也查：仓库回来了就改回去（T91）
     if not rows:
         print("库里没有 GitHub 项目。")
         return 0
@@ -1310,7 +1311,9 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         if not path.is_file() or not parsed:
             continue
         if args.full:
-            res = process_source(cfg, store, r["source_key"], Options(force=True))
+            head = read_frontmatter(path)[0]         # 沿用你改过的分类和标题（T91；以前交回给模型重定，文档可能换目录、掉回待确认）
+            res = process_source(cfg, store, r["source_key"], Options(
+                force=True, category=r["category"] if r["status"] != "review" else None, title=str(head.get("title") or "")))
             print(f"  [{i}/{len(rows)}] {LABEL.get(res['status'], res['status'])} {r['title']}")
             changed += res["status"] in ("archived", "review")
             continue
@@ -1320,8 +1323,9 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         except fetch.FetchGone as e:
             if not path.is_file():
                 continue
-            store.patch(r["id"], status="gone", error=str(e))
-            update_frontmatter(path, {"status": "deprecated", "gone": True})
+            if r["status"] == "archived":        # 待确认的草稿不改状态：改成“已失效”之后哪边都看不到它，也确认不了（T91）
+                store.patch(r["id"], status="gone", error=str(e))
+            update_frontmatter(path, {"gone": True, **({"status": "deprecated"} if r["status"] != "review" else {})})
             attention.append(f"{r['title']}：仓库已不存在")
             continue
         except Exception as e:
@@ -1332,6 +1336,11 @@ def cmd_refresh(cfg: Config, store: Store, args: argparse.Namespace) -> int:
             continue
         if not path.is_file():                   # 让出锁的那一会儿被删了、挪走了
             continue
+        if r["status"] == "gone":                # 上次查不到的仓库又能访问了
+            store.patch(r["id"], status="archived", error=None)
+            update_frontmatter(path, {"status": "active", "gone": None})
+            attention.append(f"{r['title']}：仓库又能访问了，已改回“已入库”")
+            changed += 1
         old, _ = read_frontmatter(path)
         new = {k: f[k] for k in ("stars", "pushed_at", "archived", "stale", "language", "license")}
         if any(old.get(k) != v for k, v in new.items() if k != "stars") or old.get("stars") != f["stars"]:
