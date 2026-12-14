@@ -887,7 +887,7 @@ class App:
         """提醒。只有能写入的令牌能看和改：提醒是用户自己的事，只读令牌（通常发给 Agent）看不到。"""
         from . import remind
         self.need(who, "write")
-        tz = remind.client_tz(body.get("tz_offset", q.get("tz_offset")))
+        tz = remind.client_tz(body.get("tz_offset", q.get("tz_offset")), body.get("tz", q.get("tz")))
         num = lambda v: float(v) if v not in (None, "") else None
         if (method == "GET" and rid) or (method == "DELETE" and not rid):
             raise KBError("没有这个接口", 404)

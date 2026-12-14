@@ -496,7 +496,8 @@ def load_index(cfg: Config, store: Any = None, fresh: bool = False) -> TagIndex:
         changed.append(rel)
         now[rel] = {"mtime_ns": st.st_mtime_ns, "size": st.st_size, "ino": st.st_ino, **({"ov": ov} if ov else {}), "id": str(meta.get("id") or ""),
                     "title": str(meta.get("title") or ""), "category": str(meta.get("category") or rel.split("/", 1)[0]),
-                    "privacy": str(meta.get("privacy") or "external"),
+                    # 头部没写 privacy 的（手放进来的文件）：放在“仅本地”分类的目录里就按私密算（T91）
+                    "privacy": str(meta.get("privacy") or ("local" if cfg.local_only(rel.split("/", 1)[0]) else "external")),
                     "tags": [str(t) for t in meta.get("tags") or [] if str(t).strip()] if isinstance(meta.get("tags"), list) else [],
                     "tags_by": str(meta.get("tags_by") or ""), "tags_at": str(meta.get("tags_at") or ""),
                     "tagged": not bad and rel.split("/", 1)[0] not in SKIP_DIRS, "stars": _int_or_none(meta.get("stars")),

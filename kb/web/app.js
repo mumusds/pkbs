@@ -407,6 +407,7 @@ function applyTheme(t) {
   try { if (t) localStorage.setItem('kb-theme', t); else localStorage.removeItem('kb-theme'); } catch (e) { /* 隐私模式下存不了，不影响使用 */ }
 }
 try { applyTheme(localStorage.getItem('kb-theme') || ''); } catch (e) { /* 同上 */ }
+const TZ_NAME = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })();     // 时区名：有夏令时的地方只给偏移算不对（T91）
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
 function shortcutsHelp() {
   if (document.querySelector('.dialog.keys-dialog')) return;
@@ -931,7 +932,7 @@ function Home() {
     rKey = text; clearTimeout(rTimer); rPending = true;
     rTimer = setTimeout(async () => {
       try {
-        const r = await api('POST', '/v1/reminders/parse', { text, tz_offset: new Date().getTimezoneOffset() });
+        const r = await api('POST', '/v1/reminders/parse', { text, tz_offset: new Date().getTimezoneOffset(), tz: TZ_NAME });
         if (text !== rKey) return;
         rPending = false;
         if (!rEdited) { rDue.value = r.due_at ? localInput(r.due_at) : ''; rRecur.value = (r.recur || '').split(':')[0]; rPast = !!r.in_past; }
@@ -942,7 +943,7 @@ function Home() {
   }
   /* 提醒列表里的一行 */
   function Remind(r, refresh) {
-    const act = async body => { try { const res = await api('POST', '/v1/reminders/' + r.id, { ...body, tz_offset: new Date().getTimezoneOffset() }); toast(res.message || '好了'); refresh(); } catch (e) { fail(e); } };
+    const act = async body => { try { const res = await api('POST', '/v1/reminders/' + r.id, { ...body, tz_offset: new Date().getTimezoneOffset(), tz: TZ_NAME }); toast(res.message || '好了'); refresh(); } catch (e) { fail(e); } };
     const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime() / 1000; };
     const snooze = h('select', { class: 'select sm', 'aria-label': '推迟', onchange: () => {
       const v = snooze.value; snooze.value = '';
@@ -1617,7 +1618,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
     else if (kind === '提醒') {
       busy = true; update();
       try {
-        const res = await api('POST', '/v1/reminders', { text: p.text, due: rDue.value ? new Date(rDue.value).getTime() / 1000 : null, recur: rRecur.value, tz_offset: new Date().getTimezoneOffset() }, idem);
+        const res = await api('POST', '/v1/reminders', { text: p.text, due: rDue.value ? new Date(rDue.value).getTime() / 1000 : null, recur: rRecur.value, tz_offset: new Date().getTimezoneOffset(), tz: TZ_NAME }, idem);
         done(); busy = false; if (ta.value === sent) reset();
         out.replaceChildren(banner('info', `已设好提醒：${dueText(res.due_at)}${res.recur ? '（' + res.recur_label + '）' : ''} · ${res.text}`));
         loadDue();

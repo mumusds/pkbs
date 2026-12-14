@@ -175,6 +175,51 @@ def reindex(cfg: Config, wait: float = 20) -> bool:
         return False
 
 
+COLLECTION_ROW = re.compile(r"^- \[(?P<title>.*)\]\((?P<url>\S+?)\) — (?P<rest>.*)$")
+
+
+def scrub_collections(cfg: Config, store: Store) -> int:
+    """清单索引页（raw_mds/_collections/）里，后来标成私密、删掉的条目不再露标题和位置（T91）。
+    索引页只在导入清单那一刻生成，之后没人维护：里面的文档标成私密后，它的标题和网址还留在这一页上，
+    而这一页进普通索引和 Git 镜像。同步和发布镜像之前各扫一遍。返回改了几页。"""
+    from . import linklist
+    from . import tags as tagmod
+    d = cfg.path("library") / "_collections"
+    if not d.is_dir():
+        return 0
+    heads = None
+    changed = 0
+    for page in sorted(d.glob("*.md")):
+        try:
+            text = page.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        out = []
+        for line in text.split("\n"):
+            m = COLLECTION_ROW.match(line)
+            if m:
+                try:
+                    r = store.by_key(linklist.source_key(m["url"]))
+                except Exception:
+                    r = None
+                if r is not None:
+                    if heads is None:
+                        try:
+                            heads = tagmod.head_index(cfg, store)
+                        except Exception:
+                            heads = {}
+                    if tagmod.private_doc(cfg, store, row=r, heads=heads):
+                        line = "- （私密条目，不在此列出）— 已入库"
+                    elif r["status"] in ("removed", "rejected") and "`qmd://" in m["rest"]:
+                        line = f"- [{m['title']}]({m['url']}) — 已删除"
+            out.append(line)
+        new = "\n".join(out)
+        if new != text:
+            write_atomic(page, new)
+            changed += 1
+    return changed
+
+
 def _ready_copies(cfg: Config, doc_path: str) -> list[Path]:
     """一篇已入库文档在索引目录里对应的文件（普通目录和私密目录各看一眼）。"""
     try:

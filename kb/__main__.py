@@ -781,6 +781,14 @@ def cmd_sync(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     cmd = [sys.executable, str(tool),
            "--input-dir", str(cfg.path("library")), "--output-dir", str(cfg.path("ready")),
            "--private-output-dir", str(cfg.path("ready_private")), "--prune"]
+    try:                                       # 清单索引页里后来标成私密、删掉的条目先遮掉，再生成检索文件
+        from .manage import scrub_collections
+        scrub_collections(cfg, store)
+    except Exception as e:
+        print(f"[注意] 清单索引页没有检查成：{e}", file=sys.stderr)
+    local_dirs = [n for n in cfg.categories if cfg.local_only(n) and "," not in n]
+    if local_dirs:                             # 这些目录里没写 privacy 的文档（手放进来的）也按私密处理（T91）
+        cmd += ["--local-only-dirs", ",".join(local_dirs)]
     env = dict(os.environ)
     if ext:
         cmd += ["--base-url", ext["base_url"], "--model", ext["model"]]

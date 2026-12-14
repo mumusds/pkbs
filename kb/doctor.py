@@ -694,6 +694,9 @@ def _synced(cfg: Config, doc: Any, last_at: float) -> bool:
 def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool = False) -> int:
     rep = Report()
     print(f"配置文件 {cfg.file}")
+    if getattr(cfg, "unknown", None):
+        rep.warning("kb.toml 里有不认识的写法，没有起作用：" + "、".join(cfg.unknown[:10]),
+                    "多半是拼错了（分类里只认 description 和 local_only）。对照 kb.toml 模板改掉")
     if cfg.mirror:
         check_mirror(cfg, rep)
     if cfg.remote:

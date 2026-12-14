@@ -525,7 +525,7 @@ def render_enriched_markdown(rel_path: str, source_sha: str, enrich_version: str
         for key in PASSTHROUGH_KEYS[1:]:
             if key in extra:
                 raw = extra[key]          # 数字和布尔值不加引号，便于在 QMD 里按数值过滤
-                plain = re.fullmatch(r"\d+|true|false", raw)          # 写在外面：3.11 的 f 字符串里不能有反斜杠
+                plain = key != "id" and re.fullmatch(r"\d+|true|false", raw)          # 写在外面：3.11 的 f 字符串里不能有反斜杠。id 一律加引号：十位全是数字的 ID 不能被当成数
                 fm.append(f"    {key}: {raw if plain else yq(raw)}")
         fm += [
             f"source_file: {yq(rel_path)}",
@@ -640,7 +640,7 @@ def process_one_file(src: Path, input_dir: Path, output_dir: Path, client: OpenA
         write_atomic(out_path, render_enriched_markdown(rel_path, src_sha, enrich_version, cached[0], raw_text, cached[1]))
         return {"status": "reused", "file": rel_path}
     # 私密文档（frontmatter 里 privacy: local）只交给本地模型；没有本地模型就跳过，不外发
-    if passthrough_fields(src_fm).get("privacy") == "local":
+    if is_private(raw_text, rel_path):
         if local_client is None:
             # 不外发、也不丢：原文照常写入输出目录供本机检索，只是没有流程卡。
             # 配置本地模型后 enrich_version 会变化，下次运行自动补上流程卡。
@@ -667,8 +667,14 @@ def process_one_file(src: Path, input_dir: Path, output_dir: Path, client: OpenA
     return {"status": "ok", "file": rel_path, "unverified": issues}
 
 
-def is_private(raw_text: str) -> bool:
-    return passthrough_fields(split_frontmatter(raw_text)[0]).get("privacy") == "local"
+LOCAL_DIRS: set[str] = set()      # “仅本地”分类的目录名（--local-only-dirs）
+
+
+def is_private(raw_text: str, rel: str = "") -> bool:
+    """头部写了 privacy: local；或者头部根本没写 privacy（手放进来的文件）而它在“仅本地”分类的目录里。
+    后一种以前按公开处理：流程卡交给外部模型，文档进普通索引。"""
+    privacy = passthrough_fields(split_frontmatter(raw_text)[0]).get("privacy")
+    return privacy == "local" or (not privacy and bool(rel) and Path(rel).parts[0] in LOCAL_DIRS)
 
 
 def output_paths(src: Path, input_dir: Path, output_dir: Path, args: argparse.Namespace,
@@ -678,7 +684,7 @@ def output_paths(src: Path, input_dir: Path, output_dir: Path, args: argparse.Na
     if not args.private_output_dir:
         return output_dir / rel, None
     private_dir = Path(args.private_output_dir).expanduser().resolve()
-    return (private_dir / rel, output_dir / rel) if is_private(raw_text) else (output_dir / rel, private_dir / rel)
+    return (private_dir / rel, output_dir / rel) if is_private(raw_text, rel.as_posix()) else (output_dir / rel, private_dir / rel)
 
 
 def list_markdown(root: Path) -> list[Path]:
@@ -734,6 +740,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    help="kb sync 传入的 [llm.local] 配置（JSON）；给出后优先于上面三个 --local-* 参数")
     p.add_argument("--private-output-dir", default="",
                    help="私密文档（privacy: local）的输出目录；用于建成单独的 QMD 集合，不让使用云端模型的 Agent 检索到")
+    p.add_argument("--local-only-dirs", default="", help="“仅本地”分类的目录名，逗号隔开：里面没写 privacy 的文档也按私密处理")
     p.add_argument("--max-input-chars", type=int, default=16000, help="单次送入模型的最大字符数，超出则分段")
     p.add_argument("--max-segments", type=int, default=8, help="单篇文档最多分段数")
     p.add_argument("--temperature", type=float, default=0.1)
@@ -752,6 +759,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_arg_parser().parse_args()
+    LOCAL_DIRS.update(x for x in (args.local_only_dirs or "").split(",") if x)
     input_dir = Path(args.input_dir).expanduser().resolve()
     output_dir = Path(args.output_dir).expanduser().resolve()
 

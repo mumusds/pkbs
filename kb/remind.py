@@ -59,12 +59,20 @@ def _ymd(y: int, m: int, d: int) -> tuple[int, int, int]:
 PARSE_MAX = 500                     # 存下来的提醒最多这么长（create 里也是这个数）；再长的只认前面这些
 
 
-def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
+def _wall(d: datetime, local: bool) -> datetime:
+    """日历运算之后把钟点按那一天的规则重新换算（T91）。now().astimezone() 带的是“此刻”的固定偏移，
+    跨过夏令时切换日再用它，时间会差一小时：12 月写“7 月 1 日 9 点”存成了 10 点。
+    local：时区是这台机器的（按系统规则重算）。浏览器给了时区名的（ZoneInfo）自己会算，不用动；只给了偏移的没法知道规则，原样。"""
+    return d.replace(tzinfo=None).astimezone() if local else d
+
+
+def parse(text: str, now: datetime | None = None, local: bool | None = None) -> dict[str, Any]:
     """从一句话里取出时间和重复规则。返回 {"due": 时间戳或 None, "recur", "text": 去掉时间词之后的内容, "matched", "in_past"}。
     没写钟点的按 9:00；只写了钟点的，今天还没到就算今天，否则算明天。
     “3 点”这种没写上午下午的 1 到 6 点按下午；写成 3:00 的按字面。
     算出来的时间已经过了、又没有规则能把它顺延时（“今天 8 点”“2026-11-20”），原样返回并把 in_past 置真，由调用方让人改。
     规则的验收用例在 tests/vectors/remind_parse.json。"""
+    local = now is None if local is None else local
     now = now or datetime.now().astimezone()
     # 连着的空白收成一个、只看前 PARSE_MAX 个字：规则里到处是 \s*，一长串空格会让它们反复试（T78）
     s = re.sub(r"[ \t\r\f\v]+", " ", text[:PARSE_MAX * 4])          # 换行留着：它是内容的一部分
@@ -209,7 +217,7 @@ def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
 
     due, in_past = None, False
     if shift is not None:
-        due = now + shift
+        due = _wall(now + shift, local) if abs(shift) >= timedelta(days=1) else now + shift      # “3 天后”是同一个钟点；“2 小时后”是过 2 小时
     elif date is not None or clock is not None:
         y, mo, d = date or today
         hh, mm = clock or (9, 0)
@@ -218,13 +226,14 @@ def parse(text: str, now: datetime | None = None) -> dict[str, Any]:
             due += timedelta(days=1)
         if recur == "weekdays" and due.weekday() >= 5:
             due += timedelta(days=7 - due.weekday())
+        due = _wall(due, local)
         if due <= now:
             if recur:                                      # 重复的：排到下一次
-                due = datetime.fromtimestamp(next_due(due.timestamp(), recur, now.timestamp(), now.tzinfo), now.tzinfo)
+                due = datetime.fromtimestamp(next_due(due.timestamp(), recur, now.timestamp(), None if local else now.tzinfo), now.tzinfo)
             elif date is None:
-                due += timedelta(days=1)                   # 只写了钟点，而且今天已经过了
+                due = _wall(due + timedelta(days=1), local)    # 只写了钟点，而且今天已经过了
             elif bare_week:
-                due += timedelta(days=7)                   # 今天就是周几，而且时间已经过了
+                due = _wall(due + timedelta(days=7), local)    # 今天就是周几，而且时间已经过了
             else:
                 in_past = True                             # 明说了哪一天：不替人挪
     rest = re.sub(r"\s+", " ", s).strip(" ，,。.；;：:、-—")
@@ -236,6 +245,7 @@ def next_due(due: float, recur: str, after: float | None = None, tz: Any = None)
     """重复提醒的下一次：严格晚于 after（默认是现在）。"""
     after = time.time() if after is None else after
     d = datetime.fromtimestamp(due, tz) if tz else datetime.fromtimestamp(due).astimezone()
+    out = d
     kind, _, arg = recur.partition(":")
     for _ in range(4000):
         if kind == "daily":
@@ -253,9 +263,10 @@ def next_due(due: float, recur: str, after: float | None = None, tz: Any = None)
             d = d.replace(year=d.year + 1, day=min(int(arg or d.day), _month_end(d.year + 1, d.month)))
         else:
             return due
-        if d.timestamp() > after:
+        out = _wall(d, tz is None)                  # d 只当“墙上的钟点”往前挪；真正的时刻按那一天的规则算（T91）
+        if out.timestamp() > after:
             break
-    return d.timestamp()
+    return out.timestamp()
 
 
 def fmt(ts: float, tz: Any = None) -> str:
@@ -268,8 +279,15 @@ def recur_label(recur: str) -> str:
     return RECUR_LABEL.get(kind, kind) + (f" {arg} 号" if kind == "monthly" and arg else "")
 
 
-def client_tz(offset_minutes: Any) -> Any:
-    """浏览器给的 getTimezoneOffset()（UTC 减本地，单位分钟）。没给就用这台机器的时区。"""
+def client_tz(offset_minutes: Any, name: Any = None) -> Any:
+    """浏览器给的 getTimezoneOffset()（UTC 减本地，单位分钟）。没给就用这台机器的时区。
+    name：浏览器给的时区名（Intl…timeZone，如 Europe/Berlin）。认得就用它：有夏令时的地方只凭偏移算不对跨切换日的时间（T91）。"""
+    if isinstance(name, str) and 0 < len(name) <= 64 and re.fullmatch(r"[A-Za-z0-9_+\-/]+", name):
+        try:
+            import zoneinfo
+            return zoneinfo.ZoneInfo(name)
+        except Exception:                      # 这台机器没有时区库、名字不认识：退回偏移
+            pass
     if offset_minutes in (None, ""):
         return None
     try:
@@ -293,7 +311,7 @@ def create(store: Store, text: str, due: float | None = None, recur: str | None 
         raise KBError("提醒是空的")
     now = datetime.now(tz) if tz else datetime.now().astimezone()
     try:
-        p = parse(text, now)
+        p = parse(text, now, local=tz is None)
     except (ValueError, OverflowError):        # 0000 年、9999 年年底再加一天：日历上没有（T87）
         raise KBError("这个时间不对。写上“明天 9 点”“周五”“12-25 14:00”这样的时间") from None
     when = due if due else p["due"]
