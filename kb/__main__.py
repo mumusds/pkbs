@@ -196,6 +196,9 @@ def cmd_watch(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     处理完的文件移到 _done/，失败的移到 _failed/；原件另存于 sources/。
     """
     root = Path(args.directory).expanduser().resolve()
+    home = cfg.root.resolve()
+    if root == home or home in root.parents:     # 知识库里的 inbox/ 是 Agent 交草稿、等人审核的地方：监视它等于跳过审核（T90）
+        raise KBError(f"不能监视知识库目录里的文件夹（{root}）：里面的 inbox/ 是等人审核的草稿。换一个知识库外面的文件夹，比如 ~/kb-inbox")
     root.mkdir(parents=True, exist_ok=True)
     base = options_from(args)
     print(f"监视 {root}（每 {args.interval} 秒检查一次，Ctrl+C 退出）")

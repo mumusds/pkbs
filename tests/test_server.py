@@ -134,9 +134,10 @@ class ServerTest(ServerCase):
     def test_vault_stores_only_ciphertext(self):
         from kb import vault
         try:
-            rec, code, keys = vault.create("correct horse battery")
-        except Exception as e:
-            self.skipTest(str(e))
+            import nacl  # noqa: F401
+        except ImportError:                    # 只有没装 PyNaCl 才跳过；别的错是真错
+            self.skipTest("没有安装 PyNaCl")
+        rec, code, keys = vault.create("correct horse battery")
         secret = "alice / hunter2-独一无二"
         self.assertEqual(self.call("GET", "/v1/vault", token="reader")[0], 403)                      # 只读令牌（Agent）碰不到
         self.assertEqual(self.call("GET", "/v1/vault", token="writer")[1], {"exists": False, "count": 0, "web_unlock": False})

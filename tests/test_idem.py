@@ -41,9 +41,10 @@ class IdemTest(ServerCase):
     def test_vault_item_twice_is_one(self):
         from kb import vault
         try:
-            rec, _, _ = vault.create("correct horse battery")
-        except Exception as e:
-            self.skipTest(str(e))
+            import nacl  # noqa: F401
+        except ImportError:                    # 只有没装 PyNaCl 才跳过；别的错是真错
+            self.skipTest("没有安装 PyNaCl")
+        rec, _, _ = vault.create("correct horse battery")
         self.assertEqual(self.call("POST", "/v1/vault/init", rec, token="writer")[0], 200)
         item = lambda: {**vault.seal(rec["pubkey"], vault.new_id(), "hunter2"), "label": "VPN"}     # noqa: E731  每次密文和 ID 都不同
         a, b = item(), item()

@@ -1863,6 +1863,8 @@ kb add https://example.com/post ./notes/ --tags 工具 --category dev
 kb watch ~/kb-inbox --sync
 ```
 
+文件夹必须在知识库目录外面（T90）：知识库里的 `inbox/` 是 Agent 交草稿、等人审核的地方，监视它等于跳过审核。给了知识库里的目录会报 `不能监视知识库目录里的文件夹…`。
+
 只在中心机可用。自己管锁（见 3.3）。
 
 #### kb memo — 备忘

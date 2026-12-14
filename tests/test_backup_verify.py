@@ -289,9 +289,10 @@ class VaultCase(VerifyCase):
         super().setUp()
         from kb import vault
         try:
-            self.rec, _, self.keys = vault.create(PW)
-        except Exception as e:
-            self.skipTest(str(e))
+            import nacl  # noqa: F401
+        except ImportError:                    # 只有没装 PyNaCl 才跳过；别的错是真错
+            self.skipTest("没有安装 PyNaCl")
+        self.rec, _, self.keys = vault.create(PW)
         self.vault = vault
         vault.init(self.store, self.rec)
         self.ids = {}

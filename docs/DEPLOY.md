@@ -7,7 +7,7 @@
 
 文中没有在真实环境验证过的步骤都在最后一节列出，遇到出入以 `kb doctor` 的输出为准。
 
-本文对应 kb 0.9.0（`kb --version` 可以查看），和以前的版本不一样的地方文中注明了。从旧版本升级的，直接看 7.4 节。
+本文对应 `main` 上现在的版本（0.10.0.dev0，`kb --version` 可以查看；0.9.0 之后才有的地方标了任务号），和以前的版本不一样的地方文中注明了。从旧版本升级的，直接看 7.4 节。
 
 ---
 
@@ -103,7 +103,7 @@ mkdir -p ~/.local/bin && ln -sf ~/pkbs/.venv/bin/kb ~/.local/bin/kb
 **其他装法。** 安装之后 `kb` 不再读 `~/pkbs` 里的源码（配置模板、Agent 规则、流程卡生成工具都在安装包里），所以还可以：
 
 ```bash
-pipx install "./pkbs[all]"                 # 让 pipx 管理虚拟环境，kb 直接进 PATH
+pipx install "$HOME/pkbs[all]"                # 让 pipx 管理虚拟环境，kb 直接进 PATH
 ```
 
 ```bash
@@ -395,10 +395,11 @@ journalctl -u kb -f            # 看日志
 **监视文件夹（可选）。** 想把文件拖进某个文件夹就自动入库，再加一个同样写法的服务，把启动命令换成：
 
 ```
-ExecStart=/home/你的用户名/pkbs/.venv/bin/kb watch /home/你的用户名/kb/inbox --sync
+ExecStart=/home/你的用户名/pkbs/.venv/bin/kb watch /home/你的用户名/kb-inbox --sync
 ```
 
-文件夹里的子目录和某个分类同名时，里面的文件直接归到这个分类（例如放进 `inbox/dev/` 的文件归到 `dev`）；别的照常由模型分类。
+文件夹里的子目录和某个分类同名时，里面的文件直接归到这个分类（例如放进 `kb-inbox/dev/` 的文件归到 `dev`）；别的照常由模型分类。
+这个文件夹要放在知识库目录外面：知识库里的 `inbox/` 是 Agent 交草稿、等你审核的地方，`kb watch` 不接受它。
 监视进程和 `kb serve` 可以同时运行，写入时会自动排队。
 
 ---
@@ -1004,7 +1005,7 @@ cd ~/pkbs && git init && git add -A && git commit -m "pkbs 基线"
 ```
 
 - `.gitignore` 已经排除了 `.kb/`、`build/`、`dist/`、缓存和压缩包；**不要**把知识库目录、`~/.config/pkbs/env`、令牌放进去。
-- 推到 GitHub 的话，仓库里带的 `.github/workflows/ci.yml` 会在每次提交后自动跑全部测试、检查模板是否同步、打包并在全新环境里装一遍。别的托管平台照着它写一份即可。
+- 推到 GitHub 的话，仓库里带的 `.github/workflows/ci.yml` 会在每次提交后自动跑全部测试、检查生成的副本和来源是否一致、打包并在全新环境里装一遍。别的托管平台照着它写一份即可。
 - 这和 `[git] remote` 的“文档镜像”是两回事：那个仓库放的是检索版文档，给其他机器拉取用。
 
 ### 7.5 迁移到另一台机器
