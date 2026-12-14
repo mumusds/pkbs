@@ -337,7 +337,7 @@ TestPyPI 上同一个版本号也只能传一次。这一步失败了、要改�
 
 ### 5.1 提交前先知道三件事
 
-- **扩展的 ID 是 `kb@agent-kb.local`，第一次提交之后永远改不了。** 换 ID 等于另一个扩展。定过不改；想改只能在提交之前说。
+- **扩展的 ID 第一次提交之后永远改不了。** 现在的 ID 写在 `extension/manifest.firefox.json` 的 `browser_specific_settings.gecko.id` 里（`docs/DEPLOY.md` 11.2 也写着）。 换 ID 等于另一个扩展。定过不改；想改只能在提交之前说。
 - 版本号现在是 **0.3.11**。同一个版本号只能传一次，被拒了、删了也不能再用。
 - 这个包没有在真实的 Firefox 里装过。**先做完 `docs/14-VERIFY.md` 第三部分**（临时载入走一遍）再提交。
 
