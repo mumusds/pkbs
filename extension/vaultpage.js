@@ -64,8 +64,12 @@ function show() {
 }
 function draw() {
   const q = $('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = items.filter(it => q.every(w => it.label.toLowerCase().includes(w)));
-  $('list').replaceChildren(...(rows.length ? rows.map(row) : [el('p', { class: 'help pad' }, items.length ? '没有这个名称的。' : '保险箱是空的。')]));
+  /* 展开着的那一条原样留着：以前在上面搜一下、存一条新的，整张列表重画，正在改的内容就没了（0.3.11） */
+  const open = new Map([...$('list').querySelectorAll('.vitem')].filter(x => !x.querySelector('.vbody').hidden).map(x => [x.dataset.key, x]));
+  const key = it => it.id + ':' + it.updated_at;
+  const rows = items.filter(it => open.has(key(it)) || q.every(w => it.label.toLowerCase().includes(w)));
+  const node = it => open.get(key(it)) || row(it);
+  $('list').replaceChildren(...(rows.length ? rows.map(it => { const n = node(it); n.dataset.key = key(it); return n; }) : [el('p', { class: 'help pad' }, items.length ? '没有这个名称的。' : '保险箱是空的。')]));
 }
 function row(it) {
   const body = el('div', { class: 'vbody', hidden: true });

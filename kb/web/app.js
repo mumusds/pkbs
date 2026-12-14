@@ -130,7 +130,10 @@ async function api(method, path, body, idem, signal) {
       body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (e) { throw Object.assign(new Error(signal && signal.aborted ? '已取消' : '连不上服务器，请检查网络'), { aborted: !!(signal && signal.aborted) }); }
   let data = {};
-  try { data = await r.json(); } catch (e) { /* 空响应 */ }
+  let unread = false;
+  try { data = await r.json(); } catch (e) { unread = r.status !== 204; }
+  /* 回来的是 200 却不是 JSON（前面的代理、认证门户的登录页）：以前当成空对象，页面没有权限也不弹登录（T90） */
+  if (r.ok && (unread || data === null || typeof data !== 'object')) throw new Error('服务器的回应看不懂（可能被代理或登录页拦住了），刷新页面再试');
   /* 登录过期：只弹登录框，页面不动——正在写的备忘、开着的编辑抽屉都还在，登录好了再点一次（T77；以前整页重画，内容就丢了） */
   if (r.status === 401 && path !== '/v1/session' && state.me) loginDialog(true);
   if (!r.ok) throw Object.assign(new Error(data.error || `请求失败（${r.status}）`), { status: r.status });
@@ -218,6 +221,7 @@ function poll(step) {
   const tick = async () => {
     if (stopped) return;
     if (busy) { again = true; return; }
+    if (document.hidden) { clearTimeout(timer); timer = setTimeout(tick, 5000); return; }      // 标签页在后面：先不请求，回到前面马上补一次（T90）
     busy = true; clearTimeout(timer);
     let wait = 0;
     try { wait = await step(alive); } catch (e) { wait = 0; }
@@ -226,7 +230,9 @@ function poll(step) {
     if (again) { again = false; return tick(); }
     if (wait > 0) timer = setTimeout(tick, wait);
   };
-  state.cleanup.push(stop);
+  const onShow = () => { if (!document.hidden) tick(); };
+  document.addEventListener('visibilitychange', onShow);
+  state.cleanup.push(() => { stop(); document.removeEventListener('visibilitychange', onShow); });
   tick();
   return { stop, now: tick };
 }
@@ -553,7 +559,12 @@ function armVault() {
   vaultTimer = setTimeout(() => { lockVault(); window.dispatchEvent(new Event('kb-vault-lock')); }, VAULT_IDLE);
 }
 /* 只有 kb.toml 里开了 [vault] web_unlock 才会走到这里：在网页里输主密码 */
-async function unlockVault() {
+let unlocking = null;                        // 正在进行的那次解锁：连点两下“查看”不叠出两个框（T90）
+function unlockVault() {
+  if (!unlocking) unlocking = unlockVault1().finally(() => { unlocking = null; });
+  return unlocking;
+}
+async function unlockVault1() {
   if (vaultKeys) { armVault(); return vaultKeys; }
   const V = await loadVault();
   const st = await api('GET', '/v1/vault?keys=1');
@@ -638,6 +649,7 @@ function Home() {
   const clearTags = () => { findTags = []; findAny = []; findNot = []; };
   const allTagNames = () => [...findTags, ...findAny, ...findNot];
   const cats = () => ((state.me && state.me.categories) || []).filter(c => c.name !== '_collections');
+  const ownCats = () => cats().filter(c => c.name[0] !== '_');       // 能往里放东西的：内置的“网址”“备忘”不算（T90）
 
   const plus = h('button', { class: 'ic plus', 'aria-pressed': 'false', onclick: () => setMode(!add) }, icon('plus'));
   const ta = h('textarea', { rows: 1, 'aria-label': '搜索或添加', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'slash' });
@@ -788,14 +800,14 @@ function Home() {
 
   function fillCats() {
     for (const [sel, first] of [[fCat, '全部分类'], [aCat, '自动']]) {
-      sel.replaceChildren(h('option', { value: '' }, first), ...cats().map(c => h('option', { value: c.name, selected: c.name === cat }, catName(c.name) + (c.local_only ? '（仅本地）' : ''))));
+      sel.replaceChildren(h('option', { value: '' }, first), ...(sel === aCat ? ownCats() : cats()).map(c => h('option', { value: c.name, selected: c.name === cat }, catName(c.name) + (c.local_only ? '（仅本地）' : ''))));
       sel.value = cat;
     }
   }
   function drawChips() {
     const mk = (text, drop, cls) => h('span', { class: 'cmdchip' + (cls ? ' ' + cls : '') }, text, h('button', { 'aria-label': '去掉 ' + text, onclick: () => { drop(); drawChips(); update(); ta.focus(); } }, icon('x', 's14')));
     chipsEl.replaceChildren(...[imp ? mk('/导入', () => { imp = false; }) : null, later ? mk('/待看', () => { later = false; }) : null,
-      cmd ? mk('/' + cmd[0], () => { cmd = null; }) : null, cat ? mk('/' + cat, () => { cat = ''; }) : null, ...findTags.map(t => mk('#' + t, () => { findTags = findTags.filter(x => x !== t); })),
+      cmd ? mk('/' + cmd[0], () => { cmd = null; }) : null, cat ? mk('/' + catName(cat), () => { cat = ''; }) : null, ...findTags.map(t => mk('#' + t, () => { findTags = findTags.filter(x => x !== t); })),
       findAny.length ? mk('#' + findAny.join(' 或 '), () => { findAny = []; }, 'any') : null,
       ...findNot.map(t => mk('-#' + t, () => { findNot = findNot.filter(x => x !== t); }, 'neg'))].filter(Boolean));
     laterBox.checked = later;
@@ -1038,7 +1050,7 @@ function Home() {
     slash.setAttribute('aria-label', '命令');
     const k = m[1].toLowerCase();
     const hit = matchCommands(k, add);
-    const hitCats = cats().filter(c => !k || c.name.toLowerCase().startsWith(k));
+    const hitCats = (add ? ownCats() : cats()).filter(c => !k || c.name.toLowerCase().startsWith(k) || catName(c.name).toLowerCase().startsWith(k));
     /* 这个模式下不能用的命令置灰并写原因，不等选了之后才提示 */
     const why = c => commandBlocked(c, add);
     menuItems = [...hit.filter(c => !why(c)).map(c => ({ cmd: c })), ...hitCats.map(c => ({ cat: c.name }))];
@@ -1057,7 +1069,7 @@ function Home() {
       ...usable.map(c => opt(CMD_ICON[c[0]], c[0], add ? c[3] : c[2], c[1].split(' ').slice(0, 2).map(a => '/' + a).join(' '), true, { cmd: c })),
       ...off.map(c => opt(CMD_ICON[c[0]], c[0], why(c), '', false, null)),
       hitCats.length ? h('div', { class: 'menu-label' }, '分类') : null,
-      ...hitCats.map(c => opt('folder', c.name, (add ? '存到这个分类' : '只在这个分类里找') + (c.description ? ' · ' + c.description : ''), '', true, { cat: c.name }))),
+      ...hitCats.map(c => opt('folder', catName(c.name), (add ? '存到这个分类' : '只在这个分类里找') + (c.description ? ' · ' + c.description : ''), '', true, { cat: c.name }))),
       menuFoot(!add));
     slash.hidden = false; ta.setAttribute('aria-expanded', 'true');
     const cur = slash.querySelector('.opt.sel'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
@@ -1168,7 +1180,7 @@ function Home() {
   function inlineCmd() {
     const m = /^\/(\S+)\s([\s\S]*)$/.exec(ta.value);
     if (!m) return false;
-    const c = findCmd(m[1]), ct = cats().find(x => x.name.toLowerCase() === m[1].toLowerCase());
+    const c = findCmd(m[1]), ct = (add ? ownCats() : cats()).find(x => x.name.toLowerCase() === m[1].toLowerCase());
     if (c && c[5]) { pick({ cmd: c }, m[2]); return true; }
     if (ct) { pick({ cat: ct.name }, m[2]); return true; }
     if (c) toast(`/${c[0]} 在后续版本提供`, true);
@@ -1184,11 +1196,15 @@ function Home() {
   function stopOut() { outTicket(); if (findCtl) { findCtl.abort(); findCtl = null; } busy = false; }
   let findCtl = null;                                      // 正在路上的那次查找（T83）：再按回车就取消它，按现在的条件重新找
   async function submit() {
-    if (busy) { if (!findCtl) return; findCtl.abort(); findCtl = null; busy = false; out.replaceChildren(); update(); }
+    if (busy) {                                            // 列表类命令（/最近、/排行…）在路上时也能重新来：以前回车和改筛选被吞掉（T90）
+      if (add || adding) return;
+      if (findCtl) { findCtl.abort(); findCtl = null; }
+      busy = false; out.replaceChildren(); update();
+    }
     if (!state.me) return loginDialog();
     outTicket();
     closeMenu(); inLinkList = false;
-    if (add) { if (adding) return; adding = true; try { return await doAdd(); } finally { adding = false; } }   // adding：这一次的 busy 是添加的，不是查找的
+    if (add) { update(); if (adding || addBtn.disabled) return; adding = true; try { return await doAdd(); } finally { adding = false; } }   // adding：这一次的 busy 是添加的，不是查找的
     let q = ta.value.trim();
     if (!later && !(cmd && !cmd[4])) {                     // 输入里的“#词”都当作标签，加在已有的小块后面（T40；T46 起不止第一个）
       for (let ht = hashTag(q); ht.tag; ht = hashTag(q)) { ta.value = q = ht.rest; if (ht.kind === 'all') addTag(ht.tag); else addScope(ht.kind, ht.names); }
@@ -1378,7 +1394,10 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         out.replaceChildren(h('div', { class: 'section-title' }, h('span', {}, h('b', {}, `${res.total} 个开源项目`), ` · ${by}` + (res.refreshed_at ? ` · 星标数最近一次更新是 ${cnDate(res.refreshed_at)}` : '')), h('span', { class: 'spacer' }), sortSel),
           h('div', { class: 'results' }, rows), moreBtn || '');
       }
-    } catch (e) { out.replaceChildren(banner('bad', [h('b', {}, '没有取到排行。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => doRepos(q) }, '重试'))); }
+    } catch (e) {
+      if (more) { fail(e); const b = out.querySelector('.more button'); if (b) b.disabled = false; }      // 翻页失败：前面列出的留着（T90）
+      else out.replaceChildren(banner('bad', [h('b', {}, '没有取到排行。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => doRepos(q) }, '重试')));
+    }
     busy = false; update();
   }
   /* /网址 加词：每个网址一行（书签和已入库内容的来源网址），只做字面匹配；可以按网站筛（设计 3.18） */
@@ -1440,7 +1459,10 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
             linkDomain ? h('button', { class: 'linkbtn', onclick: () => { linkDomain = ''; doLinks(q); } }, '清除') : null) : null,
           h('div', { class: 'results' }, rows), moreBtn].filter(Boolean));
       }
-    } catch (e) { out.replaceChildren(banner('bad', [h('b', {}, '没有取到网址。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => doLinks(q) }, '重试'))); }
+    } catch (e) {
+      if (more) { fail(e); const b = out.querySelector('.more button'); if (b) b.disabled = false; }
+      else out.replaceChildren(banner('bad', [h('b', {}, '没有取到网址。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => doLinks(q) }, '重试')));
+    }
     busy = false; update();
   }
   /* “网址”文档的阅读区：每条一行，带简介和标签（存的时候由模型写，或用户自己给的） */
@@ -1879,7 +1901,9 @@ async function editDrawer(id, onDone) {
         list.querySelectorAll('.ver').forEach(x => { x.classList.toggle('sel', x === me); x.setAttribute('aria-selected', String(x === me)); });
         view.replaceChildren(skelRows(4));
         let one;
-        try { one = await api('GET', `/v1/items/${id}/versions/${v.ts}`); } catch (e) { return view.replaceChildren(banner('bad', e.message)); }
+        list.dataset.showing = v.ts;                       // 连点两版：只认最后点的那一版（T90）
+        try { one = await api('GET', `/v1/items/${id}/versions/${v.ts}`); } catch (e) { if (list.dataset.showing === String(v.ts)) view.replaceChildren(banner('bad', e.message)); return; }
+        if (list.dataset.showing !== String(v.ts)) return;
         const df = diffView(lineDiff(one.body, text.value));
         view.replaceChildren(
           h('div', { class: 'ver-bar' }, h('span', {}, df.changed ? `和现在相比有 ${df.changed} 行不同（绿色是现在多出来的，红色是这一版有而现在没有的）` : '和现在的正文一样'), h('span', { class: 'spacer' }),
@@ -1918,7 +1942,7 @@ const TASK_ORDER = ['blocked_sensitive', 'failed', 'review', 'blocked_private', 
 const relCache = new Map();
 let openRelated = null;
 function relatedFor(id) {
-  if (!relCache.has(id)) relCache.set(id, api('GET', `/v1/items/${id}/related`).then(d => d.items || [], () => []));
+  if (!relCache.has(id)) relCache.set(id, api('GET', `/v1/items/${id}/related`).then(d => d.items || [], () => { relCache.delete(id); return []; }));     // 失败不记：下次再问
   return relCache.get(id);
 }
 function relatedList(items) {
@@ -2028,7 +2052,10 @@ function watchJob(job, out) {
       foot.replaceChildren(...notes);
       window.dispatchEvent(new Event('kb-counts'));
       return 0;
-    } catch (e) { if (alive()) holder.replaceChildren(banner('bad', '无法获取进度：' + e.message)); return 4000; }
+    } catch (e) {
+      if (alive()) holder.replaceChildren(banner('bad', '无法获取进度：' + e.message));
+      return e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 423 ? 0 : 4000;      // 没有这个任务、没有权限：再问也不会好（T90）
+    }
   });
 }
 
@@ -3166,7 +3193,10 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);                    // 等窗口停下来再看：拖动中途和一闪而过的变化不重画（重画会丢掉没保存的输入）
   resizeTimer = setTimeout(() => {
     const wide = window.innerWidth >= ADMIN_MIN_WIDTH;
-    if (wide !== wasWide && location.hash.startsWith('#/admin')) route();
+    if (wide !== wasWide && location.hash.startsWith('#/admin')) {
+      if (dirty()) return;                      // 有没保存的修改：先不重画，保存或放弃之后再调窗口（T90）
+      route();
+    }
     wasWide = wide;
   }, 200);
 });

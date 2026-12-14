@@ -26,7 +26,7 @@ function block(cls, title, lines, icon) {
 }
 function fill(box, cls, title, lines, actions, icon) {
   box.hidden = false;
-  box.replaceChildren(block(cls, title, lines, icon), (actions || []).filter(Boolean).length ? el('div', { class: 'actions' }, ...actions.filter(Boolean)) : null);
+  box.replaceChildren(...[block(cls, title, lines, icon), (actions || []).filter(Boolean).length ? el('div', { class: 'actions' }, ...actions.filter(Boolean)) : null].filter(Boolean));     // replaceChildren(null) 会画出“null”四个字
 }
 /* 说明块：这一页为什么不能存、现在能做什么。 */
 function notice(text, cls, ...actions) { fill($('notice'), cls || 'info', text, [], actions); }
@@ -71,6 +71,7 @@ async function init() {
     if (e.key === 'Escape') window.close();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('form').hidden && !$('save').disabled) { e.preventDefault(); $('form').requestSubmit(); }
   });
+  if (/Mac|iPhone|iPad/.test(navigator.platform || '')) { const k = document.querySelector('.foot .help kbd'); if (k) k.textContent = '⌘'; }
   cfg = await KB.config();
   const forced = new URLSearchParams(location.search).get('tab');          // 只用于自动化测试
   try { tab = forced ? await chrome.tabs.get(Number(forced)) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; } catch (e) { tab = null; }
@@ -93,7 +94,7 @@ async function init() {
     cfg.maxBytes = (me.max_upload_mb || 30) * 1024 * 1024;
     if (Array.isArray(me.case_sensitive_tags)) cfg.exactTags = me.case_sensitive_tags;     // T44：认标签和服务器一样
     for (const c of me.categories || []) {
-      if (c.name === '_collections') continue;
+      if (c.name[0] === '_') continue;                 // 内置的（网址、备忘、合集）不是能选的分类
       $('category').append(el('option', { value: c.name }, c.name + (c.local_only ? '（仅本地）' : '')));
     }
     if (me.scope === 'read') { readOnly = true; refresh(); notice('这个令牌是只读的，不能保存。在中心机上生成一个能写的令牌（kb token add 设备名 --scope write），填到设置里。', 'warn', button('去设置', settings)); }
@@ -121,7 +122,7 @@ async function init() {
     /* 网页地址而读不到（Firefox 自带的 PDF 查看器等）：和右键一样，把地址交给中心机去取，不是只能收藏网址（0.3.8） */
     if (/^https?:/i.test(tab.url || '')) { if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它）。保存时只把地址交给中心机，由它自己去取内容。', 'info'); }
     else { articleOff = true; if (!readOnly) notice('读不到这个页面的内容（浏览器不允许扩展访问它），只能存为网址。', 'warn'); }
-  }
+  } finally { pageRead(); }
   setMode(mode, false);
 }
 
@@ -177,9 +178,15 @@ async function saveArticle(part) {
 
 /* 点一次“保存”生成一个键；没成功、表单也没改就再点（或点“重试”），沿用同一个 */
 let idemKey = '';
+/* 页面内容取完之前点了保存：等它取完。以前这时只发网址，要登录的页面存成登录墙，选中的文字也丢了（0.3.11）。 */
+let pageRead; const pageReady = new Promise(r => { pageRead = r; });
 async function save(e) {
   e.preventDefault();
   if (readOnly || busy) return;
+  busy = true; $('save').disabled = true;
+  await pageReady;
+  busy = false;
+  if (readOnly) return;
   const k = kind();
   idemKey = idemKey || KB.newKey();
   busy = true; $('save').disabled = true; $('notice').hidden = true;

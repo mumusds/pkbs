@@ -215,7 +215,7 @@
   .stage { padding: 4px 14px calc(72px + env(safe-area-inset-bottom)); } .stage.home { padding-top: 14vh; }
   .logo { margin-bottom: 24px; } .logo svg { height: var(--logo-h-phone); }
   .ic { width: 44px; height: 44px; } .sbox { padding: 3px; } .sfield { padding: 10px 2px; }
-  .slash { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 72vh; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  .slash { position: fixed; left: 0; right: 0; bottom: var(--kb-inset, 0px); top: auto; width: auto; max-width: none; max-height: calc(72vh - var(--kb-inset, 0px)); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     border-width: 1px 0 0; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); box-shadow: var(--shadow-3); }
   .slash::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong); margin: 0 auto 6px; }
   .slash .opt { min-height: 48px; padding: 8px 12px; } .slash .opt code, .slash .foot { display: none; }
