@@ -2043,7 +2043,8 @@ function watchJob(job, out) {
       if (!alive() || !holder.isConnected) return 0;
       const all = j.tasks.flatMap(t => t.results), n = s => all.filter(r => r.status === s).length;
       const total = j.tasks.reduce((a, t) => a + Math.max(t.total || 1, t.results.length), 0);
-      if (holder.querySelector('.held button:disabled, .held .spinner') == null) holder.replaceChildren(tasksCard(j.tasks, j.done, total));
+      const sig = JSON.stringify([j.done, total, all.map(r => [r.status, r.id, r.title])]);       // 没变就不重画：展开的“库里相关的”不收回去，焦点不丢（T91）
+      if (holder.dataset.sig !== sig && holder.querySelector('.held button:disabled, .held .spinner') == null) { holder.dataset.sig = sig; holder.replaceChildren(tasksCard(j.tasks, j.done, total)); }
       if (!j.done) return 1200;
       const notes = [];
       if (n('archived')) notes.push(banner('info', syncHint()));

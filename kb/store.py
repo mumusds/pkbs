@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .config import private_dir, private_file
 
@@ -465,6 +465,18 @@ class Store:
                                  (time.time() - 30 * 86400,)).rowcount
             self._db.commit()
             return n
+
+    def by_added(self, newest_first: bool = True, later_only: bool = False, batch: int = 500) -> Any:
+        """按存入时间一批一批地给。“最近”只要前几十条，不必把整张表搬出来再排序（T91）。"""
+        off = 0
+        while True:
+            with self._lock:
+                rows = self._db.execute(f"SELECT * FROM items {'WHERE later IS NOT NULL AND later != 0 ' if later_only else ''}"
+                                        f"ORDER BY added_at {'DESC' if newest_first else 'ASC'}, id LIMIT ? OFFSET ?", (batch, off)).fetchall()
+            yield from rows
+            if len(rows) < batch:
+                return
+            off += batch
 
     def list_in(self, statuses: tuple[str, ...], limit: int = 200) -> list[sqlite3.Row]:
         """这几种状态里最近动过的若干条。给只要“待处理的前几十条”的接口用，不把整张表搬出来（T90）。"""

@@ -389,7 +389,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 
 行为要点：
 
-- 不带 `deep` 时先用关键词（`qmd search`）；零结果且 `[qmd] deep_fallback` 没关（默认开）时自动改用语义检索再试一次。
+- 不带 `deep` 时先用关键词（`qmd search`）；零结果且 `[qmd] deep_fallback` 没关（默认开）时自动改用语义检索再试一次。这一次没跑成（多半是超时）而结果是空的时候，响应里多一个 `fallback_error`（原因，最长 200 字），文本提示改成“关键词没有找到；自动补的那一次语义检索没有跑成…”（T91）。
 - 备忘（`source_type = memo`）默认不出现在结果里，除非 `type` 是 `memo` 或 `category` 是 `_memo`。
 - `days` 和 `sort` 是在取回的前 25 条里再筛、再排，不是全库范围。
 - 带 `tag` 和 `query`：带这个标签的文档的 ID 交给 QMD 做过滤（超过 2048 篇、或者有文档没有 ID 时改成取 25 条再筛；筛完不够数、QMD 那边又可能还有时，多要几倍再筛，关键词检索最多要到 400 条，语义检索最多 100 条〔T76〕）。只带 `tag`：不问 QMD，按更新日期（没有就用入库日期）从新到旧；`"both"` 合并时按入库日期。

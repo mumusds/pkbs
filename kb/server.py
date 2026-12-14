@@ -429,7 +429,7 @@ class App:
         later = q.get("later") or ""              # "1" 未读（先存的在前）；"all" 未读和已读
         rows = []
         heads = self._heads()
-        for r in sorted(self.store.list(), key=lambda r: r["added_at"], reverse=later != "1"):
+        for r in self.store.by_added(newest_first=later != "1", later_only=bool(later)):
             if later and not (r["later"] == 1 or (later == "all" and r["later"])):
                 continue
             if r["status"] == "removed" or (not writer and r["status"] != "archived"):

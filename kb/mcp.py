@@ -42,6 +42,7 @@ WORDS = (("读流程卡：kb read <引用>    读原文片段：kb read <引用>
          ("去掉 --category / --type", "去掉 category、type 参数"),
          ("只能描述现象时加 --deep 用语义检索", "只能描述现象时设 deep=true 用语义检索"),
          ("本机读取请加 --private", "要读就设 private=true"),
+         ("单独加 --deep 再试一次", "单独设 deep=true 再试一次"),
          ("刚存的加 --hub 向中心机要（或由用户运行 kb pull）", "刚存的要等用户运行 kb pull"))
 ARGS = {"kb_topics": (), "kb_find": ("query", "tag", "tag_any", "tag_not", "category", "type", "deep", "n", "private"),
         "kb_read": ("ref", "start", "count", "raw", "private"), "kb_related": ("ref", "n", "private")}

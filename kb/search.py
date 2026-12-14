@@ -430,7 +430,7 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
             ask = 25                                   # QMD 那边筛不了：多要，再在结果里按标签筛
         else:
             flt = tflt if not flt else {"operator": "and", "operands": [flt, tflt]}
-    fell_back = False
+    fell_back, fell_error = False, ""
     if docs is not None and not docs:
         mode, rows = ("tag" if not q else "search"), []
     elif scoped and not q:
@@ -458,8 +458,8 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
     if mode != "tag" and (docs is None or docs) and not rows and not deep and retry:
         try:                               # 关键词没有命中：换语义检索再试一次
             rows, mode, fell_back = _deep(cfg, q, coll, ask, flt, rerank), "query", True
-        except KBError:
-            pass
+        except KBError as e:                 # 没跑成（多半是超时）：结果里说一声，不然看起来像“语义检索也没有”（T91）
+            fell_error = str(e)[:200]
     if docs is not None and mode != "tag":
         in_scope = lambda rs: [r for r in rs if str((r.get("metadata") or {}).get("id") or "") in ids
                                or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs]
@@ -524,6 +524,8 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                    **({"query": ""} if "query" in rec else {})}
         log_query(cfg, rec)
     out: dict[str, Any] = {"mode": mode, "collection": coll, "results": results}
+    if fell_error and not results:
+        out["fallback_error"] = fell_error
     if scoped:
         out.update(tag=shown, tag_docs=len(docs or {}), tag_names=names, tag_missing=missing)
         if any_tags or not_tags:
@@ -551,6 +553,8 @@ def format_results(res: dict[str, Any]) -> str:
                 + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步（同步由用户来做：kb sync）。"))
     if not rows and res.get("mode") == "query":         # 语义检索也试过了（--deep，或关键词没命中时自动补的那一次）：不再叫人加 --deep（T90）
         return "没有找到：关键词和语义检索都试过了。换一组词再试，或去掉 --category / --type。"
+    if not rows and res.get("fallback_error"):
+        return f"关键词没有找到；自动补的那一次语义检索没有跑成（{res['fallback_error']}）。换一组词，或单独加 --deep 再试一次。"
     if not rows:
         return ("没有找到。换一组更少、更准的词再试；或去掉 --category / --type；"
                 "只能描述现象时加 --deep 用语义检索。")
