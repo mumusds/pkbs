@@ -228,10 +228,10 @@ Firefox 的包一次都没有在真实的 Firefox 里装过，是这份清单里
 
 ### 6.1 发布到 PyPI
 
-- 做什么：照 `docs/DEPLOY.md` 11.1：注册、登记可信发布者、先传 TestPyPI 试装、再发 Release。
+- **做完了**（2026-12-15）：0.10.0 在 <https://pypi.org/project/pkbs/> 上。以后每次发版照 `docs/DEPLOY.md` 11.1 的“每次发布”。
 - 算过：在一个干净的环境里按 PyPI 页面上那一行装得上，`kb --version` 是对的；PyPI 页面上的说明显示正常、链接点得开。
 - 没过发回：GitHub Actions 里 publish 那一次运行失败的步骤和报错。
-- 传上去之后告诉开发的 Agent 一声“传上去了”：文档里的装法要跟着改。
+- 文档里的装法已经改成按包名装（T93）。
 
 ### 6.2 Firefox 扩展上架
 

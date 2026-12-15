@@ -78,7 +78,7 @@ class PackageNameTest(unittest.TestCase):
 
     # 包传到 PyPI 了没有（T70）。主人说“传上去了”之后的那个提交把它改成 True，同时改 README“安装”、DEPLOY 1.3、
     # 缺 PyNaCl 的提示（pip install "pkbs[vault]"）、12 第 2 节那两条。在那之前，提示和文档里照旧不让人按包名装。
-    PUBLISHED = False
+    PUBLISHED = True          # 0.10.0 在 2026-12-15 传上去了（主人传的；从 PyPI 装过一次，kb --version 是 0.10.0）
 
     def test_no_install_by_package_name(self):
         """包没有发布到 PyPI：提示和文档里不能让人按包名去装。"""
@@ -112,8 +112,7 @@ class PackageNameTest(unittest.TestCase):
         with mock.patch.object(builtins, "__import__", fake), self.assertRaises(KBError) as cm:
             vault._nacl()
         self.assertIn("pip install pynacl", str(cm.exception))
-        self.assertIn('pip install ".[vault]"', str(cm.exception))
-        self.assertNotIn("pkbs[", str(cm.exception))
+        self.assertIn('pip install "pkbs[vault]"', str(cm.exception))
 
     def test_gitignore_has_new_zip_name(self):
         lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()

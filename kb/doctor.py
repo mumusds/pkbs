@@ -731,7 +731,7 @@ def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool =
                 for mod in mods:
                     __import__(mod)
         except ImportError:
-            rep.warning(f"没有安装 {mods[0]}：{what}转换不可用", '在程序目录里运行 pip install ".[all]"')
+            rep.warning(f"没有安装 {mods[0]}：{what}转换不可用", '运行 pip install "pkbs[all]"（从源码目录装的：在那个目录里 pip install ".[all]"）')
 
     check_library(cfg, rep)
     check_layers(cfg, rep, full=layers)

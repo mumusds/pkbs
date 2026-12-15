@@ -9,12 +9,13 @@
 
 从一台空机器开始的完整步骤（中心机、网络、其他设备、Agent 接入、备份）见 [docs/DEPLOY.md](docs/DEPLOY.md)。下面是速览。
 
-先拿到源码：`git clone https://github.com/mumusds/pkbs && cd pkbs`，或者从仓库的 Releases 页下载发版包、解压后进到那个目录里。然后：
-
 ```bash
 npm install -g @tobilu/qmd          # 需要 Node 22 以上
-pip install ".[all]"                # 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库
+pip install "pkbs[all]"             # 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库和保险箱用的加密库
 ```
+
+包在 PyPI 上：<https://pypi.org/project/pkbs/>（0.10.0 起）。升级：`pip install -U "pkbs[all]"`。
+从源码装也行：`git clone https://github.com/mumusds/pkbs && cd pkbs && pip install ".[all]"`。浏览器扩展、验收脚本、自带的测试在源码里，PyPI 的安装包里没有。
 
 `kb init` 用到的模板（`kb.toml`、`AGENTS.md`、生成流程卡的脚本等）都在安装包里，所以普通安装、`pipx install`、
 先打成 wheel 再装到别的机器都可以，不要求保留源码目录。要改 kb 自身的代码时看 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -1070,7 +1071,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 
 用法：
 
-1. 先建：在扩展的保险箱页面里设主密码，或在命令行运行 `kb vault init`（需要 在程序目录里 `pip install ".[vault]"`）。
+1. 先建：在扩展的保险箱页面里设主密码，或在命令行运行 `kb vault init`（需要 `pip install "pkbs[vault]"`）。
    建好后显示一次**恢复码**，抄下来。主密码和恢复码都丢了，内容永远解不开，没有后门。
 2. 存：网页里点加号，输入 `/加密`（或 `/jm`、`/j`），写内容，填一个名称（如“公司 VPN 账号”），点“添加”。存的时候不用主密码。
 3. 找：不点加号输入 `/加密 vpn`。只能按名称找——内容是密文，服务器搜不了。名称是明文，别把密码本身写进去。

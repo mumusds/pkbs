@@ -82,15 +82,19 @@ qmd --version
 
 ### 1.3 安装 kb
 
-把发版包 `pkbs-<版本>.zip` 解压到一个固定位置（下面用 `~/pkbs`）。发版包从仓库的 Releases 页下载；也可以 `git clone https://github.com/mumusds/pkbs ~/pkbs` 直接用源码，或者在源码目录里运行 `scripts/build_release.py` 自己打一个（生成在 `dist/` 下）。这是程序目录，之后升级就是替换它。
+包在 PyPI 上（<https://pypi.org/project/pkbs/>，0.10.0 起）。找一个固定位置放它的虚拟环境（下面用 `~/pkbs`，这是程序目录）。
 知识库的数据放在另一个目录（下面用 `~/kb`），两者分开。
 
 ```bash
-unzip pkbs-*.zip -d ~ && cd ~/pkbs
+mkdir -p ~/pkbs && cd ~/pkbs
 python3 -m venv .venv && . .venv/bin/activate
-pip install ".[all]"               # [all] 带上网页、PDF、Word 的转换库和保险箱用的加密库
+pip install "pkbs[all]"            # [all] 带上网页、PDF、Word 的转换库和保险箱用的加密库
 kb --version
 ```
+
+**从源码装**（要用浏览器扩展、验收脚本、自带的测试，或者要装还没发版的改动时）：`git clone https://github.com/mumusds/pkbs ~/pkbs`，
+或者从仓库的 Releases 页下载源码包解压到 `~/pkbs`，然后在那个目录里同样建虚拟环境，把上面第三行换成 `pip install ".[all]"`。
+两种装法装出来的 `kb` 一样，后文的路径（`~/pkbs/.venv/bin/kb`）也一样。
 
 用了虚拟环境后，`kb` 命令在 `~/pkbs/.venv/bin/kb`。为了在任何终端里都能直接用，建一个链接：
 
@@ -100,10 +104,10 @@ mkdir -p ~/.local/bin && ln -sf ~/pkbs/.venv/bin/kb ~/.local/bin/kb
 
 确认 `~/.local/bin` 在 `PATH` 里（`echo $PATH`）。
 
-**其他装法。** 安装之后 `kb` 不再读 `~/pkbs` 里的源码（配置模板、Agent 规则、流程卡生成工具都在安装包里），所以还可以：
+**其他装法。** 配置模板、Agent 规则、流程卡生成工具都在安装包里，所以还可以：
 
 ```bash
-pipx install "$HOME/pkbs[all]"                # 让 pipx 管理虚拟环境，kb 直接进 PATH
+pipx install "pkbs[all]"                      # 让 pipx 管理虚拟环境，kb 直接进 PATH
 ```
 
 ```bash
@@ -111,7 +115,7 @@ cd ~/pkbs && pip wheel . -w dist --no-deps  # 打成一个安装包，拿到别�
 ```
 
 这样装的话，后文服务文件里的 `~/pkbs/.venv/bin/kb` 要换成 `which kb` 查到的实际路径。
-源码目录仍然有这些用处：浏览器扩展从 `~/pkbs/extension` 加载（5.3），`~/pkbs/scripts/` 里的验收和抽样脚本（8.0、10.1），以及运行自带的测试（第 8 节）。
+按包名装的没有源码目录。源码有这些用处：浏览器扩展从 `~/pkbs/extension` 加载（5.3；Firefox 可以从商店装），`~/pkbs/scripts/` 里的验收和抽样脚本（8.0、10.1），以及运行自带的测试（第 8 节）。
 
 ---
 
@@ -844,8 +848,8 @@ kb backup                          # 先备份
 
 ```bash
 sudo systemctl stop kb
-# 用新版本替换 ~/pkbs（保留 .venv），然后：
-cd ~/pkbs && . .venv/bin/activate && pip install ".[all]"
+cd ~/pkbs && . .venv/bin/activate && pip install -U "pkbs[all]"
+# 从源码装的：先 git pull（或用新的源码包替换 ~/pkbs，保留 .venv），再 pip install ".[all]"
 npm update -g @tobilu/qmd
 cd ~/kb && kb doctor && sudo systemctl start kb
 ```
