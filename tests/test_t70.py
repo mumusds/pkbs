@@ -43,12 +43,18 @@ class MetadataTest(unittest.TestCase):
         for url in PROJECT["urls"].values():
             self.assertTrue(url.startswith("https://github.com/mumusds/pkbs"), url)
 
-    def test_no_license_until_the_owner_decides(self):
-        """许可证主人还没定：定之前哪儿都不写，免得包上挂着一个没人同意过的许可证。"""
-        self.assertNotIn("license", PROJECT)
-        self.assertNotIn("license-files", PROJECT)
-        self.assertFalse([x for x in PROJECT["classifiers"] if x.startswith("License ::")])
-        self.assertFalse([p.name for p in ROOT.iterdir() if p.name.upper().startswith(("LICENSE", "COPYING"))])
+    def test_license_is_the_one_the_owner_chose(self):
+        """主人 2026-12-15 定的：AGPL 第 3 版。元数据、仓库里的全文、说明里的写法要是同一个。"""
+        self.assertEqual(PROJECT["license"], "AGPL-3.0-only")
+        self.assertEqual(PROJECT["license-files"], ["LICENSE"])
+        self.assertFalse([x for x in PROJECT["classifiers"] if x.startswith("License ::")])      # 新写法下不许再有这类分类
+        text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("GNU AFFERO GENERAL PUBLIC LICENSE", text[:200])
+        self.assertIn("Version 3, 19 November 2007", text[:200])
+        self.assertEqual([p.name for p in ROOT.iterdir() if p.name.upper().startswith(("LICENSE", "COPYING"))], ["LICENSE"])
+        for name in ("README.md", "README.pypi.md"):
+            self.assertIn("AGPL-3.0", (ROOT / name).read_text(encoding="utf-8"), name)
+        self.assertIn("include LICENSE", (ROOT / "MANIFEST.in").read_text(encoding="utf-8"))
 
     def test_no_email_anywhere(self):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8") + (ROOT / "README.pypi.md").read_text(encoding="utf-8")
@@ -74,7 +80,7 @@ class PypiReadmeTest(unittest.TestCase):
     def test_no_version_numbers(self):
         """这一份不随版本改：里面不写具体的版本号（Python 的最低版本除外）。"""
         self.assertEqual(re.findall(r"\d+\.\d+\.\d+", self.TEXT), [])
-        self.assertEqual(sorted(set(re.findall(r"\d+\.\d+", self.TEXT))), ["3.11"])
+        self.assertEqual(sorted(set(re.findall(r"\d+\.\d+", self.TEXT.replace("AGPL-3.0", "")))), ["3.11"])       # 许可证名字里的 3.0 不算
 
     def test_says_how_to_install(self):
         self.assertIn('pip install "pkbs[all]"', self.TEXT)
@@ -126,7 +132,7 @@ class ManifestTest(unittest.TestCase):
         for d in ("docs", "design", "scripts", "extension", "tests", "kb"):
             self.assertRegex(text, rf"(?m)^graft {d}$")
         self.assertRegex(text, r"(?m)^prune tests/e2e/_out$")
-        self.assertRegex(text, r"(?m)^include README\.md README\.pypi\.md ")
+        self.assertRegex(text, r"(?m)^include LICENSE README\.md README\.pypi\.md ")
 
     def test_checkers_notice_problems(self):
         """检查包内容的两个函数自己得管用。"""
@@ -192,7 +198,10 @@ class SdistTest(unittest.TestCase):
         self.assertIn("Description-Content-Type: text/markdown", meta)
         self.assertIn("# pkbs\n", meta)                                           # 说明用的是 README.pypi.md
         self.assertNotIn("发版说明", meta)
-        self.assertNotRegex(meta, r"(?m)^License")
+        self.assertRegex(meta, r"(?m)^License-Expression: AGPL-3\.0-only$")
+        self.assertRegex(meta, r"(?m)^License-File: LICENSE$")
+        with zipfile.ZipFile(self.wheel) as z:
+            self.assertTrue([n for n in z.namelist() if n.endswith("/licenses/LICENSE")])
         self.assertNotRegex(meta, r"(?m)^Author-email")
         self.assertRegex(meta, r"(?m)^Author: mumusds$")
 

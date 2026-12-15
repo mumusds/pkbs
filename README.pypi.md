@@ -36,3 +36,5 @@ kb sync && kb find "要找的内容"
 - 问题和建议：<https://github.com/mumusds/pkbs/issues>
 
 界面和文档都是中文的。
+
+许可证：AGPL-3.0（`AGPL-3.0-only`）。Copyright (C) 2026 pkbs。

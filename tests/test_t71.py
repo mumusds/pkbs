@@ -184,7 +184,7 @@ class StoreTextTest(unittest.TestCase):
             self.assertIn(f"`{perm}`", notes)
 
     def test_extension_id_is_unchanged(self):
-        self.assertEqual(bx.manifest("firefox")["browser_specific_settings"]["gecko"]["id"], "kb@agent-kb.local")
+        self.assertEqual(bx.manifest("firefox")["browser_specific_settings"]["gecko"]["id"], "pkbs@pkbs.local")
         self.assertNotIn("gecko_android", bx.manifest("firefox")["browser_specific_settings"])
         self.assertEqual(bx.manifest("firefox")["browser_specific_settings"]["gecko"]["strict_min_version"], "140.0")
 
@@ -192,7 +192,7 @@ class StoreTextTest(unittest.TestCase):
         text = (ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
         part = text[text.index("### 11.2"):]
         for must in ("about:debugging", "addons.mozilla.org", "kb-extension-firefox-", "kb-extension-source-", "extension/store/",
-                     "kb@agent-kb.local", "版本号"):
+                     "pkbs@pkbs.local", "版本号"):
             self.assertIn(must, part, must)
 
 

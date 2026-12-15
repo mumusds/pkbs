@@ -1,5 +1,5 @@
 # 源码包（sdist）里放什么。安装包（wheel）里放什么在 pyproject.toml 的 [tool.setuptools] 里，和这里无关。
-include README.md README.pypi.md AGENTS.md CLAUDE.md CONTRIBUTING.md Makefile .editorconfig
+include LICENSE README.md README.pypi.md AGENTS.md CLAUDE.md CONTRIBUTING.md Makefile .editorconfig
 graft docs
 graft design
 graft scripts

@@ -27,7 +27,8 @@ SRC = ROOT / "extension"
 BROWSERS = ("chromium", "firefox")
 SKIP = {"README.md", "SOURCES.md"}
 SKIP_DIRS = {"store"}                      # 上架用的文字：不进安装包
-SOURCE_EXTRA = (                           # 源码包里除了 extension/ 以外的：两个脚本和它们读的文件
+SOURCE_EXTRA = (                           # 源码包里除了 extension/ 以外的：许可证、两个脚本和它们读的文件
+    "LICENSE",
     "scripts/build_extension.py", "scripts/sync_templates.py",
     "kb/__init__.py", "kb/codeblocks.py", "kb/web/sodium.js", "kb/web/vault.js",
     "design/tokens.css", "design/components.css", "design/web.css", "design/ext.css",

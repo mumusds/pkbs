@@ -9,66 +9,34 @@
 
 ---
 
-## 先看这里：顺序和一件要你先定的事
+## 先看这里：现在到哪一步了
 
-**建议的顺序**
+| 顺序 | 做什么 | 状态 |
+|---|---|---|
+| 1 | 定许可证 | **做完了**（2026-12-15）：AGPL-3.0，版权人 pkbs，全文在仓库根目录的 `LICENSE` |
+| 2 | 照 `docs/14-VERIFY.md` 验证 | 等你做。约 1 个半小时，另有几项要等几天 |
+| 3 | 打标签、建 Release | 等你做。0.10.0 已经发版（版本号、发版说明都在 `main` 上），就差标签 |
+| 4 | 发布到 PyPI | 账号你注册好了；还要登记可信发布者、在 GitHub 上建两个环境（4.1 的 ②③） |
+| 5 | Firefox 扩展提交 | 账号你注册好了；扩展是 **0.3.12**，ID 定为 `pkbs@pkbs.local` |
 
-| 顺序 | 做什么 | 要多久 | 为什么排在这 |
-|---|---|---|---|
-| 1 | 定许可证 | 10 分钟 | PyPI 和 Firefox 商店都会问；发出去的包里要带着它 |
-| 2 | 照 `docs/14-VERIFY.md` 验证 | 1 个半小时，另有几项要等几天 | 发出去的版本号收不回来，先在真实环境里看一遍 |
-| 3 | 打标签、建 Release | 10 分钟 | 建 Release 会自动往 PyPI 传包 |
-| 4 | 发布到 PyPI | 第一次 30 分钟 | 和第 3 步连在一起 |
-| 5 | Firefox 扩展提交 | 30 分钟，审核另算 | 和前面互不影响，可以最后做 |
+**定过的事**
 
-**要你先定的事：发 0.9.0 还是 0.10.0**
+- PyPI 上第一个版本发 **0.10.0**。`v0.9.0` 只补一个标签留作记录，不建 Release、不传 PyPI（0.9.0 之后七轮审核的修复都不在 0.9.0 里）。
+- `v0.10.0` 打在提交说明为“**T92：发版 0.10.0**”的那个提交上。下面的命令会自己把它找出来。
+- 许可证的 SPDX 写法取的是 `AGPL-3.0-only`（只这一版）。想要“或以后的版本”，对 Agent 说一声，改一行。
+- 扩展的 ID 你说的是 `pkbs`。Firefox 只收 `名字@域` 或 GUID 两种样子，单独一个词不收，所以取了 `pkbs@pkbs.local`。**想换别的写法，在第一次提交之前说**，提交之后永远改不了。
 
-- `v0.9.0` 该打在提交 `81cec8c`（提交说明是“T72：发版 0.9.0”）上。
-- 那之后 `main` 上又有 40 多个提交：T73 到 T91，十几轮审核修掉的问题都在里面，包括几处会把私密内容交给外部模型的。`main` 现在的版本号是 `0.10.0.dev0`，扩展是 0.3.11（0.9.0 那时是 0.3.4）。
-- 所以把 0.9.0 发到 PyPI，别人装到的是**没有这些修复的旧代码**，许可证也不在里面。
-
-建议这样做（下面的步骤按这条路写）：
-
-1. `v0.9.0` 只补一个标签，留作记录，**不建 Release、不传 PyPI**。
-2. 许可证定了、验证做完之后，对开发的 Agent 说一句“**发版 0.10.0**”。它会把版本号改成 `0.10.0`、写发版说明、等 CI 变绿、合进 `main`，然后告诉你标签该打在哪个提交上。
-3. 你在那个提交上打 `v0.10.0`、建 Release，PyPI 上的第一个版本就是 0.10.0。
-
-你要是坚持先发 0.9.0，第三、四件事里把 `0.10.0` 换成 `0.9.0`、提交换成 `81cec8c` 就行，步骤一样。
+**验证和发布谁先谁后**：建议先验证（第二件）再打标签。发到 PyPI 的版本号收不回来，验证里发现要改代码的话，改完会是 0.10.1。
+想先发也行：第二件的第 1 到第 4 步（备份、升级、自动验收、`kb doctor`）至少做一遍。
 
 ---
 
-## 第一件：许可证
+## 第一件：许可证（做完了）
 
-**做什么**：选一个许可证，告诉 Agent，它来改文件。
-
-1. 选一个。常见的三种：
-
-   | 许可证 | SPDX 名字 | 一句话 |
-   |---|---|---|
-   | MIT | `MIT` | 最宽松：随便用、随便改，保留版权声明就行 |
-   | Apache 2.0 | `Apache-2.0` | 和 MIT 差不多宽松，多了专利授权的条款 |
-   | GPL 3.0 | `GPL-3.0-or-later` | 别人改了再分发，也必须用同样的许可证开源 |
-
-   不想让别人用，就不放许可证（现在的状态）：PyPI 页面上“License”是空的，Firefox 商店里选“保留所有权利”。
-   拿不准可以看 <https://choosealicense.com/>。
-
-2. 对 Agent 说：“**许可证定 MIT，版权人写 `<你想公开的名字>`**”（换成你选的）。它会做这几件：
-   - 仓库根目录放 `LICENSE` 文件。
-   - `pyproject.toml` 的 `[project]` 里加 `license = "MIT"` 和 `license-files = ["LICENSE"]`。
-   - `MANIFEST.in`、扩展的商店文字、文档里“许可证还没定”的几处一起改。
-
-   版权人的名字会公开，写你愿意公开的那个，不用写邮箱。
-
-3. 想自己动手的话：
-
-   ```bash
-   cd ~/pkbs && git checkout main && git pull
-   ```
-
-   在 GitHub 网页上打开仓库 → Add file → Create new file → 文件名填 `LICENSE` → 右边出现“Choose a license template”→ 选一个 → 填年份和名字 → 提交。
-   `pyproject.toml` 那两行仍然要加，交给 Agent 最省事（测试会查这几处是不是一致）。
-
-**算做完**：仓库首页右侧栏显示出许可证的名字。
+- 许可证：**AGPL-3.0**（GNU Affero General Public License 第 3 版）。意思是：别人可以用、改、再分发；改过之后分发出去，或者架成服务给别人通过网络用，要按同样的许可证公开改过的源码。
+- 仓库里改了的：根目录的 `LICENSE`（全文）、`pyproject.toml`（`license = "AGPL-3.0-only"`）、README 的“许可证”一节、PyPI 页面的说明、扩展的源码包。
+- 你要做的只有一件：看一眼仓库首页右侧栏，显示 **AGPL-3.0 license** 就对了。
+- 后面表单里问许可证的地方（Firefox 商店）：选 **GNU Affero General Public License v3.0**。
 
 ---
 
@@ -148,7 +116,7 @@
 
 ## 第三件：打标签、建 Release
 
-**前提**：第一、二件做完；已经对 Agent 说过“发版 0.10.0”，它告诉了你该打在哪个提交上（下面写成 `<发版提交>`）。
+**前提**：第二件做完（或者至少做了它的第 1 到第 4 步）。0.10.0 已经发版，标签打在提交说明为“T92：发版 0.10.0”的那个提交上。
 
 ### 3.1 补上 `v0.9.0` 的标签（只打标签，不建 Release）
 
@@ -168,16 +136,22 @@ git push origin v0.9.0
 
 ### 3.2 打 `v0.10.0`
 
-先确认那个提交上的版本号是对的：
+先把发版的那个提交找出来，存进一个变量（同一个终端窗口里接着用）：
 
 ```bash
-git show <发版提交>:pyproject.toml | grep '^version'
+cd ~/pkbs && git fetch origin && REL=$(git log origin/main --grep="T92：发版 0.10.0" --format=%H -1) && echo $REL
+```
+
+应该显示一串 40 位的提交号。什么都没显示就别往下做，把这一步发给 Agent。确认那个提交上的版本号是对的：
+
+```bash
+git show $REL:pyproject.toml | grep '^version'
 ```
 
 应该显示 `version = "0.10.0"`。显示 `0.10.0.dev0` 就是提交选错了，别往下做。
 
 ```bash
-git tag -a v0.10.0 <发版提交> -m "0.10.0"
+git tag -a v0.10.0 $REL -m "0.10.0"
 ```
 
 ```bash
@@ -202,7 +176,7 @@ git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0
 2. “Choose a tag”选 `v0.10.0`。
 3. 标题填 `0.10.0`。
 4. 说明：把 `README.md` 里“0.10.0 发版说明”那一节的内容贴进去（Agent 发版时会写好）。
-5. 想把扩展的包也挂上：把 `make ext` 打出的 `dist/kb-extension-chromium-0.3.11.zip`、`dist/kb-extension-firefox-0.3.11.zip` 拖到附件区（文件名以 `dist/` 里实际的为准）。
+5. 想把扩展的包也挂上：把 `make ext` 打出的 `dist/kb-extension-chromium-0.3.12.zip`、`dist/kb-extension-firefox-0.3.12.zip` 拖到附件区（文件名以 `dist/` 里实际的为准）。
 6. 点 **Publish release**。
 
 装了 `gh` 命令行的话，一条命令也行：
@@ -220,6 +194,8 @@ gh release create v0.10.0 --repo mumusds/pkbs --title "0.10.0" --notes-file <一
 用的是 PyPI 的“可信发布”：GitHub 跑流程时向 PyPI 证明自己是这个仓库的这个流程，PyPI 认了就收包。**全程不用生成、也不用保存任何令牌。**
 
 ### 4.1 第一次要做的（只做一次）
+
+你说两边的账号都注册好了：① 里只要确认两步验证开着、TestPyPI 也有账号，然后做 ② 和 ③。
 
 **① 注册两个账号**
 
@@ -337,8 +313,8 @@ TestPyPI 上同一个版本号也只能传一次。这一步失败了、要改�
 
 ### 5.1 提交前先知道三件事
 
-- **扩展的 ID 第一次提交之后永远改不了。** 现在的 ID 写在 `extension/manifest.firefox.json` 的 `browser_specific_settings.gecko.id` 里（`docs/DEPLOY.md` 11.2 也写着）。 换 ID 等于另一个扩展。定过不改；想改只能在提交之前说。
-- 版本号现在是 **0.3.11**。同一个版本号只能传一次，被拒了、删了也不能再用。
+- **扩展的 ID 是 `pkbs@pkbs.local`，第一次提交之后永远改不了。** 换 ID 等于另一个扩展。想改只能在提交之前说。
+- 版本号现在是 **0.3.12**。同一个版本号只能传一次，被拒了、删了也不能再用。
 - 这个包没有在真实的 Firefox 里装过。**先做完 `docs/14-VERIFY.md` 第三部分**（临时载入走一遍）再提交。
 
 ### 5.2 打包
@@ -359,8 +335,8 @@ ls dist/kb-extension-*
 
 | 文件 | 干什么用 |
 |---|---|
-| `dist/kb-extension-firefox-0.3.11.zip` | 安装包，提交时传这个 |
-| `dist/kb-extension-source-0.3.11.zip` | 源码包，表单问到源码时传这个 |
+| `dist/kb-extension-firefox-0.3.12.zip` | 安装包，提交时传这个 |
+| `dist/kb-extension-source-0.3.12.zip` | 源码包，表单问到源码时传这个 |
 
 ### 5.3 生成三张截图（选“在商店里列出”才需要）
 
@@ -393,9 +369,9 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
 
 1. 开发者中心 → **Submit a New Add-on**（提交新附加组件）。
 2. “How to Distribute this Version”选 **On your own**（自己分发）→ Continue。
-3. 上传 `dist/kb-extension-firefox-0.3.11.zip`。等自动检查跑完：应该是 0 个错误、1 条警告（安卓 142 起才认数据声明），警告不用管。
+3. 上传 `dist/kb-extension-firefox-0.3.12.zip`。等自动检查跑完：应该是 0 个错误、1 条警告（安卓 142 起才认数据声明），警告不用管。
 4. 兼容平台只勾 **Firefox**（电脑版），不勾安卓。
-5. “Do you need to submit source code?”选 **Yes**（包里有压缩过的 `sodium.js`）→ 上传 `dist/kb-extension-source-0.3.11.zip`。
+5. “Do you need to submit source code?”选 **Yes**（包里有压缩过的 `sodium.js`）→ 上传 `dist/kb-extension-source-0.3.12.zip`。
 6. 提交。几分钟后在这一版的页面上能下载签好的 `.xpi`。
 7. 装上试：把 `.xpi` 拖进 Firefox 窗口 → 这时会出现“数据收集”的同意提示（`docs/14-VERIFY.md` 的 3.2 就是看它）→ 同意 → 照 3.1 再点一遍主要功能。
 8. 想给别人用：把 `.xpi` 挂到 GitHub 的 Release 附件里。
@@ -404,8 +380,8 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
 
 1. 开发者中心 → **Submit a New Add-on**。
 2. 选 **On this site**（在此网站上）→ Continue。
-3. 上传 `dist/kb-extension-firefox-0.3.11.zip`，兼容平台只勾 Firefox。
-4. 源码那一问选 **Yes**，上传 `dist/kb-extension-source-0.3.11.zip`。
+3. 上传 `dist/kb-extension-firefox-0.3.12.zip`，兼容平台只勾 Firefox。
+4. 源码那一问选 **Yes**，上传 `dist/kb-extension-source-0.3.12.zip`。
 5. 接下来的表单照这张表填，文字都在 `extension/store/` 里，打开对应的文件复制：
 
    | 表单里的一栏 | 填什么 |
@@ -445,11 +421,9 @@ cd ~/pkbs && git checkout main && git pull && make ext
 
 | 你做完了 | 对 Agent 说 | 它接着做 |
 |---|---|---|
-| 选好了许可证 | “许可证定 `<名字>`，版权人写 `<名字>`” | 放 `LICENSE`、改 `pyproject.toml` 和各处文字 |
 | 验证里有没过的 | 贴那一项的编号和要的东西 | 修，修完告诉你重试哪一项 |
-| 验证都过了 | “发版 0.10.0” | 改版本号、写发版说明、告诉你标签打在哪 |
 | 包传上 PyPI 了 | “PyPI 传上去了，版本 0.10.0” | 把文档里的装法改成按包名装 |
-| 扩展签好或上线了 | “Firefox 扩展 0.3.11 提交了，选的是 `<自己分发 / 商店>`” | 把安装说明里的 Firefox 一段改成对应的装法 |
+| 扩展签好或上线了 | “Firefox 扩展 0.3.12 提交了，选的是 `<自己分发 / 商店>`” | 把安装说明里的 Firefox 一段改成对应的装法 |
 
 ## 这一页里没有验证过的
 

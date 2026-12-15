@@ -7,7 +7,7 @@
 
 文中没有在真实环境验证过的步骤都在最后一节列出，遇到出入以 `kb doctor` 的输出为准。
 
-本文对应 `main` 上现在的版本（0.10.0.dev0，`kb --version` 可以查看；0.9.0 之后才有的地方标了任务号），和以前的版本不一样的地方文中注明了。从旧版本升级的，直接看 7.4 节。
+本文对应 0.10.0（`kb --version` 可以查看；0.9.0 之后才有的地方标了任务号），和以前的版本不一样的地方文中注明了。从旧版本升级的，直接看 7.4 节。
 
 ---
 
@@ -549,7 +549,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包的 `dist/` 里有 `kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`（0.9.0 的发布包里是 0.3.4，0.8.0 的是 0.3.3；`main` 上的版本以 `extension/manifest.base.json` 为准，`make ext` 打出来的就是它）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
+发布包的 `dist/` 里有 `kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`（0.10.0 的发布包里是 0.3.12，0.9.0 的是 0.3.4，0.8.0 的是 0.3.3；`main` 上的版本以 `extension/manifest.base.json` 为准，`make ext` 打出来的就是它）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（140 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
@@ -857,6 +857,22 @@ cd ~/kb && kb doctor && sudo systemctl start kb
 要退回旧版本：装回旧的 kb，再把 `state.db.bak-v<版本号>` 改名回 `state.db`（旧版本不认识新的状态库，会拒绝启动）。
 升级之后入库的内容不在那份旧库里，需要重新 `kb add`。
 
+**从 0.9.0 升到 0.10.0 会变的地方：**（状态库不改版，不需要迁移，不用重算向量；包名不变，照上面的命令装就行。升级前先 `kb backup`）
+
+| 变化 | 影响 | 要不要动手 |
+|---|---|---|
+| 加载 `kb.toml` 时多查几样（T91） | 写错的 `[privacy] rules`、指到库外或软链出去的 `[paths]`、当不了目录名的分类名，以前悄悄不生效，现在每条命令都会报错并说哪一行 | 升级后先运行 `kb doctor`，照它说的改 |
+| `kb doctor` 列出不认识的节和键（T91） | `local-only = true` 这类笔误看得见了 | 照提示改成 `local_only` |
+| 手放进“仅本地”分类目录、头部没写 `privacy` 的文件按私密算（T91） | 下一次同步时这些文件从普通索引挪到私密索引 | 不用；想公开的在头部写 `privacy: "external"` |
+| `kb watch` 不接受知识库目录里的文件夹（T90） | 照旧文档监视 `inbox/` 的会报错 | 改成库外的目录，比如 `~/kb-inbox` |
+| 按日期算的地方用机器的时区；提醒按浏览器的时区名算（T89、T91） | 云服务器（UTC）上“今天”的边界、每天几点备份 | 在服务的设置里加 `TZ`（3.4 节） |
+| 一个库只能起一个 `kb serve`；开着服务不能 `kb restore --force`（T88） | 第二个服务起不来，会说谁占着 | 不用 |
+| 同步里每一步最长 6 小时（T90） | 卡死的 `qmd` 不再一直占着同步 | 不用 |
+| 备份：快照里排着的任务记成没做完；清旧包按修改时间（T91） | 恢复后不会自己重跑一遍 | 不用 |
+| 打包要 setuptools 77 或更新 | `pip install` 自己会取；离线的机器要先备好 | 一般不用 |
+| 许可证定为 AGPL-3.0 | 包里多了 `LICENSE` | 不用 |
+| 浏览器扩展 0.3.12；Firefox 的扩展 ID 换成 `pkbs@pkbs.local` | Chrome、Edge 照常刷新。Firefox 把它当成另一个扩展 | Firefox：卸掉旧的、装新的，地址和令牌重新填一次 |
+
 **从 0.8.0 升到 0.9.0 会变的地方：**（状态库不改版，不需要迁移，不用重算向量；包名不变，照上面的命令装就行）
 
 | 变化 | 影响 | 要不要动手 |
@@ -900,7 +916,7 @@ pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
 | 发版包叫 `pkbs-<版本>.zip`，解压出来的目录是 `pkbs/` | 解压到 `~` 会得到 `~/pkbs`，不会覆盖 `~/agent-kb` | 沿用旧目录的，把 `pkbs/` 里的文件复制进 `~/agent-kb`（保留 `.venv`） |
 | 文档里的程序目录写成 `~/pkbs` | 旧目录照常能用 | 不用。要改名的话虚拟环境得重建（它记着绝对路径），服务文件里的 `ExecStart` 和 `~/.local/bin/kb` 的链接也要跟着改 |
 | 文档里的密钥文件写成 `~/.config/pkbs/env` | `scripts/kb_sync.sh` 先读新位置，没有再读 `~/.config/agent-kb/env`；两处都有时只读新的 | 不用。要搬的话服务文件的 `EnvironmentFile` 和定时任务里的路径一起改，搬完删掉旧文件 |
-| 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID `kb@agent-kb.local` | 都没变 | 不用 |
+| 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID（当时的那个；0.10.0 换成了 `pkbs@pkbs.local`） | 都没变 | 不用 |
 | 代码块规则按真实页面修了几处（T26）：GitHub 文件页能取到整份文件；Stack Overflow 这类一问多答的长页面每个回答都留下、代码留在各自的回答里；博客园渲染后的页面语言不再认错 | 只影响以后入库的网页；已入库的不变 | 想重新整理老文档的，`kb reprocess --all --dry-run` 看一下 |
 | 浏览器扩展 0.3.2 | 只改了代码块的语言判断，界面没变 | 在 `chrome://extensions` 里点刷新 |
 
@@ -1068,7 +1084,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 - [ ] `kb doctor` 显示了重排序的状态（启用，或因太慢而关闭）
 - [ ] `kb refresh --type web --limit 3` 能跑完并给出结果统计
 - [ ] 用了一两周后：`kb stats` 有数据，`kb eval suggest --write` 攒出了样例，`kb eval` 能跑出一份基线
-- [ ] 在 `~/pkbs` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，0.7.0 是 723 项，0.8.0 是 1032 项，0.9.0 是 1136 项，其中 80 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
+- [ ] 在 `~/pkbs` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，0.7.0 是 723 项，0.8.0 是 1032 项，0.9.0 是 1136 项，0.10.0 是 1505 项，其中 97 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
 - [ ] `systemctl status kb` 正常，重启机器后服务自动起来
 - [ ] 另一台设备能用自己的令牌登录网页；吊销该令牌后立刻失效
 - [ ] 从公网直接访问 `http://<服务器地址>:8765` 打不开
@@ -1279,9 +1295,10 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 - 删除也行，但删掉的版本号同样不能再用，而且别人写死的版本会装不上，所以一般撤回就够了。
 - TestPyPI 上也是一个版本号传一次。想反复试，用带 `.dev1`、`.dev2` 后缀的版本号。
 
-**还没定的两件事**
+**许可证定了**（2026-12-15）：AGPL 第 3 版，`pyproject.toml` 里是 `license = "AGPL-3.0-only"`，全文在仓库根目录的 `LICENSE`，两个包里都带着。
 
-- 许可证。没定之前，PyPI 页面上“License”是空的，严格说别人没有被授权使用。定了之后：仓库根目录放一个 `LICENSE` 文件，`pyproject.toml` 的 `[project]` 里加 `license = "<SPDX 名字>"` 和 `license-files = ["LICENSE"]` 两行。
+**还没做的一件事**
+
 - 文档里的装法。包传上去之前，README 和这份文档里都是“从源码目录装”。第一次正式传上去之后告诉开发的 Agent 一声“传上去了”，它会把安装一节改成按包名装（`docs/10-WORKPACKAGES.md` 的 T70 里写了要改哪几处）。
 
 **没有验证过的**：可信发布这条链（登记、OIDC、上传）在这个仓库上一次都没有真的跑过；PyPI 上的页面实际长什么样也没看过。打包、检查、从两个包安装是测过的。
@@ -1299,7 +1316,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 | 截图（三张 1280×800） | `KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store_shots_and_icons` 生成在 `tests/e2e/_out/store/`，图里的地址和内容是假的 |
 | 第三方库的来源 | `extension/SOURCES.md` |
 
-**先定一件改不了的事：扩展的 ID。** 现在是 `kb@agent-kb.local`（`extension/manifest.firefox.json`）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
+**先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.local`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
 
 **第一步：在真实的 Firefox 里走一遍（提交之前）**
 
@@ -1338,7 +1355,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 3. “是否用了压缩、打包工具或第三方库？”：选**是**（包里有 `sodium.js`）。它会要源码：传 `kb-extension-source-<版本>.zip`。
 4. 名字、简介、说明：照 `extension/store/listing.en.md`（默认语言选英文）填，再加一个简体中文的翻译，照 `listing.zh.md` 填。分类选 Bookmarks。
 5. 支持邮箱、支持网站：支持网站填仓库的 Issues 页；邮箱填你愿意公开的那个。
-6. 许可证：没定之前选“保留所有权利”（All Rights Reserved）；定了之后和仓库里的一致。
+6. 许可证：选 **GNU Affero General Public License v3.0**（和仓库里的 `LICENSE` 一致）。
 7. 隐私政策：勾“这个附加组件有隐私政策”，把 `extension/store/privacy.en.md` 的正文贴进去（中文翻译贴 `privacy.zh.md`）。
 8. 给审核人的话（Notes to Reviewer）：把 `extension/store/reviewer-notes.md` 里横线以上的英文整段贴进去。里面写了怎么在五分钟里起一个测试用的中心机。
 9. 截图：从 `tests/e2e/_out/store/` 里挑着传。

@@ -26,7 +26,7 @@ DIST = ROOT / "dist"
 NAME = "pkbs"            # 包名、发版包名、压缩包里的顶层目录都是它；要和 pyproject.toml 的 name 一致
 OLD_NAMES = ("agent_kb",)  # 0.6.0 及以前的包名：dist/ 里留下的旧安装包和旧的 egg-info 一并清掉
 INCLUDE = ("kb", "scripts", "extension", "docs", "design", "tests", ".github",
-           "pyproject.toml", "README.md", "README.pypi.md", "MANIFEST.in", "AGENTS.md", "CLAUDE.md", ".gitignore",
+           "pyproject.toml", "LICENSE", "README.md", "README.pypi.md", "MANIFEST.in", "AGENTS.md", "CLAUDE.md", ".gitignore",
            "CONTRIBUTING.md", "Makefile", ".editorconfig",
            # 示例知识库：只带进了仓库的那几样（两篇示例文档、评测样例、QMD 技能），不带本机 kb init 生成的东西
            "examples/kb/README.md", "examples/kb/eval/fixture.json", "examples/kb/.agents", "examples/kb/.claude",
@@ -95,7 +95,7 @@ def smoke(wheel: Path) -> None:
         print("冒烟测试通过：全新环境里安装、初始化、入库都正常，代码块原样保留")
 
 
-SDIST_NEEDS = ("pyproject.toml", "README.md", "README.pypi.md", "MANIFEST.in", "kb/__main__.py", "kb/web/app.js", "kb/templates/kb.toml",
+SDIST_NEEDS = ("pyproject.toml", "LICENSE", "README.md", "README.pypi.md", "MANIFEST.in", "kb/__main__.py", "kb/web/app.js", "kb/templates/kb.toml",
                "docs/DEPLOY.md", "design/tokens.css", "scripts/build_release.py", "extension/lib.js", "tests/support.py",
                "tests/vectors/srcset.json", "tests/e2e/home.js")
 SDIST_BANS = ("__pycache__", "_out", ".kb", ".qmd", "node_modules", ".git")      # 路径里任何一段是这些的

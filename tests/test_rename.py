@@ -23,9 +23,6 @@ KEEP = {
     "tests/test_rename.py": lambda line: True,
     "scripts/build_release.py": lambda line: "OLD_NAMES" in line,       # 清理旧安装包用
     "scripts/kb_sync.sh": lambda line: ".config/agent-kb/env" in line,  # 旧位置还认
-    "extension/manifest.firefox.json": lambda line: "kb@agent-kb.local" in line,   # 扩展 ID 改了就是另一个扩展
-    "tests/test_extension_build.py": lambda line: "kb@agent-kb.local" in line,
-    "docs/07-EXTENSION.md": lambda line: "kb@agent-kb.local" in line,
     # 代码块的真实结构样本（T26）：这两份是 README 页面当时的快照，里面有讲“从旧名字升级”的那几句
     **{f"tests/samples/code/github/{n}": (lambda line: True) for n in ("03.html", "04.html", "03.expected.json", "04.expected.json")},
 }
@@ -36,13 +33,11 @@ SECTIONS = {
 }
 
 
-# 扩展的 ID 定过不改（T71 上架的步骤和测试里要原样写出来）
-ID_OK = ("docs/DEPLOY.md", "tests/test_t71.py")
+# 扩展的 ID 以前带着旧名字；提交商店之前主人改成了 pkbs@pkbs.local（T92），这里不再有例外
+ID_OK = ()
 
 
 def allowed(rel: str, lines: list[str], i: int) -> bool:
-    if rel in ID_OK and "kb@agent-kb.local" in lines[i] and not OLD.search(lines[i].replace("kb@agent-kb.local", "")):
-        return True
     if rel in KEEP:
         return KEEP[rel](lines[i])
     if rel in SECTIONS:
