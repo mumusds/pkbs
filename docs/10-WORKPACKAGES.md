@@ -3625,6 +3625,7 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - 扩展 0.3.12：Firefox 的 ID 改成 `pkbs@pkbs.local`。`tests/test_rename.py` 里给旧 ID 留的三处例外去掉了。
     - `docs/15-OWNER-TODO.md` 改成发版之后的样子：许可证一件标成做完，打标签的命令自己找发版的提交。
     - `tests/test_t70.py` 里“许可证没定之前哪儿都不写”那一项改成“写的是主人定的那个”。
+    - 全量测试 1505 项通过（含 97 项浏览器，跳过 4 项）；`build_release.py --pypi` 通过（不上传），源码包、安装包、扩展源码包里都有 `LICENSE`。标签 `v0.10.0` 和 Release 等主人建，打在这个提交上。
   - 和规格不同的：
     - 主人说的是“AGPLv3”，SPDX 取了 `AGPL-3.0-only`，没取 `-or-later`。
     - 主人说扩展的 ID 是 `pkbs`。Firefox 只收 `名字@域` 或 GUID，取了 `pkbs@pkbs.local`。
