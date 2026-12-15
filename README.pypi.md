@@ -37,4 +37,4 @@ kb sync && kb find "要找的内容"
 
 界面和文档都是中文的。
 
-许可证：AGPL-3.0（`AGPL-3.0-only`）。Copyright (C) 2026 pkbs。
+许可证：AGPL-3.0（`AGPL-3.0-or-later`）。Copyright (C) 2026 pkbs。

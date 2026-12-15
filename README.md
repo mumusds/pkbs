@@ -390,7 +390,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)（GNU Affero General Public License 第 3 版，SPDX 写法 `AGPL-3.0-only`）。Copyright (C) 2026 pkbs。
+[AGPL-3.0](LICENSE)（GNU Affero General Public License 第 3 版，或者你愿意的话任何以后的版本；SPDX 写法 `AGPL-3.0-or-later`）。Copyright (C) 2026 pkbs。
 你可以用、改、再分发；改过之后分发出去，或者架成服务给别人通过网络用，要按同样的许可证公开你改过的源码。
 包里带的第三方库各有各的许可证，见 `extension/SOURCES.md`。
 
@@ -409,7 +409,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 ## 0.10.0 发版说明（2026-12-15）
 
 这一版没有新功能，是 0.9.0 之后七轮全面审核的修复（T73–T91）：会丢数据的、会把私密内容交给外部模型的、照文档做会错的、大库上慢的、网页和扩展里的竞态。
-另外定了三件事：许可证是 **AGPL-3.0**（全文在 [LICENSE](LICENSE)）；Firefox 扩展的 ID 改成 `pkbs@pkbs.local`；浏览器扩展到 0.3.12。
+另外定了三件事：许可证是 **AGPL-3.0**（全文在 [LICENSE](LICENSE)）；Firefox 扩展的 ID 改成 `pkbs@pkbs.ai`；浏览器扩展到 0.3.12。
 这是准备传到 PyPI 的第一个版本（0.9.0 没有传）。
 
 ### 做了什么
@@ -575,8 +575,8 @@ Firefox 的包没有在真实的 Firefox 里试过。
 
 ### 和规格不一致的地方
 
-- **许可证写的是 `AGPL-3.0-only`**（只这一版，不含“或以后的版本”）。主人说的是“AGPLv3”，没有说“或更新”，按字面取的；想要“或以后的版本”改一行就行。
-- **扩展的 ID 不是光秃秃的 `pkbs`**：Firefox 要求 ID 是 `名字@域` 的样子或者一串 GUID，单独一个词它不收，所以取了 `pkbs@pkbs.local`。
+- 许可证是 `AGPL-3.0-or-later`（第 3 版或以后的版本，主人定的）。源文件头上没有逐个加版权声明，只在 README 的“许可证”一节写了。
+- 扩展的 ID 是 `pkbs@pkbs.ai`（主人定的）。这只是一个标识，不是真的邮箱，扩展不会往这个域名发任何东西。
 - 各轮审核里没做的事列在 `docs/10-WORKPACKAGES.md` 的 T84–T91 各自的状态块里（模块搬家、几处 Windows 上的问题、大库上仍读全表的两处等）。
 - 0.9.0 里写的几条仍然成立：不配模型时用扩展存整页是失败的；Firefox 的包不声称支持安卓。
 

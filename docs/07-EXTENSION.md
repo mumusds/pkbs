@@ -169,7 +169,7 @@ dist/
 | 差异点 | Chromium | Firefox |
 |---|---|---|
 | 后台脚本 | `"background": {"service_worker": "background.js"}`，在脚本里 `importScripts('lib.js')` | `"background": {"scripts": ["lib.js", "background.js"]}`；`background.js` 开头改成 `if (typeof importScripts === 'function') importScripts('lib.js');` |
-| 扩展 ID | 不需要 | `"browser_specific_settings": {"gecko": {"id": "pkbs@pkbs.local", "strict_min_version": "140.0", …}}`（T61 起 140，以前是 128；ID 在 T92 改的，以前是带旧名字的那个） |
+| 扩展 ID | 不需要 | `"browser_specific_settings": {"gecko": {"id": "pkbs@pkbs.ai", "strict_min_version": "140.0", …}}`（T61 起 140，以前是 128；ID 在 T92 改的，以前是带旧名字的那个） |
 | 会发出去的数据 | 不需要 | 〔T61〕`gecko.data_collection_permissions.required` 写 `websiteContent`（页面内容、选中的部分、图片）、`browsingActivity`（网址和标题）、`authenticationInfo`（保险箱，发出去的是密文）。Firefox 140 起安装时由浏览器列出来请用户同意；更早的版本要扩展自己做同意界面，所以最低版本提到 140。保险箱那项放 `required` 不放 `optional`：放 `optional` 要另做“同意后才能用保险箱”的按钮，这里没有 Firefox 测不了；宁可多声明。不写 `gecko_android`（不声称支持安卓：没有右键菜单和小窗口）。依据：Mozilla 的 [内置同意说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) |
 | 全局快捷键 | 支持 | 不支持，去掉 `global` |
 | API 命名空间 | `chrome.*`（返回 Promise） | `chrome.*` 在 MV3 下同样可用并返回 Promise；代码里只用 `chrome.*`，不引入 polyfill |
@@ -377,6 +377,6 @@ GitHub 文件页（2023 年起的界面）只把看得见的那些行画在页�
 
 ## 21. 0.3.12 的改动〔T92〕
 
-- Firefox 的扩展 ID 改成 `pkbs@pkbs.local`（主人定的；以前是带旧名字的那个）。这是在第一次提交商店之前改的：提交之后就不能再改。
+- Firefox 的扩展 ID 改成 `pkbs@pkbs.ai`（主人定的；以前是带旧名字的那个）。这是在第一次提交商店之前改的：提交之后就不能再改。
 - 代码没有别的改动。源码包里多了仓库的 `LICENSE`。
 - 影响：Firefox 把新 ID 当成另一个扩展。以前临时载入过旧 ID 的，卸掉再装，中心机地址和令牌重新填一次。Chrome、Edge 不看这个 ID，照常刷新。

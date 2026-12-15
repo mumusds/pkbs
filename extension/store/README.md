@@ -13,4 +13,4 @@
 
 审核的人要源码时，传 `dist/kb-extension-source-<版本>.zip`（`make ext` 打出来的），里面的 `BUILD.md` 写着怎么打出同样的包。
 
-许可证是 AGPL 第 3 版（仓库根目录的 `LICENSE`）。表单里“许可证”一栏选 **GNU Affero General Public License v3.0**（列表里没有 only / or later 之分时就选它）。
+许可证是 AGPL 第 3 版（仓库根目录的 `LICENSE`）。表单里“许可证”一栏选 AGPL 第 3 版那一项（GNU Affero General Public License v3.0；列表里只有带 only 字样的那一项时也选它，仓库里的 `LICENSE` 和 README 写着“或以后的版本”）。

@@ -17,24 +17,47 @@
 | 2 | 照 `docs/14-VERIFY.md` 验证 | 等你做。约 1 个半小时，另有几项要等几天 |
 | 3 | 打标签、建 Release | 等你做。0.10.0 已经发版（版本号、发版说明都在 `main` 上），就差标签 |
 | 4 | 发布到 PyPI | 账号你注册好了；还要登记可信发布者、在 GitHub 上建两个环境（4.1 的 ②③） |
-| 5 | Firefox 扩展提交 | 账号你注册好了；扩展是 **0.3.12**，ID 定为 `pkbs@pkbs.local` |
+| 5 | Firefox 扩展提交 | 账号你注册好了；扩展是 **0.3.12**，ID 定为 `pkbs@pkbs.ai` |
 
 **定过的事**
 
 - PyPI 上第一个版本发 **0.10.0**。`v0.9.0` 只补一个标签留作记录，不建 Release、不传 PyPI（0.9.0 之后七轮审核的修复都不在 0.9.0 里）。
-- `v0.10.0` 打在提交说明为“**T92：发版 0.10.0**”的那个提交上。下面的命令会自己把它找出来。
-- 许可证的 SPDX 写法取的是 `AGPL-3.0-only`（只这一版）。想要“或以后的版本”，对 Agent 说一声，改一行。
-- 扩展的 ID 你说的是 `pkbs`。Firefox 只收 `名字@域` 或 GUID 两种样子，单独一个词不收，所以取了 `pkbs@pkbs.local`。**想换别的写法，在第一次提交之前说**，提交之后永远改不了。
+- `v0.10.0` 打在提交说明以“**T92：发版 0.10.0**”开头的最新那个提交上。下面的命令会自己把它找出来。
+- 许可证是 AGPL 第 3 版“或以后的版本”（SPDX 写法 `AGPL-3.0-or-later`）。
+- 扩展的 ID 是 `pkbs@pkbs.ai`（你定的）。它只是一个标识，不是真的邮箱。**第一次提交之后永远改不了。**
 
 **验证和发布谁先谁后**：建议先验证（第二件）再打标签。发到 PyPI 的版本号收不回来，验证里发现要改代码的话，改完会是 0.10.1。
 想先发也行：第二件的第 1 到第 4 步（备份、升级、自动验收、`kb doctor`）至少做一遍。
 
 ---
 
+## 开始之前：把仓库克隆到本机
+
+本机还没有这个仓库的话先做这一步（要装了 `git` 和 Python 3.11 以上）。
+
+```bash
+git clone https://github.com/mumusds/pkbs.git ~/pkbs
+```
+
+```bash
+cd ~/pkbs && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[all]"
+```
+
+```bash
+kb --version
+```
+
+显示 `kb 0.10.0` 就对了。克隆下来的目录已经和 GitHub 上的仓库关联着（`git remote -v` 能看到 `origin`），不用另外关联。
+推标签时 GitHub 会问账号：用户名填你的 GitHub 用户名，密码填**个人访问令牌**（不是登录密码）。
+令牌在 <https://github.com/settings/tokens> 生成（classic，勾 `repo`）。装了 GitHub 的命令行 `gh` 的话，`gh auth login` 走一遍更省事。
+不想在本机推标签：3.3 里建 Release 时可以直接在网页上新建标签，第三件的命令就都不用敲。
+
+---
+
 ## 第一件：许可证（做完了）
 
 - 许可证：**AGPL-3.0**（GNU Affero General Public License 第 3 版）。意思是：别人可以用、改、再分发；改过之后分发出去，或者架成服务给别人通过网络用，要按同样的许可证公开改过的源码。
-- 仓库里改了的：根目录的 `LICENSE`（全文）、`pyproject.toml`（`license = "AGPL-3.0-only"`）、README 的“许可证”一节、PyPI 页面的说明、扩展的源码包。
+- 仓库里改了的：根目录的 `LICENSE`（全文）、`pyproject.toml`（`license = "AGPL-3.0-or-later"`）、README 的“许可证”一节、PyPI 页面的说明、扩展的源码包。
 - 你要做的只有一件：看一眼仓库首页右侧栏，显示 **AGPL-3.0 license** 就对了。
 - 后面表单里问许可证的地方（Firefox 商店）：选 **GNU Affero General Public License v3.0**。
 
@@ -116,7 +139,7 @@
 
 ## 第三件：打标签、建 Release
 
-**前提**：第二件做完（或者至少做了它的第 1 到第 4 步）。0.10.0 已经发版，标签打在提交说明为“T92：发版 0.10.0”的那个提交上。
+**前提**：第二件做完（或者至少做了它的第 1 到第 4 步）。0.10.0 已经发版，标签打在提交说明以“T92：发版 0.10.0”开头的最新那个提交上。
 
 ### 3.1 补上 `v0.9.0` 的标签（只打标签，不建 Release）
 
@@ -172,8 +195,8 @@ git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0
 
 在网页上做：
 
-1. 打开 `https://github.com/mumusds/pkbs/releases/new`。
-2. “Choose a tag”选 `v0.10.0`。
+1. 打开 <https://github.com/mumusds/pkbs/releases/new?tag=v0.10.0&title=0.10.0>（标签和标题已经填好）。
+2. “Choose a tag”里应该已经是 `v0.10.0`。本机没推过这个标签时，它会显示“Create new tag: v0.10.0 on publish”，这时把旁边的 **Target** 保持在 `main`，并且先确认 `main` 最新的提交就是发版的那个（<https://github.com/mumusds/pkbs/commits/main> 最上面一条以“T92：发版 0.10.0”开头）。
 3. 标题填 `0.10.0`。
 4. 说明：把 `README.md` 里“0.10.0 发版说明”那一节的内容贴进去（Agent 发版时会写好）。
 5. 想把扩展的包也挂上：把 `make ext` 打出的 `dist/kb-extension-chromium-0.3.12.zip`、`dist/kb-extension-firefox-0.3.12.zip` 拖到附件区（文件名以 `dist/` 里实际的为准）。
@@ -313,7 +336,7 @@ TestPyPI 上同一个版本号也只能传一次。这一步失败了、要改�
 
 ### 5.1 提交前先知道三件事
 
-- **扩展的 ID 是 `pkbs@pkbs.local`，第一次提交之后永远改不了。** 换 ID 等于另一个扩展。想改只能在提交之前说。
+- **扩展的 ID 是 `pkbs@pkbs.ai`，第一次提交之后永远改不了。** 换 ID 等于另一个扩展。想改只能在提交之前说。
 - 版本号现在是 **0.3.12**。同一个版本号只能传一次，被拒了、删了也不能再用。
 - 这个包没有在真实的 Firefox 里装过。**先做完 `docs/14-VERIFY.md` 第三部分**（临时载入走一遍）再提交。
 
@@ -391,7 +414,7 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
    | Categories | Bookmarks |
    | Support email | 你愿意公开的邮箱（会显示在商店页上） |
    | Support website | `https://github.com/mumusds/pkbs/issues` |
-   | License | 和第一件里定的一致；没定就选 All Rights Reserved |
+   | License | AGPL 第 3 版那一项（GNU Affero General Public License v3.0） |
    | This add-on has a Privacy Policy | 勾上，贴 `extension/store/privacy.en.md` 的正文；中文翻译贴 `privacy.zh.md` |
    | Notes to Reviewer | 把 `extension/store/reviewer-notes.md` 里横线以上的英文整段贴进去 |
    | Screenshots | 5.3 生成的三张 |

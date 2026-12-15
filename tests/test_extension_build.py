@@ -82,7 +82,7 @@ class ExtensionBuildTest(unittest.TestCase):
     def test_firefox_manifest_shape(self):
         # T61：写明会发出去的数据（页面内容、网址、保险箱的密文）；140 起浏览器自己请用户同意
         self.assertEqual(self.mf["browser_specific_settings"]["gecko"], {
-            "id": "pkbs@pkbs.local", "strict_min_version": "140.0",
+            "id": "pkbs@pkbs.ai", "strict_min_version": "140.0",
             "data_collection_permissions": {"required": ["websiteContent", "browsingActivity", "authenticationInfo"]}})
         self.assertNotIn("gecko_android", self.mf["browser_specific_settings"])      # 不声称支持安卓：没有右键菜单和小窗口
         self.assertEqual(self.mf["background"], {"scripts": ["lib.js", "background.js"]})

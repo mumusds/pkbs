@@ -45,7 +45,7 @@ class MetadataTest(unittest.TestCase):
 
     def test_license_is_the_one_the_owner_chose(self):
         """主人 2026-12-15 定的：AGPL 第 3 版。元数据、仓库里的全文、说明里的写法要是同一个。"""
-        self.assertEqual(PROJECT["license"], "AGPL-3.0-only")
+        self.assertEqual(PROJECT["license"], "AGPL-3.0-or-later")
         self.assertEqual(PROJECT["license-files"], ["LICENSE"])
         self.assertFalse([x for x in PROJECT["classifiers"] if x.startswith("License ::")])      # 新写法下不许再有这类分类
         text = (ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -198,7 +198,7 @@ class SdistTest(unittest.TestCase):
         self.assertIn("Description-Content-Type: text/markdown", meta)
         self.assertIn("# pkbs\n", meta)                                           # 说明用的是 README.pypi.md
         self.assertNotIn("发版说明", meta)
-        self.assertRegex(meta, r"(?m)^License-Expression: AGPL-3\.0-only$")
+        self.assertRegex(meta, r"(?m)^License-Expression: AGPL-3\.0-or-later$")
         self.assertRegex(meta, r"(?m)^License-File: LICENSE$")
         with zipfile.ZipFile(self.wheel) as z:
             self.assertTrue([n for n in z.namelist() if n.endswith("/licenses/LICENSE")])

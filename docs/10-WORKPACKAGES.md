@@ -3621,14 +3621,13 @@ T16–T23 ─► T24                 文档和发版 0.6.0
 - **状态（2026-12-15）：做完了。**
   - 做了的：
     - 版本号 `0.10.0`（`pyproject.toml`、`kb/__init__.py`）。README 的“0.9.0 之后”改成“0.10.0 发版说明”，补了升级注意、和规格不一致的地方、没有验证的部分；DEPLOY 7.4 加“从 0.9.0 升到 0.10.0”。
-    - 许可证：根目录 `LICENSE`（AGPL 第 3 版全文，从 gnu.org 取的原文）；`pyproject.toml` 加 `license = "AGPL-3.0-only"`、`license-files`；打包要求改成 setuptools 77 起；源码包、发版包、扩展的源码包都带上；README、PyPI 说明、商店文字跟着改。
-    - 扩展 0.3.12：Firefox 的 ID 改成 `pkbs@pkbs.local`。`tests/test_rename.py` 里给旧 ID 留的三处例外去掉了。
+    - 许可证：根目录 `LICENSE`（AGPL 第 3 版全文，从 gnu.org 取的原文）；`pyproject.toml` 加 `license = "AGPL-3.0-or-later"`、`license-files`；打包要求改成 setuptools 77 起；源码包、发版包、扩展的源码包都带上；README、PyPI 说明、商店文字跟着改。
+    - 扩展 0.3.12：Firefox 的 ID 改成 `pkbs@pkbs.ai`。`tests/test_rename.py` 里给旧 ID 留的三处例外去掉了。
     - `docs/15-OWNER-TODO.md` 改成发版之后的样子：许可证一件标成做完，打标签的命令自己找发版的提交。
     - `tests/test_t70.py` 里“许可证没定之前哪儿都不写”那一项改成“写的是主人定的那个”。
     - 全量测试 1505 项通过（含 97 项浏览器，跳过 4 项）；`build_release.py --pypi` 通过（不上传），源码包、安装包、扩展源码包里都有 `LICENSE`。标签 `v0.10.0` 和 Release 等主人建，打在这个提交上。
   - 和规格不同的：
-    - 主人说的是“AGPLv3”，SPDX 取了 `AGPL-3.0-only`，没取 `-or-later`。
-    - 主人说扩展的 ID 是 `pkbs`。Firefox 只收 `名字@域` 或 GUID，取了 `pkbs@pkbs.local`。
+    - 第一遍取的是 `AGPL-3.0-only` 和 `pkbs@pkbs.local`；主人当天回话定成“或以后的版本”和 `pkbs@pkbs.ai`，在打标签之前改了，仍算 0.10.0。
     - 源文件头上没有逐个加版权声明，只在 README 写了一句。
     - 发版后版本号留在 `0.10.0`，没有马上改成下一个开发版本（等主人打完标签；下一个任务开工时改）。
   - 没验证的：

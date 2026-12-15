@@ -871,7 +871,7 @@ cd ~/kb && kb doctor && sudo systemctl start kb
 | 备份：快照里排着的任务记成没做完；清旧包按修改时间（T91） | 恢复后不会自己重跑一遍 | 不用 |
 | 打包要 setuptools 77 或更新 | `pip install` 自己会取；离线的机器要先备好 | 一般不用 |
 | 许可证定为 AGPL-3.0 | 包里多了 `LICENSE` | 不用 |
-| 浏览器扩展 0.3.12；Firefox 的扩展 ID 换成 `pkbs@pkbs.local` | Chrome、Edge 照常刷新。Firefox 把它当成另一个扩展 | Firefox：卸掉旧的、装新的，地址和令牌重新填一次 |
+| 浏览器扩展 0.3.12；Firefox 的扩展 ID 换成 `pkbs@pkbs.ai` | Chrome、Edge 照常刷新。Firefox 把它当成另一个扩展 | Firefox：卸掉旧的、装新的，地址和令牌重新填一次 |
 
 **从 0.8.0 升到 0.9.0 会变的地方：**（状态库不改版，不需要迁移，不用重算向量；包名不变，照上面的命令装就行）
 
@@ -916,7 +916,7 @@ pip list | grep -i -E "pkbs|agent-kb"    # 应当只剩 pkbs
 | 发版包叫 `pkbs-<版本>.zip`，解压出来的目录是 `pkbs/` | 解压到 `~` 会得到 `~/pkbs`，不会覆盖 `~/agent-kb` | 沿用旧目录的，把 `pkbs/` 里的文件复制进 `~/agent-kb`（保留 `.venv`） |
 | 文档里的程序目录写成 `~/pkbs` | 旧目录照常能用 | 不用。要改名的话虚拟环境得重建（它记着绝对路径），服务文件里的 `ExecStart` 和 `~/.local/bin/kb` 的链接也要跟着改 |
 | 文档里的密钥文件写成 `~/.config/pkbs/env` | `scripts/kb_sync.sh` 先读新位置，没有再读 `~/.config/agent-kb/env`；两处都有时只读新的 | 不用。要搬的话服务文件的 `EnvironmentFile` 和定时任务里的路径一起改，搬完删掉旧文件 |
-| 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID（当时的那个；0.10.0 换成了 `pkbs@pkbs.local`） | 都没变 | 不用 |
+| 命令 `kb`、`kb.toml`、`.kb/`、`import kb`、Firefox 扩展的 ID（当时的那个；0.10.0 换成了 `pkbs@pkbs.ai`） | 都没变 | 不用 |
 | 代码块规则按真实页面修了几处（T26）：GitHub 文件页能取到整份文件；Stack Overflow 这类一问多答的长页面每个回答都留下、代码留在各自的回答里；博客园渲染后的页面语言不再认错 | 只影响以后入库的网页；已入库的不变 | 想重新整理老文档的，`kb reprocess --all --dry-run` 看一下 |
 | 浏览器扩展 0.3.2 | 只改了代码块的语言判断，界面没变 | 在 `chrome://extensions` 里点刷新 |
 
@@ -1295,7 +1295,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 - 删除也行，但删掉的版本号同样不能再用，而且别人写死的版本会装不上，所以一般撤回就够了。
 - TestPyPI 上也是一个版本号传一次。想反复试，用带 `.dev1`、`.dev2` 后缀的版本号。
 
-**许可证定了**（2026-12-15）：AGPL 第 3 版，`pyproject.toml` 里是 `license = "AGPL-3.0-only"`，全文在仓库根目录的 `LICENSE`，两个包里都带着。
+**许可证定了**（2026-12-15）：AGPL 第 3 版，`pyproject.toml` 里是 `license = "AGPL-3.0-or-later"`，全文在仓库根目录的 `LICENSE`，两个包里都带着。
 
 **还没做的一件事**
 
@@ -1316,7 +1316,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 | 截图（三张 1280×800） | `KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store_shots_and_icons` 生成在 `tests/e2e/_out/store/`，图里的地址和内容是假的 |
 | 第三方库的来源 | `extension/SOURCES.md` |
 
-**先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.local`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
+**先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.ai`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
 
 **第一步：在真实的 Firefox 里走一遍（提交之前）**
 

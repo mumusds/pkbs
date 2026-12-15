@@ -8,7 +8,7 @@ dependencies = []
 authors = [{ name = "mumusds" }]
 keywords = ["knowledge-base", "personal-knowledge-management", "markdown", "rag", "qmd", "mcp", "bookmarks", "知识库"]
 # 许可证：AGPL 第 3 版（主人 2026-12-15 定的）。全文在仓库根目录的 LICENSE
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 classifiers = [
     "Development Status :: 4 - Beta",
