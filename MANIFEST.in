@@ -7,11 +7,10 @@ graft extension
 graft tests
 graft kb
 include examples/kb/README.md examples/kb/eval/fixture.json
-recursive-include examples/kb/.agents *
-recursive-include examples/kb/.claude *
 include examples/kb/raw_mds/deploy/vllm_qwen.md examples/kb/raw_mds/troubleshooting/docker_gpu.md
 include examples/kb/rag_ready_mds/deploy/vllm_qwen.md examples/kb/rag_ready_mds/troubleshooting/docker_gpu.md
 prune tests/e2e/_out
+prune design/screenshots
 prune dist
 prune build
 global-exclude __pycache__ *.py[cod] *.tmp .DS_Store

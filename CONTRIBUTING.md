@@ -34,7 +34,7 @@ npm install -g playwright && npx playwright install chromium   # 只有跑浏览
 | `design/` | 设计规范、样稿和样式的源文件 |
 | `docs/` | 规格、任务和部署文档 |
 | `tests/` | 测试；`tests/e2e/` 是浏览器流程，`tests/vectors/` 是规则的验收用例 |
-| `scripts/` | 打包、同步、验收、测速脚本；`kb_sync.sh`、`bench_gate.py` 是给知识库目录的定时任务用的 |
+| `scripts/` | 打包、同步模板、验收、测速脚本 |
 | `examples/kb/` | 示例知识库：两篇示例文档和检索评测样例 |
 | `AGENTS.md`、`CLAUDE.md` | 给在这个仓库里写代码的 Agent 的规则（给知识库用的那份在 `kb/templates/`） |
 

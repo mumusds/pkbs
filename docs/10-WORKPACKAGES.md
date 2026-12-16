@@ -3655,6 +3655,25 @@ T16–T23 ─► T24                 文档和发版 0.6.0
     - PyPI 的项目页长什么样没有看（这里只走了下载接口）。
     - DEPLOY 里按包名装的那几行没有在一台空机器上照着走一遍。
 
+### T94 主人点头的五件小事
+
+主人 2026-12-16 说“都按建议做”。
+
+- **状态（2026-12-16）：做完了。**
+  - 做了的：
+    - 删掉 `scripts/kb_sync.sh`、只有它用的 `scripts/bench_gate.py`、`tests/test_t48.py` 和 `tests/test_rename.py` 里测它读密钥文件的那一组。文档（02、03、09、CONTRIBUTING、DEPLOY 7.2 和第 10 节、示例库的 README）跟着改。
+    - 删掉 `examples/kb/.agents/skills/qmd/` 和指着它的 `examples/kb/.claude/`（里面的规则和 `kb init` 发的相反；后者还是个符号链接，两种包里内容不一样）。
+    - 删掉没人引用的 `design/brand/preview.png`。
+    - `design/screenshots/`（27 MB）不进发版包和 PyPI 的源码包（`MANIFEST.in`、`build_release.SKIP_DIRS`）；仓库里留着。
+    - CI 的 Node 从 20 改成 22。
+  - 和规格不同的：
+    - 我对主人说的是“文档已不引用 `kb_sync.sh`”，其实只有 14 不引用了，02、03、09、CONTRIBUTING 和示例库的 README 还提到它，另有两组测试。照主人点头的删了，这些地方一并改掉。
+    - 删了脚本之后，旧位置的密钥文件（包名叫 agent-kb 时的目录）没有任何东西再读它：以前说的“旧的还认”到此为止。
+    - 以前各版发版说明和升级表里提到这个脚本的原话没有改（那是当时的情况）。
+  - 没验证的：
+    - 没有在真的定时任务里用 `kb sync` 那一行替换过。
+    - CI 换 Node 22 之后只看这一次跑是不是绿的。
+
 ## 每个任务的完成定义
 
 1. 规格里的行为都实现了，或者明确写出了没实现的部分和原因。

@@ -792,6 +792,8 @@ PATH=/home/你的用户名/.local/bin:/usr/local/bin:/usr/bin:/bin
 50 3 * * 0  kb backup                                             >> $HOME/kb/.kb/cron.log 2>&1
 ```
 
+以前用 `scripts/kb_sync.sh` 做定时同步的：这个脚本在 0.10.0 之后删掉了。没有常开 `kb serve` 的机器上，换成一行 `. $HOME/.config/pkbs/env; cd $HOME/kb && kb sync`；检索评测的门禁用 `kb eval --min-mrr 0.6`（7.3 节）。密钥文件只认 `~/.config/pkbs/env`，还放在 0.6.0 及以前那个旧位置的搬过来。
+
 `kb refresh` 要调用模型和 GitHub 接口，所以先加载密钥文件；密钥文件如果是按 2.3 节的格式写的（没有 `export`），
 把那一段换成 `set -a; . $HOME/.config/pkbs/env; set +a;`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
 这些命令和 `kb serve` 同时运行没有问题，会自动排队。
@@ -1187,7 +1189,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   - 扩展在 GitHub 文件页：0.7.0 时只取到屏幕上那几十行；0.8.0 里的扩展 0.3.3 修了（T30），用无头浏览器在真实页面上试过。没有在你日常用的、登录着的浏览器里试过，私有仓库也没试过：存一个长文件，看行数对不对
   - 耗时：只用造出来的库在一台云端机器上量过。在自己的机器上 `make bench`，和 `docs/09-TESTING.md` 第 7 节的表比
   - `scripts/quality_sample.py`：只在测试里的几篇文档上跑过，没有在真实的库上跑过（10.1）
-  - `scripts/kb_sync.sh`：T48 在一个临时的库上真跑过一次（本机的裸仓库当远端，拉取、`kb sync`（DeepSeek）、`qmd cleanup`、`qmd bench` 和门禁都走了，2 分钟）；没有在你的定时任务、真实的远端仓库上跑过。0.7.0 里它写死要 `OPENAI_API_KEY`，`api_key_env` 改成别的名字时过不去，0.8.0 修了
+  - `scripts/kb_sync.sh`：0.10.0 之后删掉了（T94）。它做的事现在是 `kb sync`（`kb serve` 开着时自动做）和 `kb eval --min-mrr`（7.3 节）。
 - 0.6.0 新增的部分（每项后面是怎么确认）：
   - “库里相关的”和回顾里的“旧收藏”在真实库上的质量：**仍然没有看过**，测试库的理由都是造出来的。工具已经有了（T27），要在你自己的库上跑，见下面的 10.1；勾“相关”的不到一半时调 `docs/04-PIPELINE.md` 10.6 的分数和门槛
   - 几千篇时 `related`、`review`、`links`、`repos` 的耗时：T27 用造出来的 5000 篇量过，单次 0.1–0.35 秒（表在 `docs/09-TESTING.md` 第 7 节）。这里原来写的目标是 200 毫秒内，没有全部做到：每次查询都要把全库文件的修改时间比一遍，这一步就占 0.1 秒。两万篇时“相关”和“回顾”原来要 1 秒以上，T68 之后在 `kb serve` 里是 0.25 秒上下（命令行每次要多读一遍缓存文件，约 0.5 秒）。数据是随机造的，**真实库上、机械硬盘或网络盘上的耗时没有量过**：`python3 scripts/bench_scale.py --keep 目录` 可以在你的机器上重跑

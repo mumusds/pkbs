@@ -207,7 +207,7 @@
 | `build/*.mjs` | 样稿的生成脚本。五个 HTML 都是它生成的，**不要直接改 HTML**：改 `build/` 里对应的文件，再运行 `node design/build/build.mjs`（可以加页面名只生成一个，如 `node design/build/build.mjs home`）。只依赖 Node，不需要安装任何包。`lib.mjs` 是图标和公共片段。 |
 | `build/lint.mjs` | 规范的自动检查：样式里有没有写死的字号、字重、圆角、动效时长；58 组前景和底色的对比度。`node design/build/lint.mjs`，不通过时退出码是 1。 |
 | `build/shots.mjs` | 截图：`node design/build/shots.mjs [页面名]`，再运行 `python3 design/build/shrink.py` 压成 256 色。 |
-| `screenshots/` | 每个样稿页面的截图，浅色和暗色各一套。`<页面>-<theme>.png` 是整页；`<页面>-<分组>-<theme>.png` 是按分组切开的两倍图，适合细看。为了控制体积存成了 256 色的 PNG，阴影处可能有轻微色带，以浏览器里打开的样稿为准。 |
+| `screenshots/` | 每个样稿页面的截图，浅色和暗色各一套（只在仓库里，不进发版包和 PyPI 的源码包）。`<页面>-<theme>.png` 是整页；`<页面>-<分组>-<theme>.png` 是按分组切开的两倍图，适合细看。为了控制体积存成了 256 色的 PNG，阴影处可能有轻微色带，以浏览器里打开的样稿为准。 |
 
 ---
 

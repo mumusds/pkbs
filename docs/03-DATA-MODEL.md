@@ -32,7 +32,7 @@
 | `rag_ready_private/<分类>/` | 同上，但只放 `privacy: local` 的文档。QMD 集合 `private-kb` | enrich 脚本 | QMD、`search.read`（要 `allow_private`） | 是 | 否 |
 | `.qmd/` | QMD 的索引（`index.sqlite`、`index.yml`） | `qmd init / update / embed` | `qmd` | 否（恢复时重建） | 否 |
 | `eval/queries.json` | 检索评测集 | `kb eval add`、`kb eval suggest --write` | `evalset.run` | 是 | 否 |
-| `eval/fixture.json`、`eval/bench_latest.json` | `qmd bench` 的样例和结果（`scripts/kb_sync.sh` 用） | 人 / 脚本 | `scripts/bench_gate.py` | 是 | 否 |
+| `eval/fixture.json` | `qmd bench` 格式的样例（示例库里带一份；想用就自己运行 `qmd bench eval/fixture.json`） | 人 | 人 | 是 | 否 |
 | `tools/enrich_md_for_rag.py` | 生成流程卡的脚本的副本。当前的 `kb init` 不复制它；`cmd_sync` 优先用安装包里的那份（`kb/templates/tools/`），找不到才用这里的（代码注释称“知识库目录里的旧副本”） | — | `cmd_sync` | 是（存在的话） | 否 |
 | `backups/` | `kb-backup-<YYYYMMDD-HHMMSS>.tar.gz`；`[backup] dir` 可改到别处 | `backup.create` | `backup.restore` | 否（不把旧备份打进新备份） | 否 |
 

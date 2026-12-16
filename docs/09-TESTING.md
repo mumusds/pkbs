@@ -215,7 +215,7 @@ class MyTest(KBCase):
 | `tests/test_tags_remove.py` | T42 | `kb tags remove` |
 | `tests/test_t41.py`、`test_t43.py`、`test_t44.py`、`test_t46.py` 到 `test_t52.py`、`test_t55.py`、`test_t58.py`、`test_t59.py`、`test_t60.py`、`test_t62.py` | 文件名里的那个 | 各任务的后端部分；网页那一半在哪个浏览器用例，文件开头写了 |
 
-**检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 和 `scripts/kb_sync.sh` 的评测门禁用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
+**检索质量**：`examples/kb/eval/fixture.json` 是一份 3 条查询的示例（`qmd bench` 的格式；精确词、口语化描述、结构化查询各一条），给 `qmd bench` 用，不在 `unittest` 里跑。`kb eval` 用的是知识库里的 `eval/queries.json`。
 
 **现在没有测试的地方**（写 0.4 时列的，后来补上的已去掉；剩下的别假设它们被测过）：
 

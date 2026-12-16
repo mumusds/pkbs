@@ -407,6 +407,14 @@ Firefox 的包没有在真实的 Firefox 里试过。
 | `rag_ready_private/` | 私密文档，集合 `private-kb` |
 | `.kb/state.db` | 入库状态 |
 
+## 0.10.0 之后（还没发版）
+
+- 安装改成按包名装：`pip install "pkbs[all]"`（包在 PyPI 上了）。缺库时的提示也跟着改了。
+- 删掉了 `scripts/kb_sync.sh` 和 `scripts/bench_gate.py`：它们做的事是 `kb sync` 和 `kb eval --min-mrr`。定时任务里用着它的，照 `docs/DEPLOY.md` 7.2 换一行。密钥文件只认 `~/.config/pkbs/env`。
+- 示例知识库里不再带一份旧的 QMD 技能（和 `kb init` 发的规则相反）。
+- 发版包和 PyPI 的源码包里不再带设计样稿的截图（27 MB）。
+- CI 用 Node 22，和文档里的要求一致。
+
 ## 0.10.0 发版说明（2026-12-15）
 
 这一版没有新功能，是 0.9.0 之后七轮全面审核的修复（T73–T91）：会丢数据的、会把私密内容交给外部模型的、照文档做会错的、大库上慢的、网页和扩展里的竞态。

@@ -28,11 +28,11 @@ OLD_NAMES = ("agent_kb",)  # 0.6.0 及以前的包名：dist/ 里留下的旧安
 INCLUDE = ("kb", "scripts", "extension", "docs", "design", "tests", ".github",
            "pyproject.toml", "LICENSE", "README.md", "README.pypi.md", "MANIFEST.in", "AGENTS.md", "CLAUDE.md", ".gitignore",
            "CONTRIBUTING.md", "Makefile", ".editorconfig",
-           # 示例知识库：只带进了仓库的那几样（两篇示例文档、评测样例、QMD 技能），不带本机 kb init 生成的东西
-           "examples/kb/README.md", "examples/kb/eval/fixture.json", "examples/kb/.agents", "examples/kb/.claude",
+           # 示例知识库：只带进了仓库的那几样（两篇示例文档、评测样例），不带本机 kb init 生成的东西
+           "examples/kb/README.md", "examples/kb/eval/fixture.json",
            "examples/kb/raw_mds/deploy/vllm_qwen.md", "examples/kb/raw_mds/troubleshooting/docker_gpu.md",
            "examples/kb/rag_ready_mds/deploy/vllm_qwen.md", "examples/kb/rag_ready_mds/troubleshooting/docker_gpu.md")
-SKIP_DIRS = {"__pycache__", "_out", "node_modules"}
+SKIP_DIRS = {"__pycache__", "_out", "node_modules", "screenshots"}      # screenshots：设计样稿的截图（27 MB），只在仓库里看
 SKIP_SUFFIXES = {".pyc", ".tmp"}
 _PARA = "这一段是正文，写得足够长，提取器会把它当作正文留下来，不会当成导航或者页脚丢掉。" * 3
 SMOKE_PAGE = f"""<html><head><title>冒烟测试</title></head><body><article><h1>冒烟测试</h1>

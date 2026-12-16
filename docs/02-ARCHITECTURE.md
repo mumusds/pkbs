@@ -209,8 +209,6 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `scripts/acceptance.py` | `make accept`：装好之后一条命令的验收，在临时知识库里把入库、检索、服务、备份、提醒各走一遍，出一份报告（DEPLOY 8.0） |
 | `scripts/bench_scale.py` | `make bench`：造几千篇的库，量不调用模型的功能要多久（09 第 7 节） |
 | `scripts/quality_sample.py` | 从真实库里抽“相关”和“旧收藏”的例子，给人判断好坏（DEPLOY 10.1） |
-| `scripts/kb_sync.sh` | 定时任务用（在知识库目录里运行，或设 `KB_ROOT`）：读 `~/.config/pkbs/env`，按 `kb.toml` 的 `api_key_env` 查密钥（没配外部模型不查）→ `git pull --ff-only`（是仓库且有远端时）→ `python3 -m kb sync` → `qmd cleanup` → `qmd bench eval/fixture.json` + 门禁（`MIN_RECALL_AT_3`，默认 0.85）；哪一步失败就停下、非零退出 |
-| `scripts/bench_gate.py` | 读 `qmd bench --json` 的结果，R@3 低于阈值时非 0 退出 |
 | `.github/workflows/ci.yml` | 每次推送自动跑：全部测试（不带浏览器）、生成的文件和源头是否一致、`build_release.py --skip-tests --smoke` |
 
 ### 3.5 0.4 新增的模块

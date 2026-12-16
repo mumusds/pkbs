@@ -132,6 +132,7 @@ class ManifestTest(unittest.TestCase):
         for d in ("docs", "design", "scripts", "extension", "tests", "kb"):
             self.assertRegex(text, rf"(?m)^graft {d}$")
         self.assertRegex(text, r"(?m)^prune tests/e2e/_out$")
+        self.assertRegex(text, r"(?m)^prune design/screenshots$")
         self.assertRegex(text, r"(?m)^include LICENSE README\.md README\.pypi\.md ")
 
     def test_checkers_notice_problems(self):
@@ -188,7 +189,8 @@ class SdistTest(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files", "kb", "docs", "design", "scripts", "extension", "tests"], cwd=ROOT,
                                  capture_output=True, text=True).stdout.split("\n")
         if tracked != [""]:                                                       # 从发版包里跑测试时没有 git
-            missing = [n for n in tracked if n and n not in names and (ROOT / n).is_file()]
+            missing = [n for n in tracked if n and n not in names and (ROOT / n).is_file()
+                       and not n.startswith("design/screenshots/")]                # 样稿截图 27 MB：有意不带（T94）
             self.assertEqual(missing, [], "这些进了仓库的文件不在源码包里")
         self.assertFalse(ROOT.joinpath("build").exists())                         # 打完把仓库里的临时目录收拾掉
 

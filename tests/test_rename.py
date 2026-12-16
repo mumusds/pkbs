@@ -2,7 +2,6 @@
 import importlib.util
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -22,7 +21,6 @@ KEEP = {
     "docs/12-HANDOFF.md": lambda line: True,
     "tests/test_rename.py": lambda line: True,
     "scripts/build_release.py": lambda line: "OLD_NAMES" in line,       # 清理旧安装包用
-    "scripts/kb_sync.sh": lambda line: ".config/agent-kb/env" in line,  # 旧位置还认
     # 代码块的真实结构样本（T26）：这两份是 README 页面当时的快照，里面有讲“从旧名字升级”的那几句
     **{f"tests/samples/code/github/{n}": (lambda line: True) for n in ("03.html", "04.html", "03.expected.json", "04.expected.json")},
 }
@@ -118,61 +116,6 @@ class PackageNameTest(unittest.TestCase):
         lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("pkbs.zip", lines)
         self.assertNotIn("agent-kb.zip", lines)
-
-
-class SyncScriptEnvTest(unittest.TestCase):
-    """scripts/kb_sync.sh：密钥文件先找 ~/.config/pkbs/env，没有再读 ~/.config/agent-kb/env。"""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        t = Path(self.tmp.name)
-        self.home, self.lib, self.bin = t / "home", t / "lib", t / "bin"
-        for d in (self.home, self.lib, self.bin):
-            d.mkdir()
-        # 假的 git、python3、qmd：不碰真实的仓库、知识库和索引，只把脚本拿到的密钥记下来
-        (self.bin / "git").write_text("#!/bin/sh\nexit 1\n")
-        # 只拦 python3 -m kb：脚本里别的 python3（读 kb.toml 里的 api_key_env）用真的
-        (self.bin / "python3").write_text(f'#!/bin/sh\nif [ "$1" = "-m" ]; then printf "%s" "$OPENAI_API_KEY" > "{t}/seen"; exit 0; fi\n'
-                                          f'exec "{sys.executable}" "$@"\n')
-        (self.lib / "kb.toml").write_text('[llm.external]\nbase_url = "https://api.example.invalid/v1"\napi_key_env = "OPENAI_API_KEY"\nmodel = "m"\n')
-        (self.bin / "qmd").write_text("#!/bin/sh\nexit 0\n")
-        for f in self.bin.iterdir():
-            f.chmod(0o755)
-        self.seen = t / "seen"
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def put(self, name, key):
-        d = self.home / ".config" / name
-        d.mkdir(parents=True)
-        (d / "env").write_text(f"OPENAI_API_KEY={key}\n")
-
-    def run_sync(self):
-        env = {"HOME": str(self.home), "KB_ROOT": str(self.lib), "PATH": f"{self.bin}:{os.environ['PATH']}"}
-        return subprocess.run(["bash", str(ROOT / "scripts" / "kb_sync.sh")], env=env, capture_output=True, text=True)
-
-    def test_new_location(self):
-        self.put("pkbs", "new-key")
-        self.assertEqual(self.run_sync().returncode, 0)
-        self.assertEqual(self.seen.read_text(), "new-key")
-
-    def test_old_location_still_read(self):
-        self.put("agent-kb", "old-key")
-        self.assertEqual(self.run_sync().returncode, 0)
-        self.assertEqual(self.seen.read_text(), "old-key")
-
-    def test_new_wins_when_both_exist(self):
-        self.put("agent-kb", "old-key")
-        self.put("pkbs", "new-key")
-        self.assertEqual(self.run_sync().returncode, 0)
-        self.assertEqual(self.seen.read_text(), "new-key")
-
-    def test_neither_fails_with_message(self):
-        p = self.run_sync()
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("需要设置 OPENAI_API_KEY", p.stderr)
-        self.assertFalse(self.seen.exists())
 
 
 if __name__ == "__main__":

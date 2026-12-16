@@ -22,7 +22,7 @@ jobs:
       - run: pip install -e ".[all]" build twine setuptools wheel     # 全部可选依赖：PDF、Word 的测试在这一项里真的跑
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: 装 web-ext（Firefox 扩展包的静态检查用）
         run: npm install -g --no-audit --no-fund web-ext@10
       - name: 全部测试
