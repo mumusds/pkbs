@@ -347,7 +347,7 @@ class App:
 
     # ---- 接口 ----
     def find(self, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-        private = bool(body.get("private"))
+        private = body.get("private") in (True, 1, "both", "true", "1")     # "false" 这样的字符串不算真（T95）
         self.need(who, "read", private)
         if private and body.get("private") == "both":
             # “含私密”：普通的和私密的各查一次，按相关度合在一起；每条标明是不是私密的
@@ -415,8 +415,13 @@ class App:
         """回顾：这段时间存了什么、待看、三篇旧收藏。读权限；按令牌的私密权限过滤；“等你处理”只给能提交的令牌。不写查询日志。"""
         from . import review
         self.need(who, "read")
+        private = bool(who["allow_private"])
+        if q.get("private") in ("0", "1"):           # 命令行客户端总是明说（T95）：不加 --private 就不含私密，和在本机上一样
+            if q["private"] == "1" and not private:
+                raise KBError("当前令牌没有私密权限", 403)
+            private = q["private"] == "1"
         return review.review(self.cfg, self.store, days=review.clamp_days(num(q.get("days"), 7, "days")), seed=(q.get("seed") or "")[:8],
-                             private=bool(who["allow_private"]), pending=RANK.get(who["scope"], 0) >= RANK["write"])
+                             private=private, pending=RANK.get(who["scope"], 0) >= RANK["write"])
 
     def recent(self, who: dict[str, Any], q: dict[str, str]) -> dict[str, Any]:
         """最近添加的内容，新的在前。只读令牌只看到已入库的；私密的要有私密权限。"""
@@ -454,8 +459,8 @@ class App:
         from . import assets
         self.need(who, "read")
         r = self.store.get(item_id)
-        if not r or r["status"] == "removed" or (RANK.get(who["scope"], 0) < RANK["write"] and r["status"] != "archived"):
-            raise KBError("没有这篇文档", 404)
+        if not r or r["status"] == "removed" or (RANK.get(who["scope"], 0) < RANK["write"] and r["status"] not in ("archived", "gone")):
+            raise KBError("没有这篇文档", 404)             # 已失效但文档还在的，只读令牌读得到正文（T91），图片也要给（T95）
         if tagmod.private_doc(self.cfg, self.store, row=r) and not who["allow_private"]:
             raise KBError("这是私密文档，当前令牌没有私密权限", 403)
         found = assets.path_for(self.cfg, r, name)
@@ -554,7 +559,7 @@ class App:
                 webadmin._reindex(self)
                 out = {**out, "category": moved.get("category"), "message": "已保存"}
             if later in ("todo", "done", "none"):
-                self.store.set_fields(r["id"], later={"todo": 1, "done": 2, "none": None}[later])
+                self.store.set_later(r["id"], {"todo": 1, "done": 2, "none": None}[later])
                 if out.get("message") == "没有改动":
                     out = {"id": r["id"], "message": {"todo": "已放进待看", "done": "已标为已读", "none": "已移出待看"}[later]}
         if r["status"] == "archived":
@@ -756,7 +761,7 @@ class App:
         if body.get("urls") is not None and not isinstance(body["urls"], list):
             raise KBError("urls 要是一个列表")
         urls = [str(u) for u in (body.get("urls") or [])[:5000] if convert.is_url(str(u))]
-        return {"total": len(urls), "known": quick.known_urls(self.store, self.cfg, urls)}
+        return {"total": len(urls), "known": quick.known_urls(self.store, self.cfg, urls, private=bool(who["allow_private"]))}
 
     def add(self, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         self.need(who, "write")

@@ -122,7 +122,7 @@ class FindTagTest(KBCase):
         doc(self.cfg, "dev/l.md", "llllll0001", "新写法", ["Kubernetes"], captured_at="2026-12-02")
         self.assertIn("k8s", search.tagged(self.cfg, "k8s")[1].get("dev/k.md", {}).get("tags", []))
         self.assertEqual(self.titles(tag="k8s"), ["旧写法", "新写法"])
-        self.assertEqual(self.titles(tag="Kubernetes"), ["新写法"])
+        self.assertEqual(self.titles(tag="Kubernetes"), ["旧写法", "新写法"])      # T95：给规范写法也圈出同一批
         self.assertEqual(self.find(tag="k8s")[0]["tag"], "Kubernetes")
         (self.cfg.path("library") / "dev/l.md").unlink()
         self.assertEqual(self.find(tag="k8s")[0]["tag"], "k8s")                  # 指向的写法没有文档：用文档上的写法

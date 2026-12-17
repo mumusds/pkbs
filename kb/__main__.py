@@ -614,7 +614,7 @@ def cmd_review(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     """kb review：这段时间存了什么、哪些待看还没看、三篇以前存的。在线客户端问中心机。"""
     from . import review
     if store is None:
-        res = client.call(cfg, "GET", "/v1/review", query={"days": args.days})
+        res = client.call(cfg, "GET", "/v1/review", query={"days": args.days, "private": int(bool(args.private))})
     else:
         res = review.review(cfg, store, days=args.days, private=args.private, pending=True)
     print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else review.format_text(res))
@@ -986,7 +986,7 @@ def _quick_done(cfg: Config, res: dict[str, Any]) -> int:
 def cmd_memo(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     """原样存一小段文字，不调用模型。"""
     text = sys.stdin.read() if args.text == ["-"] or not args.text else " ".join(args.text)
-    tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    tags = [t.strip() for t in re.split(r"[,，]", args.tags or "") if t.strip()]
     if cfg.remote:
         from . import client
         return _quick_done(cfg, client.call(cfg, "POST", "/v1/add", {"memo": text, "tags": tags, "later": args.later}))
@@ -1050,7 +1050,7 @@ def cmd_recent(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
             r = store.get(args.done)
             if not r:
                 raise KBError(f"没有 {args.done}")
-            store.set_fields(r["id"], later=2)
+            store.set_later(r["id"], 2)
             print("已标为已读")
         return 0
     if cfg.remote:
@@ -1566,7 +1566,7 @@ def _parser_quick(sub: Any) -> None:
                     help="让模型给新收藏的网址写一句简介和几个标签（一次最多 20 条；默认不生成）")
     lk.set_defaults(fn=cmd_link)
     rc = sub.add_parser("recent", help="最近添加的内容；--later 看待看队列")
-    rc.add_argument("-n", type=_at_least(1), default=20, help="最多列多少篇（默认 20）")
+    rc.add_argument("-n", type=_at_least(1), default=20, help="最多列多少篇（默认 20；在线客户端最多 50）")
     rc.add_argument("--days", type=_at_least(0, float), help="只看最近这么多天入库的")
     rc.add_argument("--type", help="只看这种类型：web、repo、md、memo、link …")
     rc.add_argument("--later", action="store_true", help="只列待看队列里未读的（先存的在前）")

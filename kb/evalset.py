@@ -59,7 +59,9 @@ def add(cfg: Config, store: Any, query: str, refs: list[str], category: str = ""
     ids = []
     for ref in refs:
         rows = store.find_prefix(ref)
-        if len(rows) != 1 or rows[0]["status"] != "archived":
+        if len(rows) == 1 and rows[0]["status"] != "archived":
+            raise KBError(f"{ref!r} 这一篇还没有入库（或已经失效、删除），不能当作评测的答案")
+        if len(rows) != 1:
             raise KBError(f"{ref!r} 匹配到 {len(rows)} 篇已入库的文档；请写准确的文档 ID（kb find 结果里的“引用”）")
         ids.append(rows[0]["id"])
     queries = load(cfg)

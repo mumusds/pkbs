@@ -182,8 +182,8 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 - 查进度：`GET /v1/jobs/<job>`（write 权限）；`GET /v1/admin/queue` 看最近 40 个 task。
 - task 的 `status`：`queued` → `running` → `done` 或 `failed`。
 - task 的 `kind`：`add`、`linkinfo`（给存好的网址补写简介和标签〔T10〕）、`sync`、`publish`、`refresh`、`backup`。
-- 两个工作线程：`sync` 和 `publish` 一个线程，其余一个线程，互不等待。每个线程内部按排队顺序一次做一个。
-- 队列落盘。服务重启时把上次 `running` 的任务重新排队；完成超过 30 天的记录在启动时清掉。
+- 两个工作线程：`sync`、`publish`、`backup` 一个线程，其余一个线程，互不等待。每个线程内部按排队顺序一次做一个。
+- 队列落盘。服务重启时把上次 `running` 的任务重新排队；完成超过 30 天的记录在启动时和每小时的清理里清掉。
 - 有文档入库（`archived`）后，服务会在空闲 `[serve] auto_sync_seconds`（默认 60，设 0 关闭）秒后自动同步一次索引。新入库的文档要等这次同步完才搜得到。
 
 task 的字段（`server.task_view`）：
@@ -375,7 +375,7 @@ curl -s $KB/v1/me -H "Authorization: Bearer $KB_TOKEN"
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
 | `query` | 字符串 | 是（有 `tag` 时否） | | 查询词。多个词是“且”的关系。以 `-` 开头的词会被去掉前导横线 |
-| `tag` | 字符串或字符串数组 | 否 | | 只在带这个标签的文档里找〔T39〕。标签按 `kb tags` 的规则认（不分大小写，别名认成它指向的标签；文档上还是别名原来的写法时也算〔T40〕）。不带 `query` 时按日期列出这些文档（只列已经同步了的）。数组是几个标签，要同时带，最多 5 个〔T46〕；字符串就是一个标签，不按逗号拆。数组里有不是字符串的是 400 |
+| `tag` | 字符串或字符串数组 | 否 | | 只在带这个标签的文档里找〔T39〕。标签按 `kb tags` 的规则认（不分大小写，别名认成它指向的标签；文档上还是别名原来的写法时也算〔T40〕，给规范写法和给别名结果一样〔T95〕）。不带 `query` 时按日期列出这些文档（只列已经同步了的）。数组是几个标签，要同时带，最多 5 个〔T46〕；字符串就是一个标签，不按逗号拆。数组里有不是字符串的是 400 |
 | `tag_any` | 字符串或字符串数组 | 否 | | 〔T64〕带其中任何一个标签就算；最多 5 个。认出来只剩一个时等于多给一个 `tag`。写法同 `tag`：字符串就是一个标签，不按逗号拆 |
 | `tag_not` | 字符串或字符串数组 | 否 | | 〔T64〕不带这些标签；最多 5 个，库里没有的直接忽略。只给它、`tag` 和 `tag_any` 都没给时必须有 `query`，否则 400 |
 | `category` | 字符串 | 否 | | 只在这个分类里找。必须是分类表里的名字，或内置的 `_collections`、`_links`、`_memo` |
@@ -563,7 +563,7 @@ curl -s $KB/v1/topics -H "Authorization: Bearer $KB_TOKEN"
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | 字符串 | 文档 ID |
-| `source` | 字符串 | 网址，或服务器上的文件路径 |
+| `source` | 字符串 | 网址；上传的文件只给文件名（不给服务器上的路径） |
 | `status` | 字符串 | 见 6.1：`archived`、`review`、`unchanged`、`duplicate`、`blocked_private`、`blocked_sensitive`、`failed`、`gone` |
 | `title` | 字符串 | |
 | `path` | 字符串 | 文档相对知识库目录的路径 |
@@ -721,7 +721,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 
 ```json
 {"counts": {"archived": 1}, "results": [
-  {"id": "1e4b7c9d02", "source": "/srv/kb/.kb/uploads/laptop/5d41402a/a.md", "status": "archived", "title": "用 venv 管理环境",
+  {"id": "1e4b7c9d02", "source": "a.md", "status": "archived", "title": "用 venv 管理环境",
    "path": "raw_mds/dev/yong-venv-1e4b7c.md", "category": "dev", "privacy": "external", "reasons": []}]}
 ```
 
@@ -729,7 +729,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 
 ```json
 {"counts": {"blocked_sensitive": 1}, "results": [
-  {"id": "77a0c3e5b1", "source": "/srv/kb/.kb/uploads/writer/9b2e7c10/id.md", "status": "blocked_sensitive", "title": "证件信息",
+  {"id": "77a0c3e5b1", "source": "id.md", "status": "blocked_sensitive", "title": "证件信息",
    "path": "review/zheng-jian-77a0c3.md", "category": "", "privacy": "local",
    "reasons": ["含敏感信息，已拦下，没有发往任何模型：身份证号 1 处"]}]}
 ```
@@ -775,7 +775,7 @@ curl -s $KB/v1/add -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: applic
 | `category` | 字符串 / null | |
 | `privacy` | 字符串 / null | `external` / `local` |
 | `kind` | 字符串 | 状态库里的类型，见 6.2 |
-| `source_key` | 字符串 | 来源标识：网址、`file:<服务器上的绝对路径>`、`memo:<id>`、`links:<主题>` |
+| `source_key` | 字符串 | 来源标识：网址、`file:<文件名>`（状态库里存的是服务器上的绝对路径，接口只给文件名）、`memo:<id>`、`links:<主题>` |
 | `source` | 字符串 | 便于显示的来源：文件只留文件名，其余同 `source_key` |
 | `doc_path` | 字符串 / null | 文档相对路径 |
 | `reasons` | 字符串 / null | 进待确认的原因。**这里是一个字符串**（多条用 `；` 连接），和 `/v1/add` 里的数组不同 |
@@ -803,7 +803,7 @@ curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 
 ```json
 {"id": "1e4b7c9d02", "status": "archived", "title": "用 venv 管理环境", "category": "dev", "privacy": "external",
- "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/laptop/5d41402a/a.md", "doc_path": "raw_mds/dev/yong-venv-1e4b7c.md",
+ "kind": "md", "source_key": "file:a.md", "doc_path": "raw_mds/dev/yong-venv-1e4b7c.md",
  "reasons": null, "error": null, "added_at": 1796500000.1, "updated_at": 1796500000.1, "source": "a.md", "later": 0,
  "preview": "---\nid: \"1e4b7c9d02\"\n...", "preview_note": "", "assets": {}, "note": "", "tags": ["示例"], "previous_sources": [],
  "captured_at": "2026-12-06", "link_dead": false, "excerpt": false, "origin_url": "", "origin_title": "",
@@ -1000,7 +1000,7 @@ curl -s $KB/v1/jobs/9a1b2c3d4e5f -H "Authorization: Bearer $KB_TOKEN"
 | `id` | 字符串 | 8 位十六进制 |
 | `text` | 字符串 | 去掉时间词之后的内容 |
 | `due_at` | 时间戳 | 到期时间 |
-| `recur` | 字符串 | 重复规则：空串（不重复）、`daily`、`weekdays`、`weekly`、`monthly:<几号>`、`yearly` |
+| `recur` | 字符串 | 重复规则：空串（不重复）、`daily`、`weekdays`、`weekly`、`monthly:<几号>`、`yearly`（2 月 29 日建的每年提醒存成 `yearly:29`，平年落在 2 月 28 日） |
 | `recur_label` | 字符串 | 给人看的：`不重复`、`每天`、`每个工作日`、`每周`、`每月 1 号`、`每年` |
 | `status` | 字符串 | `todo` / `done` |
 | `created_at` | 时间戳 | |
@@ -1351,7 +1351,7 @@ curl -s "$KB/v1/admin/items?status=pending&limit=10" -H "Authorization: Bearer $
 
 ```json
 {"total": 1, "items": [{"id": "77a0c3e5b1", "status": "blocked_sensitive", "title": "证件信息", "category": null,
-  "privacy": "local", "kind": "md", "source_key": "file:/srv/kb/.kb/uploads/writer/9b2e7c10/id.md", "doc_path": "review/zheng-jian-77a0c3.md",
+  "privacy": "local", "kind": "md", "source_key": "file:id.md", "doc_path": "review/zheng-jian-77a0c3.md",
   "reasons": "含敏感信息，已拦下，没有发往任何模型：身份证号 1 处", "error": null, "added_at": 1796500000.0, "updated_at": 1796500000.0,
   "source": "id.md", "later": 0}]}
 ```
@@ -1606,6 +1606,7 @@ curl -s -X PUT $KB/v1/admin/settings -H "Authorization: Bearer $KB_TOKEN" -H 'Co
                 {"name": "ml", "description": "机器学习相关的笔记和论文", "local_only": false, "from_file": false}],
  "privacy_rules": [], "models": {"external": null, "local": null},
  "config_file": "/srv/kb/kb.toml", "overlay_file": "/srv/kb/.kb/settings.json"}
+（示例只列了一部分；其余字段见下面的字段表，以表为准）
 ```
 
 #### POST /v1/admin/actions/<动作> — 维护动作
@@ -1805,13 +1806,13 @@ curl -s $KB/v1/health
 ### 3.3 锁
 
 ```python
-WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess", "trash"}
+WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "refresh", "memo", "link", "reprocess"}
 SYNC_CMDS  = {"sync", "publish"}
 ```
 
 | 锁 | 命令 | 最多等 | 文件 |
 |---|---|---|---|
-| 写入锁 | `WRITE_CMDS` 里的 12 个，加上 `kb tags merge / alias / remove` | 300 秒 | `.kb/write.lock` |
+| 写入锁 | `WRITE_CMDS` 里的 11 个，加上 `kb tags merge / alias / remove`、`kb trash restore / purge / empty`（`kb trash list` 不拿锁） | 300 秒 | `.kb/write.lock` |
 | 同步锁 | `sync`、`publish` | 1800 秒 | `.kb/sync.lock` |
 
 - 锁只在中心机上拿；客户端转发时不拿（由中心机的 `kb serve` 拿）。
@@ -2188,7 +2189,7 @@ kb token add agent --scope read
 | `--quick` | 只检查连通性，不做调用测试 |
 | `--external` | 对外部模型也做一次真实调用 |
 | `--layers` | 【T5】四层校验查全部文档；不带时只查最近更新的 50 篇 |
-| `--fix` | 〔T67〕不做检查，只处理两件事（见下），做了什么逐条打印。一直返回 0 |
+| `--fix` | 〔T67〕不做检查，只处理下面三件事，做了什么逐条打印。都修好返回 0，有修不了的返回 1 |
 
 中心机和客户端都可用（在本机执行，不转发）。不加锁。
 
@@ -2285,7 +2286,7 @@ kb vault add "公司 VPN 账号"
 kb vault show 0f3a9c21d4
 ```
 
-加解密都在运行命令的这台机器上做，需要 PyNaCl（在程序目录里 `pip install ".[vault]"`）。
+加解密都在运行命令的这台机器上做，需要 PyNaCl（`pip install "pkbs[vault]"`，要装进 kb 所在的那个 Python；缺的时候命令会给出完整的那一行）。
 
 - 中心机：直接读写状态库，不加锁。
 - 在线客户端：转发到 `/v1/vault...`（要 write 令牌）；传输的只有密文。公钥按中心机地址记在客户端目录的 `.kb/vault-pins.json`（文件 0600、目录 0700）：`init`、解锁的命令（`show`、`passwd`、`recovery`、`recover`）记由私钥算出的，`add` 第一次用时记中心机给的（T60）。
@@ -2353,7 +2354,7 @@ kb vault show 0f3a9c21d4
 | 私密文档 | 启动时加 `--allow-private` 才行 | 令牌要有 `allow_private` |
 | 查的是哪里 | 和 `kb find` 一样：中心机查本机；在线客户端转发；镜像客户端查镜像（私密查询转发给中心机） | 中心机本机 |
 | 查询日志里的 `device` | `mcp`（本机查时） | 令牌名 |
-| 限速 | 无（转发时受中心机限速） | 每个 HTTP 请求算一次（一组消息也只算一次） |
+| 限速 | 无（转发时受中心机限速） | 每一次 `tools/call` 各算一次（一组消息里有几次算几次，T78） |
 
 接入示例：
 
@@ -2381,7 +2382,7 @@ JSON-RPC 2.0。支持的协议版本：`2025-06-18`、`2025-03-26`、`2024-11-05
 
 - 没有 `id` 的消息是通知，不回复。
 - 消息格式不对：错误 `-32600 Invalid Request`。不是合法 JSON：`-32700 Parse error`。
-- `tools/call` 的工具名不认识或 `arguments` 不是对象：错误 `-32602 Unknown tool: <名字>`。
+- `tools/call` 的工具名不认识：错误 `-32602 Unknown tool: <名字>`；`arguments` 不是对象、带了没定义的参数：`-32602 Invalid params: <中文说明>`。
 - **工具本身的失败不是 JSON-RPC 错误**：按正常结果返回，`isError: true`，`text` 是 `失败：<原因>`。这样 Agent 能看到原因、换个查法。内部异常统一是 `失败：知识库内部错误`。
 
 ### 4.3 工具
@@ -2483,7 +2484,7 @@ T90 起：
 设计原则（和现有接口保持一致）：
 
 - 路径用 `/v1/` 前缀、小写名词；管理操作放 `/v1/admin/` 下。
-- 错误仍是 `{"error": "中文说明"}` + HTTP 状态码，不引入错误码字段。
+- 错误仍是 `{"error": "中文说明"}` + HTTP 状态码（T82 起另带一个 `code`，见 1.7）。
 - 权限沿用 read / write / admin 三级和 `allow_private`：只读的汇总信息给 read；改动全库的治理操作给 admin；条目自己的历史跟着条目接口走（write + 私密检查）。
 - 改动文档的操作在服务端拿写入锁；改完已入库的文档后调用 `schedule_sync()`。
 - 返回里带一个给人看的 `message`。
@@ -2620,7 +2621,7 @@ curl -s $KB/v1/admin/tags/check -H "Authorization: Bearer $KB_TOKEN"
 - 拿写入锁；逐篇改文档头部的 `tags`（去重、保持顺序），走和 `manage.edit_item` 相同的写法。
 - 合并**不算**手动改标签：不写也不改文档头部的 `tags_by`、`tags_at`（“手动改过”的标记，见 `docs/04-PIPELINE.md` 6.6）。
 - 有已入库的文档被改动时 `schedule_sync()`。
-- 私密文档总是一起改，不看令牌有没有 `allow_private`：合并只返回篇数，不返回任何标题或内容，不构成泄露；留一半不改反而让标签不一致。
+- 私密文档：令牌有 `allow_private` 时一起改；没有时计划和执行都跳过私密文档，返回里的篇数也不含它们（T84；以前总是一起改）。命令行 `kb tags merge` 总是一起改。
 - `dry_run` 时什么都不写，`changed` 是会改的篇数。
 - 每次合并写一条服务日志（谁、哪些标签并到哪个、改了几篇）。
 
@@ -2676,7 +2677,7 @@ curl -s $KB/v1/admin/tags/alias -H "Authorization: Bearer $KB_TOKEN" -H 'Content
 
 - 拿写入锁。改的是 `tags`、`user_tags`，还有 `collections` 里同名的（清单的名字，不去掉的话重新入库会加回来）。不动 `_links`、`_collections`。
 - 认法和合并一样（不分大小写、空格和连字符，区分大小写的那几个词除外），不查别名表。
-- 不算手动改标签：`tags_by`、`tags_at` 不动。私密文档总是一起改，理由同合并。
+- 不算手动改标签：`tags_by`、`tags_at` 不动。私密文档的处理同合并（看令牌有没有 `allow_private`）。
 - 不记别名，不拦以后：模型以后还可能打上这个标签。不想让模型再用，写进 `kb.toml` 的 `[tags] stop`。
 - `touched` 大于 0 时 `schedule_sync()`；真改时写一条服务日志（谁、去掉了哪些、改了几篇）。
 - 〔T66〕返回里还有 `files`（字符串数组）：动到的文档，含义同合并接口的 `files`。
@@ -3161,7 +3162,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 
 ## 7. 0.6 新增的接口和命令【T16–T23，都已实现】
 
-> 处理逻辑以 `docs/04-PIPELINE.md` 第 10 节为准；本章只定路径、参数、返回和错误。设计原则同第 5 章开头（不引入错误码字段、权限沿用三级加 `allow_private`、改动文档的操作拿写入锁）。
+> 处理逻辑以 `docs/04-PIPELINE.md` 第 10 节为准；本章只定路径、参数、返回和错误。设计原则同第 5 章开头（权限沿用三级加 `allow_private`、改动文档的操作拿写入锁）。
 > 第 2 章的总表已经补到第 78 号。下表最后一行是一个请求头，不是路径，所以总表里没有它，也不编号（0.6.0 时这一行记作第 79 号；总表现在的第 79 号是 T42 加的 `POST /v1/admin/tags/remove`）。
 
 | # | 方法 | 路径 | 权限 | 小节 | 任务 |
@@ -3306,6 +3307,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 |---|---|---|---|
 | `days` | 整数 | 7 | 夹到 1–90 |
 | `seed` | 字符串 | | “换一批”用，最多 8 个字符 |
+| `private` | `0` 或 `1` | | 〔T95〕不带：按令牌的私密权限。`0`：不含私密的。`1`：含私密的，令牌没有私密权限时回 403。命令行客户端总是带（`kb review` 不加 `--private` 就是 `0`） |
 
 ```json
 {"days": 7, "from": 1796140800.0, "to": 1796745600.0, "empty": false,
@@ -3363,7 +3365,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | `kb repos [词…] [--sort stars\|pushed\|added] [--category C] [--lang L] [-n N] [--json] [--private] [--hub]` | 开源项目排行。输出一行一个：序号、星标数、仓库名、分类、最近提交、“已归档 / 久未更新”、文档 ID；末行是总数和星标数的更新日期 | 本地 | 转发 | 本地 | 无 | T18 已实现 |
 | `kb links [词…] [--domain D] [-n N] [--json] [--private] [--hub]` | 网址逐条查找。输出一行一个：日期、标题、网址、说明；末行是总数 | 本地 | 转发 | 本地 | 无 | T18 已实现 |
 | `kb related <id> [-n N] [--json] [--private] [--hub]` | 库里相关的。每篇两行：`标题（分类 · 类型）`、`  引用 <ID> · 原因：…`（和 MCP 的文本一样）；没有时一行“库里没有和这篇相关的文档” | 本地 | 转发（私密按令牌的权限） | 本地（没有状态库：没有“内容相近”这一种） | 无 | T19 已实现 |
-| `kb trash [list]`、`kb trash restore <id>`、`kb trash empty [--older-than 天数] [--yes]`、`kb trash purge <id>` | 回收站。`empty` 不带 `--yes` 时先列出要删的并询问（不在终端里运行时只列出、不删，退出码 1）。`list` 可加 `--json`；`restore`、`purge` 可以一次写多个 ID | 本地 | × | × | 整条命令拿写入锁 | T20 已实现 |
+| `kb trash [list]`、`kb trash restore <id>`、`kb trash empty [--older-than 天数] [--yes]`、`kb trash purge <id>` | 回收站。`empty` 不带 `--yes` 时先列出要删的并询问（不在终端里运行时只列出、不删，退出码 1）。`list` 可加 `--json`；`restore`、`purge` 可以一次写多个 ID | 本地 | × | × | `restore`、`purge`、`empty` 拿写入锁，`list` 不拿 | T20 已实现 |
 | `kb review [--days N] [--json] [--private]` | 回顾，文本版：三行数字、待看、三篇旧收藏和各自的理由 | 本地 | 转发 | × | 无 | T21 已实现 |
 | `kb backup --verify <文件> --vault` | 验证时用主密码试解保险箱（04 的 10.10）。成功多一行“保险箱：N 条都能用这个主密码解开。”；主密码不对或有解不开的条目时列出问题、退出码 1。`backup.verify` 的返回（也在 `kb backup` 的结果 `check` 里）多了 `checked: {docs, vault_items, vault_opened}` | 本地 | × | × | 无 | T23 已实现 |
 
@@ -3393,7 +3395,7 @@ c41e8a77b0  跳过：没有原件             手写的笔记
 | `POST /v1/find` | `days` 只收 0–36500，超出回 400（以前太大的数会让服务器出错）；`n` 这类数字参数是 `1e999`、数组、布尔时回 400。没有私密权限时，状态库或文档头部任一边标了私密的结果都不给 |
 | `POST /v1/find`（语义检索） | 常驻 QMD 超时回 504 `检索超时…`，不再悄悄退回命令行再等一遍。只查关键词（`lex_daemon`）的超时仍旧退回命令行 |
 | `GET /v1/docs/<引用>` | 引用是空白时回 400 |
-| `GET /v1/tags`、`GET /v1/admin/tags`、`tags/check` | 没有私密权限时，只在私密文档上用过的标签不出现，次数里不算私密文档 |
+| `GET /v1/tags`、`GET /v1/admin/tags/check` | 没有私密权限时，只在私密文档上用过的标签不出现，次数里不算私密文档 |
 | `POST /v1/admin/tags/merge`、`remove` | 没有私密权限的管理令牌：计划和执行都跳过私密文档 |
 | `GET /v1/admin/queue`、`GET /v1/jobs/<id>` | 没有私密权限时，私密任务的 `label` 是“（私密内容）”，`results` 里每项只留 `id`、`status`、`privacy` |
 | `POST /v1/add`（上传文件） | 结果里的 `source` 只有文件名，不带服务器上的临时路径 |

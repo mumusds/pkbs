@@ -43,6 +43,10 @@ def records(cfg: Config, days: float = 30) -> Iterator[dict[str, Any]]:
                     continue
                 if not isinstance(r, dict):
                     continue
+                # 字段的类型不对的（手改过、别的程序写的）规整掉，不让一行坏记录把整个统计弄出栈（T95）
+                r["hits"] = [h for h in r["hits"] if isinstance(h, str)] if isinstance(r.get("hits"), list) else []
+                if any(k in r and not isinstance(r[k], str) for k in ("query", "read", "device", "ts")):
+                    continue
                 r["_t"] = _ts(r.get("ts", ""))
                 if r["_t"] >= cutoff and r.get("device") not in SKIP_DEVICES:
                     yield r
@@ -120,12 +124,12 @@ def compute(cfg: Config, store: Any, days: float = 30, top: int = 10) -> dict[st
 
 def format_stats(s: dict[str, Any]) -> str:
     if not s["searches"] and not s["reads"]:
-        return f"最近 {s['days']:g} 天没有查询记录。"
+        return "没有查询记录。" if not s["days"] else f"最近 {s['days']:g} 天没有查询记录。"
 
     def pct(v: float | None) -> str:
         return "—" if v is None else f"{v:.0%}"
 
-    out = [f"最近 {s['days']:g} 天：查找 {s['searches']} 次，阅读 {s['reads']} 次"
+    out = [("全部记录" if not s["days"] else f"最近 {s['days']:g} 天") + f"：查找 {s['searches']} 次，阅读 {s['reads']} 次"
            + (f"（另有 {s['private_searches']} 次私密查找，不计入下面的统计）" if s["private_searches"] else ""),
            f"  没有结果 {s['zero_hit']} 次（{pct(s['zero_rate'])}） · 查完读了结果 {s['useful']} 次（{pct(s['useful_rate'])}）"
            f" · 用了语义检索 {s['semantic']} 次，其中 {s['fallback']} 次是关键词没命中后自动改用的"]

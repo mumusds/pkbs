@@ -130,6 +130,7 @@ def resurface(docs: list[dict[str, Any]], added: list[dict[str, Any]], *, days: 
     young = now - min(d["added_at"] for d in docs) < YOUNG_LIBRARY_DAYS * DAY
     before = now - (YOUNG_OLD_DAYS if young else OLD_DAYS) * DAY
     week = week_of(now)
+    before = min(before, now - days * DAY)          # 本期新增的不算“旧收藏”：新库看 31–90 天时，理由会是它自己（T95）
     cands = sorted((d for d in docs if d["added_at"] < before and d["kind"] not in SKIP_KINDS),
                    key=lambda d: order_key(d["id"], week, seed))
     picked: list[tuple[dict[str, Any], str]] = []
@@ -183,8 +184,9 @@ def review(cfg: Config, store: Any, *, days: int = 7, seed: str = "", private: b
         out_added["by_day"] = by_day
 
     unread = sorted((r for r in rows if r["later"] == 1 and (pending or r["status"] == "archived")), key=lambda r: r["added_at"])
+    done_at = store.later_done()                    # 标成已读的时间（T95）；更早标的没有记录，只好看更新时间
     later = {"unread": len(unread),
-             "done": sum(1 for r in rows if r["later"] == 2 and start <= r["updated_at"] <= now and (pending or r["status"] == "archived")),
+             "done": sum(1 for r in rows if r["later"] == 2 and start <= done_at.get(r["id"], r["updated_at"]) <= now and (pending or r["status"] == "archived")),
              "oldest": [{"id": r["id"], "title": r["title"] or _source(r), "kind": r["kind"], "category": r["category"], "source": _source(r),
                          "status": r["status"], "added_at": r["added_at"], "days": int((now - r["added_at"]) // DAY)} for r in unread[:OLDEST]]}
 

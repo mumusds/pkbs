@@ -166,6 +166,35 @@ class Store:
                              (*fields.values(), item_id))
             self._db.commit()
 
+    def set_later(self, item_id: str, later: int | None) -> None:
+        """改待看的状态（1 未读、2 已读、空 不在队列里），并记下标成已读的时间（T95）。
+        时间记在 meta 的 later_done 里（{文档 ID: 时间}），不加列：回顾要数“这段时间看完几条”，而这一列的改动不动 updated_at。
+        只留最近 400 天的。"""
+        self.set_fields(item_id, later=later)
+        now = time.time()
+
+        def fn(old: str | None) -> str | None:
+            try:
+                m = {k: v for k, v in json.loads(old or "{}").items() if isinstance(v, (int, float)) and v > now - 400 * 86400}
+            except (ValueError, AttributeError):
+                m = {}
+            if later == 2:
+                m[item_id] = now
+            elif item_id not in m:
+                return None
+            else:
+                del m[item_id]
+            return json.dumps(m)
+        self.meta_update("later_done", fn)
+
+    def later_done(self) -> dict[str, float]:
+        """文档 ID → 标成已读的时间。没有记录的（T95 之前标的）不在里面。"""
+        try:
+            m = json.loads(self.meta_get("later_done") or "{}")
+            return {str(k): float(v) for k, v in m.items() if isinstance(v, (int, float))}
+        except (ValueError, AttributeError):
+            return {}
+
     def queue_sources(self) -> set[str]:
         """还在排队或正在处理的任务用到的来源（清理上传文件时要避开）。"""
         with self._lock:

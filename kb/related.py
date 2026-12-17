@@ -239,7 +239,7 @@ def related(cfg: Config, store: Any, item_id: str, *, n: int = N_DEFAULT, privat
         out.append({"id": doc_id, "title": cand.get("title") or "", "kind": cand.get("source_type") or "",
                     "category": cand.get("category") or "", "score": round(score, 2),
                     "reasons": [why for _, why in found[:MAX_REASONS]], "captured_at": cand.get("captured_at") or "",
-                    "private": cand.get("privacy") == "local"})
+                    "private": cand.get("privacy") == "local" or (store is not None and tagmod.private_doc(cfg, store, head=cand))})
     out.sort(key=lambda r: str(r["captured_at"]), reverse=True)
     out.sort(key=lambda r: -r["score"])
     return out[:max(1, min(int(n), N_MAX))]

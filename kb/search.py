@@ -172,13 +172,22 @@ def tag_scope(cfg: Config, tags: list[str], any_: list[str] | None = None, not_:
     from . import tags as T
     index = T.load_index(cfg, store)
 
+    rev = index.memo.get("alias_keys")                    # 规范写法的键 → 指向它的别名的键（T95）
+    if rev is None:
+        rev = index.memo["alias_keys"] = {}
+        for a, t in index.aliases.items():
+            rev.setdefault(index.key(t), set()).add(index.key(a))
+
     def resolve(given: list[str], skip: list[set[str]] = ()) -> tuple[list[str], list[set[str]]]:
         names, want = [], []
         for tag in given:
             name = T.clean(tag)
-            target = index.aliases.get(T.alias_key(name))
+            # 区分大小写的写法（ReAct）不查别名表：不然内置的 react → React 会把另一个标签的文档带出来（T95）
+            target = None if name in index.exact else index.aliases.get(T.alias_key(name))
             key = index.key(target or name)
             keys = {k for k in (key, index.key(name)) if k}
+            if keys and name not in index.exact:          # 文档上还留着别名写法的也算：给规范写法和给别名圈出同一批（T95）
+                keys |= rev.get(key, set())
             if not keys or any(keys & w for w in (*want, *skip)):
                 continue
             names.append(index.tags[key].name if key in index.tags
@@ -404,7 +413,11 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         raise KBError(f"没有分类 {category!r}。用 kb topics 查看分类表")
     # 以 - 开头的词会被 qmd 当成选项或排除条件：去掉前导横线
     q = re.sub(r"(^|\s)-+(?=\S)", r"\1", query or "").strip()
-    tags, any_tags, not_tags = tag_list(tag), tag_list(tag_any), tag_list(tag_not)
+    from . import tags as tagmod
+    given = [tag_list(tag), tag_list(tag_any), tag_list(tag_not)]
+    tags, any_tags, not_tags = ([t for t in g if tagmod.norm_key(tagmod.clean(t))] for g in given)
+    if any(given) and not (tags or any_tags or not_tags):
+        raise KBError("标签是空的：写出标签的名字，比如 --tag RAG")
     scoped = bool(tags or any_tags or not_tags)
     if not q and not_tags and not tags and not any_tags:
         raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签")
@@ -471,11 +484,42 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
             rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
             got = in_scope(rows)
         rows = got
-    if not private and not cfg.mirror:          # 检索文件的头部没写私密、状态库或文档头部写了的（T84）：和 read 一样不给
-        from . import tags as tagmod
-        hidden = tagmod.private_ids(cfg, store)
-        if hidden:
-            rows = [r for r in rows if str((r.get("metadata") or {}).get("id") or "") not in hidden]
+    # 检索文件的头部没写私密、状态库或文档头部写了的（T84）：和 read 一样不给
+    hidden = tagmod.private_ids(cfg, store) if not private and not cfg.mirror else set()
+    show_hidden = source_type in HIDDEN_TYPES or category == "_memo"
+    since = time.strftime("%Y-%m-%d", time.localtime(time.time() - float(days) * 86400)) if days else ""
+    when = lambda r: str((r.get("metadata") or {}).get("updated_at") or (r.get("metadata") or {}).get("captured_at") or "")[:10]
+
+    def keep(rs: list[dict]) -> list[dict]:    # 要来之后才筛得了的：私密、备忘和清单、时间
+        out = []
+        for r in rs:
+            m = r.get("metadata") or {}
+            if (hidden and str(m.get("id") or "") in hidden) or (not show_hidden and m.get("source_type") in HIDDEN_TYPES) \
+                    or (since and when(r) < since):
+                continue
+            out.append(r)
+        return out
+    if mode != "tag" and rows and not (scoped and tflt is None):
+        # 要来的那一批筛完不够数、而 QMD 那边可能还有：多要几倍再筛，不然排在前面的备忘、旧文档会把后面符合的挤掉（T95）
+        ask0, top = ask, (TAG_REFETCH_DEEP if mode == "query" else TAG_REFETCH_MAX)
+        while len(keep(rows)) < n and len(rows) >= ask and ask < top:
+            ask = min(ask * 4, top)
+            try:
+                rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
+            except KBError:
+                if mode != "query":
+                    raise
+                break                               # 语义检索多要的那一次没跑成：用手上的
+        rows = keep(rows)
+        if ask != ask0 and not (days or newest):
+            rows = rows[:ask0]
+        if not rows and mode == "search" and not deep and retry and not fell_error:
+            try:                                # 关键词命中的全被筛掉了：和没有命中一样，换语义检索再试一次
+                rows, mode, fell_back = keep(_deep(cfg, q, coll, ask0, flt, rerank)), "query", True
+            except KBError as e:
+                fell_error = str(e)[:200]
+    else:
+        rows = keep(rows)
     _with_fresh(cfg, rows)
     rows = _still_there(cfg, store, rows)
     if mode == "tag":
@@ -483,12 +527,6 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
         rows = [r for r in rows if all(not v or (r.get("metadata") or {}).get(k) == v for v, k in cats)]
     elif use_rescore:
         rows = _rescore(cfg, q, rows)
-    if source_type not in HIDDEN_TYPES and category != "_memo":
-        rows = [r for r in rows if (r.get("metadata") or {}).get("source_type") not in HIDDEN_TYPES]
-    when = lambda r: str((r.get("metadata") or {}).get("updated_at") or (r.get("metadata") or {}).get("captured_at") or "")[:10]
-    if days:
-        since = time.strftime("%Y-%m-%d", time.localtime(time.time() - float(days) * 86400))
-        rows = [r for r in rows if when(r) >= since]
     if newest or mode == "tag":
         rows = sorted(rows, key=when, reverse=True)
     rows = rows[:n]
@@ -548,7 +586,7 @@ def format_results(res: dict[str, Any]) -> str:
         if not any_names and not not_names:            # 每个都有文档带，只是没有同时带的（T46）
             return f"没有文档同时带标签 {'、'.join(names)}。少给一个标签试试。"
         return f"没有文档{both}。少给一个条件试试。"
-    if not rows and scoped:
+    if not rows and scoped and both:
         return (f"{both} 的 {res['tag_docs']} 篇里没有找到。换一组词，或去掉 --category / --type"
                 + ("；不带查询词就是列出这些文档。" if res.get("mode") != "tag" else "；也可能是还没有同步（同步由用户来做：kb sync）。"))
     if not rows and res.get("mode") == "query":         # 语义检索也试过了（--deep，或关键词没命中时自动补的那一次）：不再叫人加 --deep（T90）
@@ -598,6 +636,8 @@ def _resolve(cfg: Config, store: Store, ref: str) -> tuple[Path, bool]:
     ready, ready_private = cfg.path("ready"), cfg.path("ready_private")
     rel: str | None = None
     row = None
+    if re.fullmatch(r"[0-9A-Fa-f]{4,10}", ref):       # 文档 ID 写成大写的也认（kb related 一直认，T95）
+        ref = ref.lower()
     if re.fullmatch(r"[0-9a-f]{4,10}", ref) and cfg.mirror:
         hits = [v for k, v in cfg.mirror_ids.items() if k.startswith(ref)]
         if len(hits) > 1:

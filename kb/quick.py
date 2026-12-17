@@ -423,8 +423,10 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
     return {"results": [{**out, "summary": summary, "tags": tags}], "total": 1}
 
 
-def known_urls(store: Store, cfg: Config, urls: list[str]) -> int:
-    """这些网址里有多少已经在库里（作为文档，或在某篇“网址”里）。导入前的预览用。"""
+def known_urls(store: Store, cfg: Config, urls: list[str], private: bool = True) -> int:
+    """这些网址里有多少已经在库里（作为文档，或在某篇“网址”里）。导入前的预览用。
+    private 为假时私密的那些不算：不然没有私密权限的令牌能一个个试出库里存没存某个网址（T95）。"""
+    hidden = set() if private else tagmod.private_ids(cfg, store)
     have: set[str] = set()
     d = cfg.path("library") / LINKS_CATEGORY
     if d.is_dir():
@@ -434,6 +436,7 @@ def known_urls(store: Store, cfg: Config, urls: list[str]) -> int:
     for u in urls:
         key = linklist.source_key(u)
         r = store.by_key(key)
-        if key in have or (r and r["status"] in ("archived", "review")):
+        if key in have or (r and r["status"] in ("archived", "review") and r["id"] not in hidden
+                           and (private or r["privacy"] != "local")):
             n += 1
     return n

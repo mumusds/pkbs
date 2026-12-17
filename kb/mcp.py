@@ -118,6 +118,16 @@ def _int(a: dict[str, Any], key: str, default: int | None) -> int | None:
         raise KBError(f"{key} 要是一个整数，现在是 {str(v)[:40]!r}") from None
 
 
+def _bool(a: dict[str, Any], key: str) -> bool:
+    """工具参数里的真假。以前用 bool() 取，字符串 "false" 被当成真：private 写成 "false" 反而读出私密文档（T95）。"""
+    v = a.get(key)
+    if v is None or isinstance(v, bool):
+        return bool(v)
+    if isinstance(v, str) and v.strip().lower() in ("true", "false", ""):
+        return v.strip().lower() == "true"
+    raise KBError(f"{key} 要是 true 或 false，现在是 {str(v)[:40]!r}")
+
+
 def _text(a: dict[str, Any], key: str) -> str:
     v = a.get(key)
     if v is not None and not isinstance(v, str):
@@ -129,7 +139,7 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
     extra = [k for k in a if k not in ARGS.get(name, ())]
     if extra:                              # 以前悄悄忽略：写成 tags="RAG" 时照常返回没筛过的结果，Agent 以为筛过了（T90）
         raise KBError(f"{name} 没有参数 {'、'.join(str(k)[:30] for k in extra[:5])}。" + (f"可用的有：{'、'.join(ARGS[name])}" if ARGS.get(name) else "它不要参数"))
-    private = bool(a.get("private"))
+    private = _bool(a, "private")
     if private and not backend.allow_private:
         raise KBError("这个入口不允许访问私密文档")
     if name == "kb_topics":
@@ -145,7 +155,7 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
         if not str(a.get("query") or "").strip() and not tags and not tag_any:
             raise KBError("只给了不带的标签，再给一个查询词或一个要带的标签" if tag_not else "query 和 tag 至少给一个")
         res = backend.find(query=_text(a, "query"), category=_text(a, "category") or None, type=_text(a, "type") or None,
-                           deep=bool(a.get("deep")), n=_int(a, "n", 5), private=private,
+                           deep=_bool(a, "deep"), n=_int(a, "n", 5), private=private,
                            **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}),
                            **({"tag_any": tag_any} if tag_any else {}), **({"tag_not": tag_not} if tag_not else {}))
         return _words(search.format_results(res))
@@ -155,7 +165,7 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
             raise KBError("ref 不能为空")
         start = _int(a, "start", None)
         count = min(_int(a, "count", 80), 400)
-        res = backend.read(ref=ref, start=start, count=count if start else None, raw=bool(a.get("raw")), private=private)
+        res = backend.read(ref=ref, start=start, count=count if start else None, raw=_bool(a, "raw"), private=private)
         if res["start"] > res["total"]:
             raise KBError(f"这篇只有 {res['total']} 行，start 写大了")
         cut = ""
