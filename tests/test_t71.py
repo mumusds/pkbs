@@ -170,7 +170,7 @@ class StoreTextTest(unittest.TestCase):
         block = re.search(r"```\n(python3 -m venv.+?)```", notes, re.S).group(1).splitlines()
         self.assertEqual(block[0:2], ["python3 -m venv kbtest", ". kbtest/bin/activate"])
         self.assertEqual(block[3:], ["kb init kbtest-lib --no-qmd", "cd kbtest-lib", "kb token add reviewer --scope write", "kb serve"])
-        self.assertIn("github.com/mumusds/pkbs", block[2])
+        self.assertEqual(block[2], 'pip install "pkbs[vault]"')            # T95：包在 PyPI 上了，按包名装
         parser = cli.build_parser() if hasattr(cli, "build_parser") else None
         if parser is not None:                                                # 命令和选项真的有
             parser.parse_args(["init", "kbtest-lib", "--no-qmd"])
