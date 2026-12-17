@@ -12,6 +12,8 @@ jobs:
       - run: pip install trafilatura markdownify lxml pynacl
       - name: 全部测试（没有浏览器、没有打包）
         run: python3 -m unittest discover -s tests
+      - name: 在最低版本上装得上、命令能跑
+        run: pip install . && cd / && kb --version
   test:
     runs-on: ubuntu-latest
     steps:

@@ -227,6 +227,14 @@ class Config:
         return self.data[key]
 
 
+def pip_hint(extra: str) -> str:
+    """缺可选依赖时提示的那条安装命令。用 kb 自己的解释器（T95）：kb 多半装在虚拟环境里、靠一个链接进的 PATH，
+    这时终端里裸的 pip 是系统的——要么被系统拒绝（externally-managed-environment），要么装到别处，装完 kb 还是说没有。"""
+    import sys
+    exe = sys.executable or "python3"
+    return f'{exe} -m pip install "pkbs[{extra}]"'
+
+
 def find_config(explicit: str | None) -> Config:
     if explicit:
         return Config(Path(explicit).expanduser())

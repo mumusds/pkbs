@@ -47,7 +47,7 @@ cd ~/pkbs && python3 -m venv .venv && source .venv/bin/activate && pip install -
 kb --version
 ```
 
-显示 `kb 0.10.0` 就对了。克隆下来的目录已经和 GitHub 上的仓库关联着（`git remote -v` 能看到 `origin`），不用另外关联。
+显示 `kb 0.10.0` 或 `kb 0.10.1.dev0`（`main` 上发版之后的改动）就对了。克隆下来的目录已经和 GitHub 上的仓库关联着（`git remote -v` 能看到 `origin`），不用另外关联。
 推标签时 GitHub 会问账号：用户名填你的 GitHub 用户名，密码填**个人访问令牌**（不是登录密码）。
 令牌在 <https://github.com/settings/tokens> 生成（classic，勾 `repo`）。装了 GitHub 的命令行 `gh` 的话，`gh auth login` 走一遍更省事。
 不想在本机推标签：3.3 里建 Release 时可以直接在网页上新建标签，第三件的命令就都不用敲。
@@ -445,12 +445,11 @@ cd ~/pkbs && git checkout main && git pull && make ext
 | 你做完了 | 对 Agent 说 | 它接着做 |
 |---|---|---|
 | 验证里有没过的 | 贴那一项的编号和要的东西 | 修，修完告诉你重试哪一项 |
-| 包传上 PyPI 了 | “PyPI 传上去了，版本 0.10.0” | 把文档里的装法改成按包名装 |
 | 扩展签好或上线了 | “Firefox 扩展 0.3.12 提交了，选的是 `<自己分发 / 商店>`” | 把安装说明里的 Firefox 一段改成对应的装法 |
 
 ## 这一页里没有验证过的
 
-- 可信发布这条链（登记、GitHub 环境、上传）在这个仓库上一次都没有真的跑过。
+- 可信发布这条链 2026-12-15 发 0.10.0 时跑通了（TestPyPI、PyPI 各一次）。
 - PyPI、TestPyPI、Firefox 开发者中心的菜单和表单是照它们的文档和以往的样子写的，改版后叫法可能不同：找不到某一栏时，按意思找最接近的。
 - 扩展的包只过了静态检查，没有在真实的 Firefox 里装过。
 - 打包、检查、从两个包安装、`make ext` 和源码包能打出相同的包，是在开发环境里实际跑过的。

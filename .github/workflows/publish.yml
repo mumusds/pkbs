@@ -46,6 +46,24 @@ jobs:
           path: dist/pypi/
           if-no-files-found: error
 
+  # 把浏览器扩展的三个包挂到 Release 的附件里：按包名装的人没有源码目录，Chrome、Edge 的扩展从这里下载（T95）
+  extension:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/build_extension.py
+      - name: 挂到这一版的附件里
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/kb-extension-*.zip --clobber
+
   testpypi:
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
     needs: build

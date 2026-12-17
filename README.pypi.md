@@ -9,19 +9,21 @@
 
 ## 安装
 
-要 Python 3.11 及以上。检索用的 `qmd` 是 npm 上的包，要另外装：
+要 Python 3.11 及以上。检索用的 `qmd` 是 npm 上的包（要比较新的 Node），要另外装：
 
 ```bash
-pip install "pkbs[all]"
+pipx install "pkbs[all]"
 npm install -g @tobilu/qmd
 ```
+
+没有 `pipx` 就自己建一个虚拟环境再 `pip install "pkbs[all]"`；系统自带的 `pip` 在不少发行版上会拒绝直接安装。
 
 只装 `pkbs` 不带任何可选依赖；`[all]` 带上网页、PDF、Word 的转换和保险箱。也可以按需装：`pkbs[web]`、`pkbs[pdf]`、`pkbs[docx]`、`pkbs[vault]`。
 
 ## 上手
 
 ```bash
-kb init ~/kb && cd ~/kb      # 建一个知识库；模型接口填在 ~/kb/kb.toml 里
+kb init ~/kb --admin-token web && cd ~/kb   # 建一个知识库，顺带生成网页登录用的令牌；模型接口填在 ~/kb/kb.toml 里，密钥放环境变量
 kb add https://example.org/some-article
 kb sync && kb find "要找的内容"
 ```

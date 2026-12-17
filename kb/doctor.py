@@ -19,7 +19,7 @@ import urllib.error
 from pathlib import Path
 from typing import Any
 
-from .config import Config
+from .config import Config, pip_hint
 from .llm import LLM, host_is_own, key_missing
 from .pipeline import ANALYZE_SYSTEM, VERSION_NAME, block_listing, split_blocks
 
@@ -731,7 +731,7 @@ def run(cfg: Config, quick: bool = False, external: bool = False, layers: bool =
                 for mod in mods:
                     __import__(mod)
         except ImportError:
-            rep.warning(f"没有安装 {mods[0]}：{what}转换不可用", '运行 pip install "pkbs[all]"（从源码目录装的：在那个目录里 pip install ".[all]"）')
+            rep.warning(f"没有安装 {mods[0]}：{what}转换不可用", f'运行 {pip_hint("all")}')
 
     check_library(cfg, rep)
     check_layers(cfg, rep, full=layers)

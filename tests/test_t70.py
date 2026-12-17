@@ -186,7 +186,7 @@ class SdistTest(unittest.TestCase):
         self.assertEqual(br.wheel_problems(self.wheel), [])
         with tarfile.open(self.sdist) as t:
             names = {n.split("/", 1)[1] for n in t.getnames() if "/" in n}
-        tracked = subprocess.run(["git", "ls-files", "kb", "docs", "design", "scripts", "extension", "tests"], cwd=ROOT,
+        tracked = subprocess.run(["git", "ls-files", "kb", "docs", "design", "scripts", "extension", "tests", ".github", ".gitignore", "LICENSE"], cwd=ROOT,
                                  capture_output=True, text=True).stdout.split("\n")
         if tracked != [""]:                                                       # 从发版包里跑测试时没有 git
             missing = [n for n in tracked if n and n not in names and (ROOT / n).is_file()

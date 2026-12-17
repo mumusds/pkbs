@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import unicodedata
 from typing import Any
 
@@ -221,7 +222,7 @@ def _nacl() -> Any:
         import nacl.pwhash
         return nacl
     except ImportError:
-        raise KBError('命令行里解锁保险箱需要 PyNaCl：pip install "pkbs[vault]"（或只装这一个库：pip install pynacl）') from None
+        raise KBError(f'命令行里解锁保险箱需要 PyNaCl：{sys.executable or "python3"} -m pip install "pkbs[vault]"（或只装这一个库：pip install pynacl）') from None
 
 
 def _gcm(key: bytes, nonce: bytes, data: bytes, aad: bytes, encrypt: bool) -> bytes:

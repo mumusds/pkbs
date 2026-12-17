@@ -93,7 +93,7 @@ kb --version
 ```
 
 **从源码装**（要用浏览器扩展、验收脚本、自带的测试，或者要装还没发版的改动时）：`git clone https://github.com/mumusds/pkbs ~/pkbs`，
-或者从仓库的 Releases 页下载源码包解压到 `~/pkbs`，然后在那个目录里同样建虚拟环境，把上面第三行换成 `pip install ".[all]"`。
+或者从仓库的 Releases 页下载那一版的“Source code (zip)”（解开是 `pkbs-<版本>/`，改名成 `~/pkbs`），然后在那个目录里同样建虚拟环境，把上面第三行换成 `pip install ".[all]"`。
 两种装法装出来的 `kb` 一样，后文的路径（`~/pkbs/.venv/bin/kb`）也一样。
 
 用了虚拟环境后，`kb` 命令在 `~/pkbs/.venv/bin/kb`。为了在任何终端里都能直接用，建一个链接：
@@ -111,11 +111,12 @@ pipx install "pkbs[all]"                      # 让 pipx 管理虚拟环境，kb
 ```
 
 ```bash
-cd ~/pkbs && pip wheel . -w dist --no-deps  # 打成一个安装包，拿到别的机器上 pip install "文件名[all]"
+pip download "pkbs[all]" -d pkbs-offline       # 把安装包和它的依赖都下到一个目录里，拿到不能上网的机器上：
+                                               # pip install --no-index --find-links pkbs-offline "pkbs[all]"
 ```
 
 这样装的话，后文服务文件里的 `~/pkbs/.venv/bin/kb` 要换成 `which kb` 查到的实际路径。
-按包名装的没有源码目录。源码有这些用处：浏览器扩展从 `~/pkbs/extension` 加载（5.3；Firefox 可以从商店装），`~/pkbs/scripts/` 里的验收和抽样脚本（8.0、10.1），以及运行自带的测试（第 8 节）。
+按包名装的没有源码目录。源码有这些用处：浏览器扩展从 `~/pkbs/extension` 加载（5.3 写了没有源码时怎么拿），`~/pkbs/scripts/` 里的验收和抽样脚本（8.0、10.1 写了怎么单独下载），以及运行自带的测试。
 
 ---
 
@@ -358,7 +359,7 @@ kb serve
 - **提醒的手机通知**：在 `kb.toml` 的 `[remind]` 里填一个推送地址（Bark、ntfy、企业微信机器人等），`kb serve` 到点请求它一次。
   中心机要能访问这个地址。不填就只在网页主页上提示。推送失败会过 1 分钟、5 分钟各再试一次；地址要填最终的那个，跳转不会跟。推送经过第三方，不想让它看到内容时设 `content = "hint"`。
 - **保险箱**：端到端加密，中心机只存密文。网页要通过 HTTPS 或 localhost 打开才能用（见第 4 节）；
-  查看内容要在浏览器扩展（5.3 节）或命令行里，命令行需要 PyNaCl（1.3 节装的 `.[all]` 已经带上；没有的话 `pip install ".[vault]"`）。
+  查看内容要在浏览器扩展（5.3 节）或命令行里，命令行需要 PyNaCl（1.3 节装的 `pkbs[all]` 已经带上；没有的话在装 kb 的那个虚拟环境里 `pip install "pkbs[vault]"`）。
   默认不允许在网页里输入主密码，原因和开关（`[vault] web_unlock`）见 README“保险箱”一节。
 
 到这里单机部署已经完成。只在这台电脑上用的话，跳到第 6 节接入 Agent；用上一阵之后记得做 7.1 的备份和 7.3 的评测集。
@@ -553,7 +554,13 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-发布包的 `dist/` 里有 `kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`（0.10.0 的发布包里是 0.3.12，0.9.0 的是 0.3.4，0.8.0 的是 0.3.3；`main` 上的版本以 `extension/manifest.base.json` 为准，`make ext` 打出来的就是它）；有源码的话 `~/pkbs/extension` 目录本身就是 Chromium 版。
+扩展不在 PyPI 的安装包里，要另外拿（0.10.0 对应的扩展是 0.3.12）：
+
+- **Firefox**：已经提交到 Firefox 的商店（addons.mozilla.org），上线之后在商店里搜“pkbs”安装，以后自动更新。还没上线、或者想用临时载入的，照下面拿源码。
+- **Chrome、Edge**：打开 <https://github.com/mumusds/pkbs/releases>，在那一版下面下载“Source code (zip)”，解压，里面的 `extension/` 目录就是 Chromium 版，直接加载它。Release 的附件里有 `kb-extension-chromium-<版本>.zip` 时，下载它解压也一样（0.10.1 起发版时自动挂上）。
+- 有源码的：`~/pkbs/extension` 目录本身就是 Chromium 版；`make ext` 打出两个浏览器的包，在 `dist/` 里。
+
+Firefox 的包和 Chromium 版只差清单文件（`manifest.json`）：临时载入要用 `make ext` 打出来的 `dist/kb-extension-firefox/`，或 Release 附件里的 `kb-extension-firefox-<版本>.zip`。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
    Firefox（140 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
@@ -696,7 +703,7 @@ kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz
 kb backup --verify ~/kb/backups/kb-backup-20261207-030000.tar.gz --vault
 ```
 
-它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能用这个主密码解开”或哪一条解不开，不显示内容。需要 PyNaCl：按 1.3 节装了 `.[all]` 的已经有，没有的话在程序目录里 `pip install ".[vault]"`。
+它在终端里问主密码（不显示，不能从参数或环境变量给），把包里每一条在内存里解开一遍，只告诉你“N 条都能用这个主密码解开”或哪一条解不开，不显示内容。需要 PyNaCl：按 1.3 节装了 `pkbs[all]` 的已经有，没有的话在装 kb 的那个虚拟环境里 `pip install "pkbs[vault]"`。
 
 `--no-verify` 跳过验证。验证不等于恢复演练：下面的“恢复”至少照做一次。
 
@@ -787,15 +794,15 @@ kb trash empty --older-than 7     # 清掉删除超过 7 天的（会先列出�
 KB_CONFIG=/home/你的用户名/kb/kb.toml
 PATH=/home/你的用户名/.local/bin:/usr/local/bin:/usr/bin:/bin
 
-30 3 * * 1  . $HOME/.config/pkbs/env; kb refresh              >> $HOME/kb/.kb/cron.log 2>&1
-40 3 1 * *  . $HOME/.config/pkbs/env; kb refresh --type web   >> $HOME/kb/.kb/cron.log 2>&1
-50 3 * * 0  kb backup                                             >> $HOME/kb/.kb/cron.log 2>&1
+30 3 * * 1  set -a; . $HOME/.config/pkbs/env; set +a; kb refresh              >> $HOME/kb/.kb/cron.log 2>&1
+40 3 1 * *  set -a; . $HOME/.config/pkbs/env; set +a; kb refresh --type web   >> $HOME/kb/.kb/cron.log 2>&1
+50 3 * * 0  kb backup                                                             >> $HOME/kb/.kb/cron.log 2>&1
 ```
 
-以前用 `scripts/kb_sync.sh` 做定时同步的：这个脚本在 0.10.0 之后删掉了。没有常开 `kb serve` 的机器上，换成一行 `. $HOME/.config/pkbs/env; cd $HOME/kb && kb sync`；检索评测的门禁用 `kb eval --min-mrr 0.6`（7.3 节）。密钥文件只认 `~/.config/pkbs/env`，还放在 0.6.0 及以前那个旧位置的搬过来。
+以前用 `scripts/kb_sync.sh` 做定时同步的：这个脚本在 0.10.0 之后删掉了。没有常开 `kb serve` 的机器上，换成一行 `set -a; . $HOME/.config/pkbs/env; set +a; cd $HOME/kb && kb sync`；检索评测的门禁用 `kb eval --min-mrr 0.6`（7.3 节）。密钥文件只认 `~/.config/pkbs/env`，还放在 0.6.0 及以前那个旧位置的搬过来。
 
-`kb refresh` 要调用模型和 GitHub 接口，所以先加载密钥文件；密钥文件如果是按 2.3 节的格式写的（没有 `export`），
-把那一段换成 `set -a; . $HOME/.config/pkbs/env; set +a;`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
+`kb refresh` 要调用模型和 GitHub 接口，所以先加载密钥文件。密钥文件按 2.3 节的格式每行是“名字=值”、不带 `export`，
+所以要用 `set -a` 包起来，读到的变量才会传给 `kb`。已经在 `[backup]` 里设了 `every_days` 的，不用再加备份那一行。
 这些命令和 `kb serve` 同时运行没有问题，会自动排队。
 
 ### 7.3 查询统计和检索评测
@@ -852,6 +859,7 @@ kb backup                          # 先备份
 sudo systemctl stop kb
 cd ~/pkbs && . .venv/bin/activate && pip install -U "pkbs[all]"
 # 从源码装的：先 git pull（或用新的源码包替换 ~/pkbs，保留 .venv），再 pip install ".[all]"
+# pipx 装的：pipx upgrade pkbs
 npm update -g @tobilu/qmd
 cd ~/kb && kb doctor && sudo systemctl start kb
 ```
@@ -1027,7 +1035,9 @@ sudo systemctl start kb
 
 ### 7.4b 把程序目录放进 Git
 
-程序目录（`~/pkbs`，不是知识库目录 `~/kb`）建议放进一个**私有** Git 仓库：升级、回退、自己改代码都有据可查。
+**只对从源码装、并且打算自己改代码的有意义。** 按包名装的跳过这一节（`~/pkbs` 里只有虚拟环境，别把它放进 Git）：升级是 `pip install -U`，回退是 `pip install "pkbs==<旧版本>"`。用 `git clone` 拿的源码本来就在 Git 里，也不用做。
+
+从源码包解压出来的程序目录（`~/pkbs`，不是知识库目录 `~/kb`）可以放进一个**私有** Git 仓库：升级、回退、自己改代码都有据可查。
 
 ```bash
 cd ~/pkbs && git init && git add -A && git commit -m "pkbs 基线"
@@ -1067,6 +1077,16 @@ cd ~/pkbs && . .venv/bin/activate
 python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 ```
 
+按包名装的没有 `scripts/` 目录。这个脚本只有一个文件、只用标准库，单独下下来用装了 kb 的那个 Python 跑就行：
+
+```bash
+cd ~/pkbs && curl -fsSLO https://raw.githubusercontent.com/mumusds/pkbs/main/scripts/acceptance.py
+```
+
+```bash
+~/pkbs/.venv/bin/python acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
+```
+
 - **不碰你的知识库**：它另建一个临时目录，自带几篇样本，跑完就删。索引也建在临时目录里，不动全局的 QMD 索引。
 - `--config` 指你的 `kb.toml`，只读其中的 `[llm.external]` 和 `[remind]`：用你配的模型把样本清洗、分类一遍，往你配的推送地址发一条“测试推送”。密钥所在的环境变量要先设好（和平时运行 `kb` 一样，比如 `set -a; . ~/.config/pkbs/env; set +a`）。不带 `--config` 就只做不需要模型的部分。
 - 它依次做十四件事：环境、新建知识库、不调用模型入库（代码块逐字符核对）、模型入库、带密码的内容被拦下、备忘和网址、流程卡和索引、关键词查找、语义检索、浏览类命令（相关、回顾、排行、标签）、起服务走一遍 HTTP、备份验证恢复、提醒和推送、体检。
@@ -1090,7 +1110,7 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 - [ ] `kb doctor` 显示了重排序的状态（启用，或因太慢而关闭）
 - [ ] `kb refresh --type web --limit 3` 能跑完并给出结果统计
 - [ ] 用了一两周后：`kb stats` 有数据，`kb eval suggest --write` 攒出了样例，`kb eval` 能跑出一份基线
-- [ ] 在 `~/pkbs` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，0.7.0 是 723 项，0.8.0 是 1032 项，0.9.0 是 1136 项，0.10.0 是 1505 项，其中 97 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
+- [ ] （从源码装的才有）在 `~/pkbs` 下运行 `python3 -m unittest discover -s tests` 全部通过（0.3.0 是 98 项，0.4.0 是 307 项，0.5.0 是 539 项，0.6.0 是 688 项，0.7.0 是 723 项，0.8.0 是 1032 项，0.9.0 是 1136 项，0.10.0 是 1505 项，其中 97 项浏览器测试要设 `KB_E2E=1` 并装了 Node 的 Playwright 才跑，否则跳过；没装 PyNaCl 或 Node 时保险箱的几项也会跳过）
 - [ ] `systemctl status kb` 正常，重启机器后服务自动起来
 - [ ] 另一台设备能用自己的令牌登录网页；吊销该令牌后立刻失效
 - [ ] 从公网直接访问 `http://<服务器地址>:8765` 打不开
@@ -1168,8 +1188,8 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
   是用本机一个自签名证书的转发脚本测的）；Argon2id 在低内存手机浏览器上的表现（只有打开 `web_unlock` 才会在手机上用到）
 - 真实的浏览器书签导出文件、整个文件夹的上传
 - 0.9.0 新增的部分（按先后排好的做法在 `docs/14-VERIFY.md`）：
-  - 发布到 PyPI：可信发布这条链一次都没有真的跑过（11.1）
-  - Firefox：扩展没有在真实的 Firefox 里装过，没有向商店提交过（11.2）
+  - 发布到 PyPI：2026-12-15 发 0.10.0 时跑通了（11.1）
+  - Firefox：0.3.12 在 2026-12-15 提交了商店；开发环境里仍然没有在真实的 Firefox 里装过（11.2）
   - 后台“标签”页的疑似重复翻页、全部合并的进度、全部标签多选：只用造出来的库在无头 Chromium 里点过
   - `kb doctor --fix`：只在 Linux 上、临时的库上试过，没有在真实的旧库上跑过
   - 两万篇时的耗时：只在造出来的库上量过。在自己的机器上 `make bench`
@@ -1228,8 +1248,11 @@ python3 scripts/acceptance.py --config ~/kb/kb.toml --out ~/pkbs-accept.md
 这件事只有你能做：要用真实的库，由人来判断。在中心机上：
 
 ```bash
-cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
+cd ~/kb && ~/pkbs/.venv/bin/python ~/pkbs/scripts/quality_sample.py
 ```
+
+要用装了 kb 的那个 Python（上面是 1.3 节的虚拟环境）。按包名装的没有这个脚本，先单独下下来：
+`curl -fsSLo ~/pkbs/quality_sample.py https://raw.githubusercontent.com/mumusds/pkbs/main/scripts/quality_sample.py`，再把上面的路径换成 `~/pkbs/quality_sample.py`。
 
 它从库里随机抽 20 篇，把每篇的“相关”（最多 5 条，带分数和理由）和最近 4 周回顾会挑出来的旧收藏写进 `./quality-sample.md`，每行前面有勾选位。
 只读：不改文档、不调用模型、不联网、不需要 `qmd`。默认不含私密文档（要含加 `--private`）。换一批加 `--seed 2`，多抽加 `-n 50`。
@@ -1268,7 +1291,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
    | Environment name | `pypi` |
 
    在 TestPyPI 上同样登记一遍，最后一栏填 `testpypi`。
-   “待定”不占名字：别人抢先传了一个叫 `pkbs` 的包，这条登记就作废。2026-12-11 查的时候两边都还没有这个名字。
+   “待定”不占名字，第一次传上去才占住。**这三步 2026-12-15 已经做完**（0.10.0 传上去了，`pkbs` 这个名字在两边都归主人的账号），留在这里作记录；以后发版只做下面的“每次发布”。
 3. 在 GitHub 仓库的 Settings → Environments 里建两个环境，名字是 `pypi` 和 `testpypi`（要和上面填的一样）。想多一道保险，就给 `pypi` 加上 Required reviewers：上传之前要你点一下同意。
 
 **每次发布**
@@ -1303,11 +1326,7 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 
 **许可证定了**（2026-12-15）：AGPL 第 3 版，`pyproject.toml` 里是 `license = "AGPL-3.0-or-later"`，全文在仓库根目录的 `LICENSE`，两个包里都带着。
 
-**还没做的一件事**
-
-- 文档里的装法。包传上去之前，README 和这份文档里都是“从源码目录装”。第一次正式传上去之后告诉开发的 Agent 一声“传上去了”，它会把安装一节改成按包名装（`docs/10-WORKPACKAGES.md` 的 T70 里写了要改哪几处）。
-
-**没有验证过的**：可信发布这条链（登记、OIDC、上传）在这个仓库上一次都没有真的跑过；PyPI 上的页面实际长什么样也没看过。打包、检查、从两个包安装是测过的。
+**验证过的和没验证的**：可信发布这条链（登记、OIDC、上传）2026-12-15 发 0.10.0 时跑通过，TestPyPI 和 PyPI 各一次；之后从 PyPI 在全新的环境里装过，版本号和许可证都对。PyPI 的项目页实际长什么样，开发环境里没看过。
 
 
 ### 11.2 Firefox 扩展上架
@@ -1323,6 +1342,8 @@ cd ~/kb && python3 ~/pkbs/scripts/quality_sample.py
 | 第三方库的来源 | `extension/SOURCES.md` |
 
 **先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.ai`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
+
+**现状（2026-12-15）**：0.3.12 已经提交到商店（在商店里列出），截图和源码包都传了。ID 从此不能改；0.3.12 这个版本号不能再传，下一次至少 0.3.13。下面第一到第四步是第一次提交时的做法，留作记录；以后只做最后的“以后发新版本”。
 
 **第一步：在真实的 Firefox 里走一遍（提交之前）**
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -95,7 +96,7 @@ def smoke(wheel: Path) -> None:
         print("冒烟测试通过：全新环境里安装、初始化、入库都正常，代码块原样保留")
 
 
-SDIST_NEEDS = ("pyproject.toml", "LICENSE", "README.md", "README.pypi.md", "MANIFEST.in", "kb/__main__.py", "kb/web/app.js", "kb/templates/kb.toml",
+SDIST_NEEDS = ("pyproject.toml", "LICENSE", ".gitignore", ".github/workflows/ci.yml", "README.md", "README.pypi.md", "MANIFEST.in", "kb/__main__.py", "kb/web/app.js", "kb/templates/kb.toml",
                "docs/DEPLOY.md", "design/tokens.css", "scripts/build_release.py", "extension/lib.js", "tests/support.py",
                "tests/vectors/srcset.json", "tests/e2e/home.js")
 SDIST_BANS = ("__pycache__", "_out", ".kb", ".qmd", "node_modules", ".git")      # 路径里任何一段是这些的
@@ -143,6 +144,12 @@ def pypi(isolated: bool = True, out: Path | None = None, check: bool = True, ins
     if install:
         smoke(wheel)
         smoke(sdist)
+    # 包名里的版本号（来自 pyproject.toml）和 kb --version 报的（kb/__init__.py）要是同一个（T95）：
+    # 发布流程不跑测试，__init__ 忘了改的话传上去的包会报旧版本号，而 PyPI 上的文件不能替换
+    want = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    got = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "kb" / "__init__.py").read_text(encoding="utf-8")).group(1)
+    if want != got or f"-{want}" not in wheel.name:
+        sys.exit(f"[错误] 版本号对不上：pyproject.toml 是 {want}，kb/__init__.py 是 {got}，安装包是 {wheel.name}")
     print(f"已生成 {out}/ 下的 {sdist.name} 和 {wheel.name}。没有上传：上传的步骤见 docs/DEPLOY.md“发布（给维护者）”")
     return sdist, wheel
 

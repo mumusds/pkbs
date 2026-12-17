@@ -13,7 +13,7 @@ The interface is in Simplified Chinese. The labels you need are quoted below wit
 ```
 python3 -m venv kbtest
 . kbtest/bin/activate
-pip install "git+https://github.com/mumusds/pkbs" pynacl
+pip install "pkbs[vault]"
 kb init kbtest-lib --no-qmd
 cd kbtest-lib
 kb token add reviewer --scope write
@@ -64,4 +64,4 @@ Saving the full text of a page ("文章" mode, the default in the popup) is proc
 - 这是连自己搭的服务用的扩展，没有公共的服务和测试账号；上面七条命令在五分钟里起一个测试用的中心机。**这七条命令在一个全新的虚拟环境里实际走过**（从本地源码装，等价于从 GitHub 装），令牌、收藏网址、保险箱的接口都通。
 - 不配模型时：收藏网址（关掉“生成简介和标签”）、右键收藏链接、保险箱都能用。存整页（“文章”）要服务器上配了模型，没配时服务器直接说“没有外部模型的密钥”、不向任何接口发东西（T73）——这是预期的，写明了。
 - 权限和数据声明各是干什么的；`sodium.js` 的来源；源码包和 `BUILD.md`；已知的警告。
-- 包传到 PyPI 之后，安装那一行可以改成按包名装、带 `vault` 这一组依赖的写法（T70 的第二半一起改）。
+- 安装那一行是按包名从 PyPI 装（T95 改的；2026-12-15 提交 0.3.12 时贴的还是从 GitHub 装的那一行，下次传新版本时贴这份新的）。

@@ -11,10 +11,13 @@
 
 ```bash
 npm install -g @tobilu/qmd          # 需要 Node 22 以上
-pip install "pkbs[all]"             # 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库和保险箱用的加密库
+pipx install "pkbs[all]"            # 需要 Python 3.11 以上；[all] 包含网页、PDF、Word 的转换库和保险箱用的加密库
 ```
 
-包在 PyPI 上：<https://pypi.org/project/pkbs/>（0.10.0 起）。升级：`pip install -U "pkbs[all]"`。
+没有 `pipx` 的话自己建一个虚拟环境：`python3 -m venv ~/pkbs/.venv && ~/pkbs/.venv/bin/pip install "pkbs[all]"`，命令在 `~/pkbs/.venv/bin/kb`。
+不建议直接用系统的 `pip`：新一些的 Debian、Ubuntu 和 Homebrew 的 Python 会拒绝（`externally-managed-environment`）。
+
+包在 PyPI 上：<https://pypi.org/project/pkbs/>（0.10.0 起）。升级：`pipx upgrade pkbs`，或在那个虚拟环境里 `pip install -U "pkbs[all]"`。
 从源码装也行：`git clone https://github.com/mumusds/pkbs && cd pkbs && pip install ".[all]"`。浏览器扩展、验收脚本、自带的测试在源码里，PyPI 的安装包里没有。
 
 `kb init` 用到的模板（`kb.toml`、`AGENTS.md`、生成流程卡的脚本等）都在安装包里，所以普通安装、`pipx install`、
@@ -393,7 +396,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 
 [AGPL-3.0](LICENSE)（GNU Affero General Public License 第 3 版，或者你愿意的话任何以后的版本；SPDX 写法 `AGPL-3.0-or-later`）。Copyright (C) 2026 pkbs。
 你可以用、改、再分发；改过之后分发出去，或者架成服务给别人通过网络用，要按同样的许可证公开你改过的源码。
-包里带的第三方库各有各的许可证，见 `extension/SOURCES.md`。
+包里带的第三方库各有各的许可证：网页和扩展里的 `sodium.js`（libsodium.js）是 ISC 许可，来源见 `extension/SOURCES.md`。
 
 ## 目录
 

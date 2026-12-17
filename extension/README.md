@@ -3,8 +3,9 @@
 把当前页面、选中的文字、链接或图片发给你自己的 `kb serve`。页面内容取自浏览器里已经渲染好的页面，
 所以需要登录才能看的页面、靠脚本渲染的页面也能保存。
 
-扩展有两个包，源码是同一份，只有清单不同。发布包里是 `kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`；
-从源码生成：`python3 scripts/build_extension.py`（输出到 `dist/`）。
+扩展有两个包，源码是同一份，只有清单不同：`kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`。
+它们不在 PyPI 的安装包里。拿法：仓库 Releases 页（<https://github.com/mumusds/pkbs/releases>）那一版的附件；附件里没有时下载“Source code (zip)”，解开后这个 `extension` 目录就是 Chromium 版；
+或者从源码生成：`python3 scripts/build_extension.py`（输出到 `dist/`）。Firefox 版已经提交到 Firefox 的商店，上线后可以直接从商店装。
 
 ## 安装（Chrome、Edge 等 Chromium 浏览器）
 

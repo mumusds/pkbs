@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 import zipfile
@@ -456,7 +457,7 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
             md = pymupdf4llm.to_markdown(str(path), show_progress=False)
     except ImportError:
         if not shutil.which("pdftotext"):
-            raise RuntimeError("处理 PDF 需要安装 pymupdf4llm（pip install pymupdf4llm）或系统命令 pdftotext")
+            raise RuntimeError(f'处理 PDF 需要安装 pymupdf4llm（{sys.executable or "python3"} -m pip install "pkbs[pdf]"）或系统命令 pdftotext')
         md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode(
             "utf-8", errors="replace")
         pages = md.count("\f") or 1
