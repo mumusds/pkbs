@@ -1,6 +1,6 @@
 # pkbs：个人知识库（QMD + kb）
 
-> 名字是 **pkbs**（personal knowledge base system，域名暂定 pkbs.ai），0.7.0 起包名也叫 `pkbs`（以前是 `agent-kb`）。命令行仍然是 `kb`，配置文件仍然是 `kb.toml`，数据目录仍然是 `.kb/`。标志和用法见 `design/SPEC.md` 第 0 节。
+> 名字是 **pkbs**（personal knowledge base system，域名 pkbs.ai），0.7.0 起包名也叫 `pkbs`（以前是 `agent-kb`）。命令行仍然是 `kb`，配置文件仍然是 `kb.toml`，数据目录仍然是 `.kb/`。标志和用法见 `design/SPEC.md` 第 0 节。
 
 网页、文本、PDF、Word、图片入库后统一转成 Markdown，由模型清洗、分类、归档，
 再由 QMD 建索引，供 Claude Code、Codex CLI、Pi Agent 等检索：通过 `AGENTS.md` 里的规则调用 `kb` 命令，或通过 MCP。
@@ -181,7 +181,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 12 分钟（1559 项，其中 97 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 12 分钟（1562 项，其中 97 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -430,6 +430,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 敏感扫描认 `SECRET_KEY`、`private_key` 这一族。
   - 提醒：改掉上一轮引入的两处问题（“每周五日常备份”被拒、“3点整理报销单”丢字）；“2月30日”这类日历上没有的日子会明说。
   - 恢复备份中途磁盘满，不再把原来的好文件截成半个；检索目录是空的时候 `kb publish` 不再清空镜像。
+  - 直接改过库里文件的文档，网页更新时盖之前留一版（`versions/` 下），不再悄悄丢掉你加的批注。
   - 网页：后台最后一页处理空了退到前一页；手机上长网址不撑破页面；打开页面时连不上服务器会说，不再只剩一个登录按钮。
 
 ## 0.10.0 发版说明（2026-12-15）

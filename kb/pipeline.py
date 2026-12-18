@@ -902,7 +902,21 @@ def inherit(cfg: Config, existing: Any, meta: dict[str, Any], opts: Options, tag
         kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])
         reasons.append("这篇文档的正文你手动改过；这次重新处理用新内容替换了它，你改的那一版存在 "
                        + kept.relative_to(cfg.root).as_posix())
+    elif old_meta.get("content_sha256") != sha and _touched_by_hand(cfg, existing):
+        # 不经网页、直接改了库里的文件（加批注、改错字）：没有 edited_at，以前内容一更新就直接盖掉，不留底（T96）
+        kept = save_version(cfg, item_id, cfg.root / existing["doc_path"])
+        reasons.append("这篇文档的文件在入库之后改过；这次用新内容替换了它，替换之前的那一版存在 "
+                       + kept.relative_to(cfg.root).as_posix())
     return reasons
+
+
+def _touched_by_hand(cfg: Config, row: Any) -> bool:
+    """文档文件比状态库里这一条的更新时间晚了一分钟以上：多半是有人直接改过文件。
+    程序自己只改头部的几处（标链接失效）也会这样；那时多存一版，没有坏处。"""
+    try:
+        return (cfg.root / row["doc_path"]).stat().st_mtime > float(row["updated_at"] or 0) + 60
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 DENIED_PRIVATE = "这是私密文档，当前令牌没有私密权限"

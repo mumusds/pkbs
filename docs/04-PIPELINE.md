@@ -446,7 +446,7 @@
 - `collections` 取新旧并集；`note` 用 `merge_note` 合并（按 `；` 拆开去重）。
 - 标签按 6.6 的规则：旧文档 `tags_by: user` 的原样沿用（只追加这次新出现的清单主题），`tags_by`、`tags_at` 跟着沿用；否则旧的 `user_tags` 和旧 `collections`（随手起的清单名除外）接着算用户标签，排在模型这次的标签前面。
 - `revisions` 沿用；图片这次没带来源页面时沿用旧的 `origin_url`、`origin_title`。旧文档有 `edited_at`（人改过正文）时，先把它整篇存进 `versions/` 再覆盖（4.3）。
-- 其余字段全部按这次的结果重写。用户之前手改的标题、正文都会被覆盖，除非调用方通过 `Options` 传回来。`refresh.check_one` 传了分类、标题、私密、`force=True`，直连抓到的网页还放进 `prefetched`（不再抓第二次）；`trust` 只在没人改过正文时沿用；不传标签。
+- 其余字段全部按这次的结果重写。用户之前手改的标题、正文都会被覆盖，除非调用方通过 `Options` 传回来；盖之前留一版在 `versions/<id>/`：网页上改过正文的（有 `edited_at`，T6），和直接改了库里的文件的（文件比状态库的更新时间晚一分钟以上，T96）。`refresh.check_one` 传了分类、标题、私密、`force=True`，直连抓到的网页还放进 `prefetched`（不再抓第二次）；`trust` 只在没人改过正文时沿用；不传标签。
 
 **状态库**（`store.upsert`）：`id, source_key, content_sha, kind, status, category, privacy, title, doc_path, reasons（全部原因用 ； 连接）, simhash, checked_at（网址才有）`。
 

@@ -336,3 +336,45 @@ class WebSourceTest(unittest.TestCase):
         self.assertIn("权限：${SCOPE[me.scope] || me.scope}", read("extension/options.js"))
         self.assertNotIn("It contacts no other host", notes)
         self.assertNotIn("不向你填的地址以外的任何地方发请求", read("extension/store/privacy.zh.md"))
+
+
+class HandEditedTest(KBCase):
+    """直接改了库里的文件（不经网页）：内容更新时盖之前留一版。"""
+    URL = "https://example.com/price"
+
+    def page(self, word):
+        return ("<html><head><title>说明书</title></head><body><article><h1>说明书</h1>"
+                + f"<p>这是一段讲{word}的正文，写得足够长，转换之后不会被当成没有内容。</p>" * 8 + "</article></body></html>").encode()
+
+    def add(self, word):
+        nofetch = mock.patch.object(pipeline.fetch, "fetch", side_effect=AssertionError("测试不许联网"))
+        with nofetch:
+            return process_source(self.cfg, self.store, self.URL, Options(prefetched=self.page(word), no_llm=True, category="dev", force=True))
+
+    def versions(self, item_id):
+        d = self.cfg.root / "versions" / item_id
+        return sorted(d.glob("*.md")) if d.is_dir() else list((self.cfg.root).rglob(f"versions/{item_id}/*.md"))
+
+    def test_hand_edit_is_kept_before_it_is_replaced(self):
+        first = self.add("安装")
+        p = self.root / first["path"]
+        p.write_text(p.read_text(encoding="utf-8") + "\n我的批注：这一步要先关电源。\n", encoding="utf-8")
+        import os
+        later = time.time() + 600
+        os.utime(p, (later, later))
+        second = self.add("保养")
+        self.assertEqual(second["status"], "archived")
+        kept = self.versions(first["id"])
+        self.assertEqual(len(kept), 1)
+        self.assertIn("我的批注", kept[0].read_text(encoding="utf-8"))
+        self.assertTrue(any("替换之前的那一版存在" in r for r in second.get("reasons") or []), second)
+
+    def test_untouched_file_leaves_no_version(self):
+        first = self.add("安装")
+        self.add("保养")
+        self.assertEqual(self.versions(first["id"]), [])
+
+
+class DecisionsTest(unittest.TestCase):
+    def test_domain_is_no_longer_tentative(self):
+        self.assertNotIn("暂定", read("README.md").split("\n", 4)[2])

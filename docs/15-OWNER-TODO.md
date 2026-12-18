@@ -199,7 +199,7 @@ git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0
 2. “Choose a tag”里应该已经是 `v0.10.0`。本机没推过这个标签时，它会显示“Create new tag: v0.10.0 on publish”，这时把旁边的 **Target** 保持在 `main`，并且先确认 `main` 最新的提交就是发版的那个（<https://github.com/mumusds/pkbs/commits/main> 最上面一条以“T92：发版 0.10.0”开头）。
 3. 标题填 `0.10.0`。
 4. 说明：把 `README.md` 里“0.10.0 发版说明”那一节的内容贴进去（Agent 发版时会写好）。
-5. 想把扩展的包也挂上：把 `make ext` 打出的 `dist/kb-extension-chromium-0.3.12.zip`、`dist/kb-extension-firefox-0.3.12.zip` 拖到附件区（文件名以 `dist/` 里实际的为准）。
+5. 附件不用自己传：发布之后 `publish.yml` 会把扩展的三个包打好挂上来（T95）；程序本身的压缩包不再另外挂（主人 2026-12-18 定的：包在 PyPI 上，源码包 GitHub 自带）。
 6. 点 **Publish release**。
 
 装了 `gh` 命令行的话，一条命令也行：
