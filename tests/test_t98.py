@@ -232,6 +232,23 @@ class MirrorPullTest(KBCase):
             self.assertEqual(mirror.maybe_pull(self.ccfg), "")
         again.assert_not_called()
 
+    def test_rows_of_excluded_categories_are_masked_in_the_mirror(self):
+        self.cfg["git"]["exclude_categories"] = ["reading"]
+        page = self.cfg.path("ready") / "_collections" / "list-abc123.md"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("# 收藏清单：甲\n\n- [公开的](https://a.example/1) — dev · 已入库 · `qmd://tech-kb/dev/a.md`\n"
+                        "- [不该出去的](https://b.example/2) — reading · 已入库 · `qmd://tech-kb/reading/b.md`；备注：悄悄话\n"
+                        "- [还没处理的](https://c.example/3) — 未处理\n", encoding="utf-8")
+        mirror.publish(self.cfg, self.store)
+        got = subprocess.run(["git", "show", "main:docs/_collections/list-abc123.md"], cwd=self.cfg["git"]["remote"],
+                             capture_output=True, text=True, encoding="utf-8").stdout
+        self.assertIn("[公开的](https://a.example/1)", got)
+        self.assertIn("[还没处理的](https://c.example/3)", got)
+        self.assertIn("这一条所在的分类不进镜像", got)
+        for leak in ("不该出去的", "b.example", "悄悄话", "reading/b.md"):
+            self.assertNotIn(leak, got)
+        self.assertIn("不该出去的", page.read_text(encoding="utf-8"))          # 中心机上的那一页不动
+
     def test_failed_index_update_is_remembered(self):
         self.old()
         with mock.patch.object(mirror, "ensure_index", lambda cfg: ""), \

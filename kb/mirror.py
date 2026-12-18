@@ -106,6 +106,33 @@ def _prepare_repo(cfg: Config) -> Path:
     return repo
 
 
+_ROW = re.compile(r"^- \[(?P<title>.*)\]\((?P<url>\S+?)\) — (?P<rest>.*)$")
+
+
+def _mask_rows(data: bytes, skip_cats: set[str], store: Any) -> bytes:
+    """清单索引页进镜像之前：落在不进镜像的分类里的条目，不露标题和网址（T98，主人 2026-12-18 定的）。
+    文档本身不出去，这一页以前却照常列着它们。中心机上的那一页不动，只改导出去的这一份。"""
+    try:
+        lines = data.decode("utf-8").split("\n")
+    except UnicodeDecodeError:
+        return data
+    from . import linklist
+    for i, line in enumerate(lines):
+        m = _ROW.match(line)
+        if not m:
+            continue
+        cat = m["rest"].split(" · ", 1)[0] if " · " in m["rest"] else ""
+        if cat not in skip_cats and store is not None:      # 还没入库的那几行上没写分类：问状态库
+            try:
+                r = store.by_key(linklist.source_key(m["url"]))
+            except Exception:
+                r = None
+            cat = (r["category"] or "") if r is not None else ""
+        if cat in skip_cats:
+            lines[i] = "- （这一条所在的分类不进镜像，不在此列出）"
+    return "\n".join(lines).encode("utf-8")
+
+
 def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]:
     """导出普通文档到镜像仓库，有变化就提交并推送。返回 {docs, changed, commit, pushed, message}。"""
     g = cfg["git"]
@@ -134,6 +161,8 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
             heads[rel] = h
         dest = out / rel
         data = src.read_bytes()
+        if rel.startswith("_collections/"):
+            data = _mask_rows(data, skip_cats, store)
         if not dest.is_file() or dest.read_bytes() != data:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
