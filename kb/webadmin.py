@@ -39,7 +39,7 @@ from . import trash
 from .manage import approve_item, edit_item, move_item, release_item, remove_item
 from .pipeline import read_frontmatter
 from .search import KBError
-from .store import status_label
+from .store import SEARCHABLE, status_label
 
 ITEM_KEYS = ("id", "status", "title", "category", "privacy", "kind", "source_key", "doc_path", "reasons", "error",
              "added_at", "updated_at")
@@ -271,8 +271,8 @@ def bulk(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
                 elif act == "remove":
                     res = remove_item(app.cfg, app.store, i, purge=bool(body.get("purge")), by=who["name"])
                     trashed += [i] if res.get("trashed") else []
-                    need_sync = need_sync or res["was"] == "archived"
-                    need_reindex = need_reindex or res["was"] == "archived"
+                    need_sync = need_sync or res["was"] in SEARCHABLE
+                    need_reindex = need_reindex or res["was"] in SEARCHABLE
                 else:
                     res = move_item(app.cfg, app.store, i, category)
                     need_sync = need_reindex = True
@@ -387,6 +387,9 @@ def retry_item(app: Any, who: dict[str, Any], item_id: str) -> dict[str, Any]:
     src = key[5:] if key.startswith("file:") else key
     if key.startswith("file:") and not Path(src).is_file():
         raise KBError("原文件已经不在了，无法重试；请重新提交", 409)
+    job = app.store.queue_waiting("add", src)        # 这一篇已经排着重试了：不再排一个，免得调两遍模型（T98）
+    if job:
+        return {"job": job}
     job = __import__("uuid").uuid4().hex[:12]
     opts = {"private": tagmod.private_doc(app.cfg, app.store, row=r), "force": True}     # 只在文档头部标了私密的也算（T89）
     app.store.queue_add(job, "add", src, Path(src).name if key.startswith("file:") else src,
@@ -769,14 +772,15 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
                 elif parts[2] == "move":
                     res = move_item(app.cfg, app.store, parts[1], str(body.get("category") or ""),
                                     make_public=bool(body.get("make_public")))
-                    _reindex(app)
                 else:
                     tags = body.get("tags")
                     if isinstance(tags, str):
                         tags = re.split(r"[,，]", tags)
                     res = edit_item(app.cfg, app.store, parts[1], title=body.get("title"), note=body.get("note"),
                                     tags=tags)
-            if res.get("status") == "archived":
+            if parts[2] == "move":
+                _reindex(app)                     # 在写入锁外面（T98）
+            if res.get("status") in SEARCHABLE:
                 app.schedule_sync()
             keep = ("id", "status", "message", "category", "privacy", "title", "reasons", "trashed")
             return {k: res[k] for k in keep if res.get(k) is not None}
@@ -793,8 +797,8 @@ def route(app: Any, who: dict[str, Any], method: str, path: str, q: dict[str, st
     if parts[0] == "items" and len(parts) == 2 and method == "DELETE":
         with app.writing():
             res = remove_item(app.cfg, app.store, parts[1], purge=q.get("purge") in ("1", "true"), by=who["name"])
-            _reindex(app)
-        if res["was"] == "archived":
+        _reindex(app)
+        if res["was"] in SEARCHABLE:
             app.schedule_sync()               # 同步时会清掉残留并更新镜像
         return {"id": res["id"], "status": res["status"], "message": res["message"], "trashed": res["trashed"]}
     if parts[0] == "trash":

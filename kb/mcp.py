@@ -158,12 +158,14 @@ def _call(backend: Backend, name: str, a: dict[str, Any]) -> str:
                            deep=_bool(a, "deep"), n=_int(a, "n", 5), private=private,
                            **({"tag": tags[0] if len(tags) == 1 else tags} if tags else {}),
                            **({"tag_any": tag_any} if tag_any else {}), **({"tag_not": tag_not} if tag_not else {}))
-        return _words(search.format_results(res))
+        return _words(search.format_results(res) + ("\n" + res["mirror_note"] if res.get("mirror_note") else ""))
     if name == "kb_read":
         ref = _text(a, "ref")
         if not ref:
             raise KBError("ref 不能为空")
         start = _int(a, "start", None)
+        if start is not None and start < 1:
+            raise KBError("start 从 1 开始")
         count = min(_int(a, "count", 80), 400)
         res = backend.read(ref=ref, start=start, count=count if start else None, raw=_bool(a, "raw"), private=private)
         if res["start"] > res["total"]:
@@ -243,7 +245,16 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
     """本机的实现：和命令行的 kb find / kb read / kb topics 走同一条路。"""
     from . import client
     from .config import Config
-    state = {"cfg": cfg}
+    state: dict[str, Any] = {"cfg": cfg}
+
+    def sig() -> int:
+        try:
+            return (cfg.root / Path(cfg["mirror"].get("dir") or "mirror") / "mirror.json").stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    if cfg.mirror:          # 现在就记下：第一次查找顺手拉到新清单时也要重读（以前第一次只记不读，整个进程用旧清单，T98）
+        state["sig"] = sig()
 
     def hub(private: bool) -> bool:
         if not cfg.mirror:
@@ -257,14 +268,10 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
         别的进程拉的、只改了标签和备注的那几次都看不到，新文档按 ID 读不到。"""
         if not cfg.mirror:
             return
-        try:
-            sig = (cfg.root / Path(cfg["mirror"].get("dir") or "mirror") / "mirror.json").stat().st_mtime_ns
-        except OSError:
-            sig = 0
-        if sig != state.get("sig"):
-            if "sig" in state:
-                state["cfg"] = Config(cfg.file)
-            state["sig"] = sig
+        now = sig()
+        if now != state.get("sig"):
+            state["cfg"] = Config(cfg.file)
+            state["sig"] = now
 
     def find(query: str, category: str | None, type: str | None, deep: bool, n: int, private: bool,
              tag: str | list[str] | None = None, tag_any: list[str] | None = None, tag_not: list[str] | None = None) -> dict:
@@ -273,8 +280,13 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
                                tag_any=tag_any, tag_not=tag_not)
         if cfg.mirror:
             from . import mirror
-            mirror.maybe_pull(cfg)
+            note = mirror.maybe_pull(cfg)
             fresh()
+            res = search.find(state["cfg"], query, category=category, source_type=type, n=n, deep=deep, private=private,
+                              device="mcp", tag=tag, store=store, tag_any=tag_any, tag_not=tag_not)
+            if note:                       # “镜像没能更新，正在用 N 小时前的副本”：Agent 也该知道
+                res["mirror_note"] = note
+            return res
         return search.find(state["cfg"], query, category=category, source_type=type, n=n, deep=deep, private=private,
                            device="mcp", tag=tag, store=store, tag_any=tag_any, tag_not=tag_not)
 

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import ipaddress
 import json
 import re
@@ -188,7 +189,8 @@ class LLM:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise RuntimeError(f"[{self.name}] HTTP {e.code}: {err[:200]}") from e
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError) as e:
+            # 对方中途断开（RemoteDisconnected、IncompleteRead、连接重置）不是 URLError：一样重试、一样包成中文（T98）
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, ConnectionError, json.JSONDecodeError, KeyError, IndexError) as e:
                 if attempt < self.retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue

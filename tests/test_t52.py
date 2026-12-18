@@ -75,9 +75,10 @@ def near_by_scan(index, name):
     """T52 之前“只用一次”的建议：和每个用过不止一次的标签比两字片段。"""
     t = index.tags[index.key(name)]
     mine = T._bigrams(t.key)
-    if not mine:
+    if not mine or (t.key.isascii() and len(t.key) < 5):          # T98：短的英文标签不给建议
         return ""
-    close = [o for o in index.tags.values() if o.key != t.key and o.count > 1 and len(mine & T._bigrams(o.key)) / len(mine) >= 0.5]
+    close = [o for o in index.tags.values() if o.key != t.key and o.count > 1 and len(mine & T._bigrams(o.key)) / len(mine) >= 0.5
+             and 2 * len(mine & T._bigrams(o.key)) / (len(mine) + len(T._bigrams(o.key))) >= 0.5]       # T98：对方也得有一半像我
     return sorted(close, key=lambda o: (-o.count, o.name))[0].name if close else ""
 
 
@@ -101,7 +102,7 @@ class SameAsPairwise(unittest.TestCase):
         for s in res["singletons"]:
             self.assertEqual(s["suggest"], near_by_scan(idx, s["name"]), s["name"])
             with_suggest += bool(s["suggest"])
-        self.assertGreater(with_suggest, 30)
+        self.assertGreater(with_suggest, 10)
 
     def test_candidate_pairs_cover_every_close_pair(self):
         keys = [k for k in make_index(1500, 9).tags if len(k) >= 3]

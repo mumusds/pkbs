@@ -5,6 +5,8 @@ import base64
 import json
 import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +19,12 @@ from .search import KBError
 
 
 IDEM_PATHS = ("/v1/add", "/v1/reminders", "/v1/vault/items")
+_sleep = time.sleep
+
+
+def _cut_off(e: BaseException) -> bool:
+    why = getattr(e, "reason", e)
+    return isinstance(why, (BrokenPipeError, ConnectionResetError)) or isinstance(e, (BrokenPipeError, ConnectionResetError))
 
 
 class _SameHost(urllib.request.HTTPRedirectHandler):
@@ -38,6 +46,8 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
     token = os.environ.get(rc.get("token_env") or "KB_TOKEN", "")
     if not token:
         raise KBError(f"没有令牌：把中心机生成的令牌放进环境变量 {rc.get('token_env') or 'KB_TOKEN'}", 401)
+    if not cfg.remote.startswith(("http://", "https://")):
+        raise KBError(f"kb.toml 里 [remote] 的 url 要以 http:// 或 https:// 开头（现在是 {cfg.remote}）")
     url = cfg.remote + path
     if query:
         url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v not in (None, "", False)})
@@ -46,8 +56,9 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
     idem = method == "POST" and path in IDEM_PATHS
     if idem:                       # 带一个键：下面超时后重发，中心机不会做两遍（04 的 10.9）
         headers["Idempotency-Key"] = uuid.uuid4().hex
+    attempt = waited = 0
     try:
-        for attempt in (0, 1):
+        while True:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             try:
                 with _opener.open(req, timeout=float(rc.get("timeout", 120))) as resp:
@@ -57,16 +68,33 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
                 except ValueError:              # 回了 200 却不是 JSON：多半是中心机前面的代理给的登录页、错误页
                     raise KBError(f"{cfg.remote} 回的不是知识库的响应（多半是前面的代理给的登录页或错误页）。"
                                   "检查 kb.toml 里 [remote] 的地址", 502) from None
-            except urllib.error.HTTPError:
-                raise
-            except (urllib.error.URLError, TimeoutError, OSError):
+            except urllib.error.HTTPError as e:
+                if e.code != 429 or waited >= 2:
+                    raise
+                # 撞上每分钟的限速（一个大目录一文件一请求时常见）：照中心机说的等一会儿再发，最多两回（T98）
+                try:
+                    wait = int(e.headers.get("Retry-After") or 5)
+                except ValueError:
+                    wait = 5
+                waited += 1
+                wait = min(60, max(1, wait))
+                print(f"  中心机限速，等 {wait} 秒…", file=sys.stderr)
+                _sleep(wait)
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                # 发到一半被对方断开：中心机不读完就回了 413/401。重发一遍只是再传一次大文件
+                if _cut_off(e) and len(data or b"") > 256 * 1024:
+                    raise KBError(f"中心机 {cfg.remote} 没收完就断开了连接：多半是文件超过了中心机的上传上限"
+                                  "（kb.toml 里 [serve] 的 max_upload_mb），或令牌不对", 413) from None
                 if not idem or attempt:
                     raise
+                attempt += 1
     except urllib.error.HTTPError as e:
         try:
             msg = json.loads(e.read()).get("error") or f"HTTP {e.code}"
         except Exception:
             msg = f"HTTP {e.code}"
+            if e.code in (502, 503, 504):       # 代理自己的错误页：代理在，后面的 kb serve 没应答
+                msg += "（中心机前面的代理在，kb serve 多半没在运行）"
         raise KBError(f"中心机：{msg}", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         why = getattr(e, "reason", e)

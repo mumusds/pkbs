@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import sys
 import threading
 from typing import Any
 
@@ -20,6 +21,7 @@ KEEP_DAYS = 90
 ROUTES = ("external", "local")
 QUOTA_PREFIX = "quota: "
 _lock = threading.Lock()
+_warned = False
 
 
 class QuotaExceeded(RuntimeError):
@@ -76,8 +78,11 @@ def record(store: Store, route: str, usage: dict[str, Any] | None = None, calls:
             return json.dumps({d: v for d, v in data.items() if d >= oldest}, ensure_ascii=False)
         with _lock:                       # 同一进程里的线程先排队；别的进程（kb sync 和 kb serve）靠事务（T55）
             store.meta_update(KEY, add)
-    except Exception:
-        pass
+    except Exception as e:                # 不抛，但要说一声：记不上账的这段时间每日上限是不准的（T98）
+        global _warned
+        if not _warned:
+            _warned = True
+            print(f"[warn] 模型用量没有记上（{type(e).__name__}: {e}）；每日上限在这期间不准", file=sys.stderr)
 
 
 def _cells(entry: Any) -> dict[str, dict[str, int]]:

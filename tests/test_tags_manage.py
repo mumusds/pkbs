@@ -259,7 +259,8 @@ class CheckTest(ManageCase):
         self.pair("js", "ECMAScript 语言", base=500)
         self.assertIsNone(self.group("js", "ECMAScript 语言"))
         self.store.meta_set("tag_aliases", json.dumps({"ecmascript 语言": "JavaScript"}, ensure_ascii=False))
-        self.assertFlag("js", "ECMAScript 语言", "R2", "sure")                    # 两个指向同一个规范写法
+        # 两个指向同一个规范写法，库里却没有那个写法：T98 起只提醒，不算“确定”（并到哪个都会把别名表带偏）
+        self.assertFlag("js", "ECMAScript 语言", "R2", "likely")
 
     def test_r3_plural(self):
         self.pair("container", "containers")

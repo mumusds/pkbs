@@ -156,7 +156,9 @@ def _key(tag: str, exact: frozenset[str]) -> str:
 
 @functools.lru_cache(maxsize=65536)
 def _norm_key(tag: str) -> str:
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", tag).casefold()).translate(_DROP)
+    # 数字之间的点是版本号的一部分：Java 1.8 和 Java 18 不是一个标签（T98）。别的点照旧去掉（Node.js = nodejs）
+    s = re.sub(r"(?<=\d)\.(?=\d)", "\uffff", re.sub(r"\s+", "", unicodedata.normalize("NFKC", tag).casefold()))
+    return s.translate(_DROP).replace("\uffff", ".")
 
 
 @dataclass
@@ -799,6 +801,7 @@ def check_alias_config(table: Any) -> dict[str, str]:
 # ---------------------------------------------------------------- 体检（04 的 6.7）
 
 CONFIDENCE = {"sure": "确定", "likely": "疑似", "unlikely": "可能不是重复"}
+SAME_TARGET = "别名表里指向同一个标签"
 RULE_NAMES = {"R1": "写法不同", "R2": "别名", "R3": "单复数", "R4": "字面很接近", "R5": "首字母缩写", "R6": "数字缩略"}
 SINGLETON_DAYS = 30
 CHECK_EVERY_DAYS = 30
@@ -920,7 +923,7 @@ def check(cfg: Config, index: TagIndex, *, suggest: bool = True) -> dict[str, An
     for to, ks in by_target.items():
         for i, a in enumerate(ks):
             for b in ks[i + 1:]:
-                hit(a, b, "R2", "别名表里指向同一个标签")
+                hit(a, b, "R2", SAME_TARGET)
     numeronym: dict[tuple[str, str, int], list[str]] = {}
     for k in tags:
         if k.isascii() and len(k) >= 3:                                        # R3：单复数
@@ -949,7 +952,8 @@ def check(cfg: Config, index: TagIndex, *, suggest: bool = True) -> dict[str, An
                     together[frozenset((a, b))] = together.get(frozenset((a, b)), 0) + 1
     for pair, (rule, reason) in found.items():
         pair_tags = sorted((entry(tags[k]) for k in pair), key=lambda e: (-e["count"], e["name"]))
-        conf = "sure" if rule == "R2" else "likely"
+        # 两个都指向库里还没有的第三个写法：并到哪个都不对（k8s 并进 kube 反而把别名表带偏），只提醒，不进一键合并（T98）
+        conf = "sure" if rule == "R2" and reason != SAME_TARGET else "likely"
         n = together.get(pair, 0)
         if n >= 2:                                                             # 有人有意区分它们
             conf, reason = "unlikely", f"同时出现在 {n} 篇文档上"
@@ -987,11 +991,13 @@ def fill_suggest(index: TagIndex, rows: list[dict[str, Any]]) -> list[dict[str, 
         key = index.key(row["name"])
         mine = _bigrams(key)
         near = ""
-        if mine:
+        # 短的英文标签（Go、CI、RAG）只有一两个片段，含它的常用标签都“一半以上相同”：Go → Django。不给建议（T98）
+        if mine and not (key.isascii() and len(key) < 5):
             need = (len(mine) + 1) // 2                                        # 至少要有这么多个相同
             rare = sorted(mine, key=lambda g: len(holders.get(g, ())))[:len(mine) - need + 1]   # 够格的一定含其中一个
             seen = {k for g in rare for k in holders.get(g, ())}
-            close = [tags[k] for k in seen if k != key and len(mine & grams[k]) / len(mine) >= 0.5]
+            close = [tags[k] for k in seen if k != key and len(mine & grams[k]) / len(mine) >= 0.5
+                     and 2 * len(mine & grams[k]) / (len(mine) + len(grams[k])) >= 0.5]       # 对方也得有一半像我
             near = min(close, key=lambda o: (-o.count, o.name)).name if close else ""
         row["suggest"] = near
     return rows

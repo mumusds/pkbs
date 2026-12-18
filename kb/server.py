@@ -48,7 +48,7 @@ from .config import Config
 from .pipeline import DENIED_PRIVATE, Options, error_text, process_source
 from .pipeline import key_missing as llm_key_missing
 from .search import KBError, LockLost
-from .store import Store
+from .store import SEARCHABLE, Store
 
 
 class _ToStderr(logging.Handler):
@@ -255,7 +255,9 @@ class App:
             while q and now - q[0] > 60:
                 q.popleft()
             if len(q) >= limit:
-                raise KBError("请求过于频繁，稍后再试", 429)
+                e = KBError("请求过于频繁，稍后再试", 429)
+                e.retry_after = int(60 - (now - q[0])) + 1 if q else 60       # 最早那一次滑出窗口要多久（在线客户端照着等）
+                raise e
             q.append(now)
 
     def _who(self, row: Any) -> dict[str, Any]:
@@ -439,7 +441,11 @@ class App:
                 continue
             if r["status"] == "removed" or (not writer and r["status"] != "archived"):
                 continue
-            if (tagmod.private_doc(self.cfg, self.store, row=r, heads=heads) and not who["allow_private"]) or r["added_at"] < since:
+            if since and (r["added_at"] or 0) < since:
+                if later != "1":                  # 新的在前：后面的只会更早，不用再看
+                    break
+                continue
+            if tagmod.private_doc(self.cfg, self.store, row=r, heads=heads) and not who["allow_private"]:
                 continue
             if (kinds and r["kind"] not in kinds) or (cat and r["category"] != cat):
                 continue
@@ -519,8 +525,8 @@ class App:
         if method == "DELETE":
             with self.writing():
                 res = remove_item(self.cfg, self.store, r["id"], by=who["name"])
-                webadmin._reindex(self)
-            if res["was"] == "archived":
+            webadmin._reindex(self)               # 在写入锁外面：qmd update 慢的时候不让别的入库、确认排队等它（T98）
+            if res["was"] in SEARCHABLE:
                 self.schedule_sync()
             return {"id": res["id"], "status": res["status"], "message": res["message"], "trashed": res["trashed"]}
         tags = body.get("tags")
@@ -537,7 +543,7 @@ class App:
         if cat and cat != r["category"]:
             if cat not in self.cfg.categories:
                 raise KBError(f"没有分类 {cat!r}")
-            if r["status"] != "archived":
+            if r["status"] not in SEARCHABLE:
                 raise KBError("只有已入库的文档可以改分类", 409)
         for k in ("title", "note", "body"):
             if body.get(k) is not None and not isinstance(body[k], str):
@@ -556,13 +562,14 @@ class App:
                         raise
             if cat and cat != r["category"]:
                 moved = move_item(self.cfg, self.store, r["id"], str(cat))
-                webadmin._reindex(self)
                 out = {**out, "category": moved.get("category"), "message": "已保存"}
             if later in ("todo", "done", "none"):
                 self.store.set_later(r["id"], {"todo": 1, "done": 2, "none": None}[later])
                 if out.get("message") == "没有改动":
                     out = {"id": r["id"], "message": {"todo": "已放进待看", "done": "已标为已读", "none": "已移出待看"}[later]}
-        if r["status"] == "archived":
+        if out.get("category"):
+            webadmin._reindex(self)
+        if r["status"] in SEARCHABLE:
             self.schedule_sync()
         keep = ("id", "status", "message", "category", "title", "note", "tags", "body_changed")
         return {k: out[k] for k in keep if out.get(k) is not None}
@@ -830,6 +837,11 @@ class App:
 
     # ---- 后台任务 ----
     def enqueue(self, kind: str, who: dict[str, Any], label: str, opts: dict[str, Any] | None = None) -> str:
+        # 同样的已经排着就用那一个：同步、发布、备份连点两下不做两遍。正在做的同步不算（它开始之后又进了新文档），
+        # 备份正在做的也算（再打一个一样的包没有用）。带参数的（检查网页）不合并（T98）
+        job = "" if opts else self.store.queue_waiting(kind, kind, running=kind == "backup")
+        if job:
+            return job
         job = uuid.uuid4().hex[:12]
         self.store.queue_add(job, kind, kind, label, json.dumps(opts or {}, ensure_ascii=False), who["name"])
         (self._wake_sync if kind in ("sync", "publish", "backup") else self._wake).set()
@@ -1687,8 +1699,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._send(200, out, headers=headers)
             except KBError as e:
                 code = e.code
-                self._send(e.code, {"error": str(e), "code": search.error_name(e)},
-                           headers={"Allow": e.allow} if getattr(e, "allow", "") else None)
+                extra = {"Allow": e.allow} if getattr(e, "allow", "") else {}
+                if getattr(e, "retry_after", 0):
+                    extra["Retry-After"] = str(e.retry_after)
+                self._send(e.code, {"error": str(e), "code": search.error_name(e)}, headers=extra or None)
             except Exception as e:                   # 不把内部细节返回给调用方
                 code = 500
                 log.error(f"[error] {type(e).__name__}: {e}")

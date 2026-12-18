@@ -164,7 +164,7 @@ def write_collection(cfg: Config, store: Store, ll: LinkList) -> Path:
 
 
 def options_from(args: argparse.Namespace) -> Options:
-    tags = tuple(t.strip() for t in (args.tags or "").split(",") if t.strip())
+    tags = tuple(search.split_tag_arg(args.tags or ""))      # 全角逗号也认，和 kb memo、kb link、接口一样（T98）
     return Options(category=args.category, tags=tags, private=args.private, trust=args.trust,
                    force=args.force, no_llm=args.no_llm, dry_run=getattr(args, "dry_run", False))
 
@@ -413,7 +413,7 @@ def cmd_edit(cfg: Config, store: Store, args: argparse.Namespace) -> int:
     from .manage import edit_item
     tags = None if args.tags is None else [t for t in re.split(r"[,，]", args.tags)]
     res = edit_item(cfg, store, args.id, title=args.title, note=args.note, tags=tags)
-    if res["status"] != "archived":                          # 待确认的本来就查不到
+    if res["status"] not in ("archived", "gone"):            # 待确认的本来就查不到；已失效的文档还搜得到
         print(res["message"] + "。")
     elif "title" in res or res.get("body_changed"):          # 标题、正文在检索文件里
         print(res["message"] + "。下一步：运行 `kb sync` 让查找结果用上新的标题。")
@@ -752,9 +752,25 @@ def remote_add(cfg: Config, args: argparse.Namespace) -> int:
         return 1
     if urls:
         show(client.add_url(cfg, urls, opts))
+    cap: list[int] = []
     for f in files:
+        if f.suffix.lower() not in convert.EXT_KIND and f.suffix.lower() not in linklist.LIST_EXT:
+            print(f"  跳过不支持的文件：{f}", file=sys.stderr)      # 和本机一样说，不上传一遍再被拒
+            continue
         print(f"上传 {f.name}")
-        show(client.add_file(cfg, f, opts))
+        try:
+            size = f.stat().st_size
+            if size > 1024 * 1024 and not cap:      # 大文件先问一声上限：超了的传到一半才被断开，白费时间
+                cap.append(int(client.call(cfg, "GET", "/v1/me").get("max_upload_mb") or 0))
+            if cap and cap[0] and size > cap[0] * 1024 * 1024:
+                raise KBError(f"文件 {size / 1048576:.0f} MB，超过中心机的上传上限 {cap[0]} MB", 413)
+            show(client.add_file(cfg, f, opts))
+        except OSError as e:
+            show({"results": [{"status": "failed", "source": f.name, "error": f"读不了：{e}"}]})
+        except KBError as e:
+            if e.code in (401, 403, 502, 503):      # 令牌不对、连不上：后面的也一样，整批停下
+                raise
+            show({"results": [{"status": "failed", "source": f.name, "error": str(e)}]})   # 一个不行不耽误别的（T98）
     print(summary(total))
     return 1 if total.get("failed") else 0
 
@@ -762,7 +778,15 @@ def remote_add(cfg: Config, args: argparse.Namespace) -> int:
 def remote_status(cfg: Config, args: argparse.Namespace) -> int:
     res = client.call(cfg, "GET", "/v1/status")
     print("入库状态：" + " | ".join(f"{LABEL.get(k, k)} {v}" for k, v in res["counts"].items()))
-    for r in res["pending"]:
+    rows = res["pending"]
+    want = getattr(args, "status", None)
+    if want == "archived":                     # 中心机只给待处理的；不悄悄忽略这个参数（T98）
+        raise KBError("在线客户端只列待处理的；看已入库的用 kb recent，或在中心机上运行 kb status --status archived")
+    if want:
+        rows = [r for r in rows if r["status"] == want]
+    if getattr(args, "limit", None):
+        rows = rows[:int(args.limit)]
+    for r in rows:
         print(f"  {r['id']}  {LABEL.get(r['status'], r['status'])}  {r.get('title') or r.get('source_key')}")
         if r.get("reasons") or r.get("error"):
             print(f"              {r.get('reasons') or (r.get('error') or '').removeprefix(usage.QUOTA_PREFIX)}")

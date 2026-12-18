@@ -233,34 +233,49 @@ def pull(cfg: Config, embed: bool | None = None, timeout: int = 180) -> dict[str
     url, branch = (m.get("url") or "").strip(), m.get("branch") or "main"
     if not url:
         raise KBError("这台机器没有配置镜像。用 kb init --mirror <仓库地址> <目录> 设置")
-    repo = mirror_dir(cfg)
-    first = not (repo / ".git").is_dir()
-    old = ""
     try:
-        if first:
-            if repo.exists() and any(repo.iterdir()):
-                raise KBError(f"{repo} 已经存在但不是 Git 仓库，请先移走它")
-            repo.parent.mkdir(parents=True, exist_ok=True)
-            _git(repo.parent, "clone", "--branch", branch, url, str(repo), timeout=max(timeout, 600))
-        else:
-            old = _head(repo)
-            _git(repo, "remote", "set-url", "origin", url)
-            _git(repo, "fetch", "--prune", "origin", branch, timeout=timeout)
-            # 镜像是只读副本：直接对齐到远端，中心机重建过仓库也不会卡在合并冲突上
-            _git(repo, "reset", "--hard", "-q", "FETCH_HEAD")
-            _git(repo, "clean", "-fdq")
-    except KBError:
+        return _pull(cfg, url, branch, embed, timeout)
+    except KBError:                 # 哪一步失败都记一笔：十分钟里的查找不再各拉一遍（以前只有 git 出错才记，T98）
         _save_state(cfg, tried_at=time.time())
         raise
-    new = _head(repo)
+
+
+def _manifest(text: str) -> dict[str, Any]:
     try:
-        manifest = json.loads((repo / "mirror.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        manifest = json.loads(text)
+    except ValueError:
         raise KBError("仓库里没有 mirror.json：它不是 kb publish 生成的镜像，或中心机还没有发布过") from None
     if not isinstance(manifest, dict) or not all(isinstance(manifest.get(k, 0), int) for k in ("format", "docs")):
         raise KBError("仓库里的 mirror.json 格式不对：它不是 kb publish 生成的镜像，或者被手改过")
     if int(manifest.get("format", 0)) > FORMAT:
         raise KBError("镜像是更新版本的 kb 生成的，请先升级这台机器上的 kb")
+    return manifest
+
+
+def _pull(cfg: Config, url: str, branch: str, embed: bool | None, timeout: int) -> dict[str, Any]:
+    m = cfg["mirror"]
+    repo = mirror_dir(cfg)
+    first = not (repo / ".git").is_dir()
+    old = ""
+    if first:
+        if repo.exists() and any(repo.iterdir()):
+            raise KBError(f"{repo} 已经存在但不是 Git 仓库，请先移走它")
+        repo.parent.mkdir(parents=True, exist_ok=True)
+        _git(repo.parent, "clone", "--branch", branch, url, str(repo), timeout=max(timeout, 600))
+    else:
+        old = _head(repo)
+        _git(repo, "remote", "set-url", "origin", url)
+        _git(repo, "fetch", "--prune", "origin", branch, timeout=timeout)
+        # 先看拉到的清单认不认得，再动本机的副本：不认得的留着旧的继续用
+        _manifest(_git(repo, "show", "FETCH_HEAD:mirror.json", check=False).stdout or "")
+        # 镜像是只读副本：直接对齐到远端，中心机重建过仓库也不会卡在合并冲突上
+        _git(repo, "reset", "--hard", "-q", "FETCH_HEAD")
+        _git(repo, "clean", "-fdq")
+    new = _head(repo)
+    try:
+        manifest = _manifest((repo / "mirror.json").read_text(encoding="utf-8"))
+    except OSError:
+        raise KBError("仓库里没有 mirror.json：它不是 kb publish 生成的镜像，或中心机还没有发布过") from None
     changed = 0
     if old and old != new:
         diff = _git(repo, "diff", "--name-only", old, new, "--", "docs", check=False).stdout
@@ -303,8 +318,9 @@ def maybe_pull(cfg: Config) -> str:
     if hours <= 0 or now - float(st.get("pulled_at", 0)) < hours * 3600 or now - float(st.get("tried_at", 0)) < 600:
         return ""
     try:
-        res = pull(cfg, timeout=20)
-        return "" if not res["changed"] else f"（已自动更新镜像：{res['changed']} 个文件有变化）"
+        # 顺手的这一次不算向量：qmd embed 可能要几分钟（第一次还要下模型），查找等不起。留给 kb pull（T98）
+        res = pull(cfg, embed=False, timeout=20)
+        return "" if not res["changed"] else f"（已自动更新镜像：{res['changed']} 个文件有变化；向量等下一次 kb pull）"
     except KBError as e:
         age = (now - float(st.get("pulled_at", 0))) / 3600 if st.get("pulled_at") else 0
         return f"（镜像没能更新：{str(e)[:80]}；正在使用 {age:.0f} 小时前的副本）"

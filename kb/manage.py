@@ -390,7 +390,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     was_private = r["privacy"] == "local" or read_frontmatter(src)[0].get("privacy") == "local"      # 头部手工标的私密也算（T87）
     privacy = "local" if (cfg.local_only(category) or (was_private and not make_public)) else "external"
     if category == r["category"] and privacy == r["privacy"]:
-        return {"id": r["id"], "status": "archived", "category": category, "message": "分类没有变化"}
+        return {"id": r["id"], "status": r["status"], "category": category, "message": "分类没有变化"}
     for p in _ready_copies(cfg, r["doc_path"]):
         p.unlink()
     dest = _free_name(cfg.path("library") / category / src.name, r["id"])
@@ -399,7 +399,7 @@ def move_item(cfg: Config, store: Store, item_id: str, category: str, make_publi
     update_frontmatter(dest, {"category": category, "privacy": privacy})
     rel = dest.relative_to(cfg.root).as_posix()
     store.patch(r["id"], category=category, privacy=privacy, doc_path=rel)
-    return {"id": r["id"], "status": "archived", "category": category, "privacy": privacy, "path": rel,
+    return {"id": r["id"], "status": r["status"], "category": category, "privacy": privacy, "path": rel,
             "message": f"已移到 {category}" + ("（私密）" if privacy == "local" else "")}
 
 

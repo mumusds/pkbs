@@ -267,6 +267,8 @@ class SyncSkipTest(KBCase):
                 "--private-output-dir", str(self.cfg.path("ready_private")), "--prune"]
         ext = self.cfg["llm"]["external"]
         argv += ["--base-url", ext["base_url"], "--model", ext["model"]]
+        local_dirs = [n for n in self.cfg.categories if self.cfg.local_only(n) and "," not in n]
+        argv += ["--local-only-dirs", ",".join(local_dirs)] if local_dirs else []      # 和 kb sync 传的一样：它算在“看过的”版本里（T98）
         env = {"OPENAI_API_KEY": "EMPTY"}
         out = io.StringIO()
         with mock.patch.object(sys, "argv", argv), mock.patch.dict("os.environ", env), contextlib.redirect_stdout(out), \

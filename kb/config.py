@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import re
+import threading
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -114,6 +115,10 @@ class Config:
                 raise ConfigError(f"{self.file} 里的分类 {names[name.lower()]} 和 {name} 只差大小写，在不分大小写的磁盘上是同一个目录。改掉一个")
             names[name.lower()] = name
         self.data = _merge(copy.deepcopy(DEFAULTS), loaded)      # 深拷贝：后面会改动其中的嵌套项
+        for k in ("own", "title", "deprecated", "repo_archived", "stale", "link_dead"):
+            v = self.data["search"].get(k)
+            if not isinstance(v, bool) and isinstance(v, (int, float)) and not 0 < v <= 10:      # 0 和负数会把排序翻过来（T98）
+                raise ConfigError(f"{self.file} 里 [search] 的 {k} 要在 0 到 10 之间（不含 0），现在是 {v!r}")
         self.file_categories = set(self.data["categories"])      # kb.toml 里写的分类；其余是网页上加的
         self.overlay = self._load_overlay()
         strict = {n for n, c in self.data["categories"].items() if isinstance(c, dict) and c.get("local_only")}
@@ -160,7 +165,7 @@ class Config:
     def save_overlay(self, overlay: dict) -> None:
         f = self.overlay_file
         f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")      # 落盘再改名：断电后要么是旧的，要么是完整的新的（T88）
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")      # 落盘再改名：断电后要么是旧的，要么是完整的新的（T88）
         try:
             with open(tmp, "w", encoding="utf-8") as out:
                 out.write(json.dumps(overlay, ensure_ascii=False, indent=1))

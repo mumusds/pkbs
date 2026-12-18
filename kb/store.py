@@ -91,6 +91,9 @@ PATCHABLE = {"status", "category", "privacy", "title", "doc_path", "reasons", "e
              "checked_at", "later", "device"}
 
 
+# 文档在库里、能读能搜到的两种状态。“已失效”（gone）只是原网页没了，文档还在：能改、能挪、删了要同步（T91、T98）
+SEARCHABLE = ("archived", "gone")
+
 class Store:
     def __init__(self, path: Path) -> None:
         private_file(private_dir(path.parent) / path.name)     # 新建的 .kb/ 是 0700、状态库 0600（T58）；WAL、SHM 跟着状态库
@@ -487,6 +490,13 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT 1 FROM queue WHERE kind = ? AND status IN ('queued', 'running') LIMIT 1", (kind,)).fetchone() is not None
 
+    def queue_waiting(self, kind: str, source: str, running: bool = False) -> str:
+        """同样的任务已经排着（running=True 时正在做的也算）就给它的任务号，没有给空。连点两下不排两个（T98）。"""
+        with self._lock:
+            row = self._db.execute(f"SELECT job FROM queue WHERE kind = ? AND source = ? AND status IN ('queued'{', ' + repr('running') if running else ''}) "
+                                   "ORDER BY id LIMIT 1", (kind, source)).fetchone()
+            return row["job"] if row else ""
+
     def queue_prune(self) -> int:
         """删掉做完超过 30 天的任务。启动时和每小时的清理里各做一次（T90；以前只在启动时，服务连开几个月就一直攒着）。"""
         with self._lock:
@@ -496,16 +506,18 @@ class Store:
             return n
 
     def by_added(self, newest_first: bool = True, later_only: bool = False, batch: int = 500) -> Any:
-        """按存入时间一批一批地给。“最近”只要前几十条，不必把整张表搬出来再排序（T91）。"""
-        off = 0
-        while True:
-            with self._lock:
-                rows = self._db.execute(f"SELECT * FROM items {'WHERE later IS NOT NULL AND later != 0 ' if later_only else ''}"
-                                        f"ORDER BY added_at {'DESC' if newest_first else 'ASC'}, id LIMIT ? OFFSET ?", (batch, off)).fetchall()
-            yield from rows
-            if len(rows) < batch:
-                return
-            off += batch
+        """按存入时间给：先给最前面的一批，不够再一次取完剩下的。“最近”多半只要前几十条，不必把整张表搬出来（T91）。
+        T98：以前剩下的也一批一批取，每批都把整张表重排一遍，筛不满时两万篇要一秒多；现在最多两条查询。"""
+        sql = (f"SELECT * FROM items {'WHERE later IS NOT NULL AND later != 0 ' if later_only else ''}"
+               f"ORDER BY added_at {'DESC' if newest_first else 'ASC'}, id LIMIT ? OFFSET ?")
+        with self._lock:
+            rows = self._db.execute(sql, (batch, 0)).fetchall()
+        yield from rows
+        if len(rows) < batch:
+            return
+        with self._lock:
+            rows = self._db.execute(sql, (-1, batch)).fetchall()
+        yield from rows
 
     def list_in(self, statuses: tuple[str, ...], limit: int = 200) -> list[sqlite3.Row]:
         """这几种状态里最近动过的若干条。给只要“待处理的前几十条”的接口用，不把整张表搬出来（T90）。"""

@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -384,7 +385,7 @@ class OpenAIClient:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise RuntimeError(f"HTTP {e.code}: {err[:260]}") from e
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError) as e:
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, ConnectionError, json.JSONDecodeError, KeyError, IndexError) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
@@ -813,7 +814,9 @@ def main() -> int:
     total = len(md_files)
     print(f"[1/3] 处理 {total} 篇（model={args.model}, workers={args.workers}, enrich_version={enrich_version}）")
 
-    seen = {} if args.force else load_seen(output_dir, enrich_version)
+    # “哪些目录仅本地、私密的写到哪”也算进去：分类后来改成仅本地时，没变的文档也要重新看一遍放哪（T98）
+    seen_version = "|".join([enrich_version, ",".join(sorted(LOCAL_DIRS)), str(args.private_output_dir or "")])
+    seen = {} if args.force else load_seen(output_dir, seen_version)
     now_seen: dict[str, list] = {}
     sigs: dict[str, list[int] | None] = {}
     todo: list[Path] = []
@@ -857,7 +860,7 @@ def main() -> int:
                 tail = f"（{n} 条未核实）" if n else ""
                 print(f"  [{idx}/{total}] 完成 {shown}{tail}")
 
-    save_seen(output_dir, enrich_version, now_seen)
+    save_seen(output_dir, seen_version, now_seen)
     removed = prune_orphans(input_dir, output_dir, dry_run=False) if args.prune else []
     if args.prune and args.private_output_dir:
         removed += prune_orphans(input_dir, Path(args.private_output_dir).expanduser().resolve(), dry_run=False)
