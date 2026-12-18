@@ -108,7 +108,17 @@ const CASES = {
     out.after7 = await unlocked();
     await page.clock.fastForward('02:30');        // 离上次用 5 分半
     out.afterIdle = await unlocked();
+    /* T98：电脑睡了一觉，定时器没走、墙上的时间过了：再用时要重新问主密码；回到前台时也锁上 */
+    out.third = await view();
+    await page.evaluate(() => { vaultUntil = Date.now() - 1; });
+    out.slept = await view();
+    await page.evaluate(() => { vaultUntil = Date.now() - 1; document.dispatchEvent(new Event('visibilitychange')); });
+    out.woke = await unlocked();
     return out;
+  },
+  /* T98：正文的几种写法直接交给 md() 画 */
+  async md_shapes(page, job) {
+    return { html: await page.evaluate(texts => Object.fromEntries(Object.entries(texts).map(([k, t]) => [k, md(t, null).innerHTML])), job.texts) };
   },
   /* T40：输入框里打 # 选标签；按标签列出、在标签里找；没有结果时的下一步；阅读区里点标签 */
   /* T44：认标签和服务器一样，ReAct 和 React 是两个 */

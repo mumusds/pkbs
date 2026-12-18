@@ -116,3 +116,32 @@ html.mini .stage .sbox { position: sticky; top: 8px; z-index: 5; }
 html.mini .stage.home .sbox, html.mini .stage.home .quick, html.mini .stage.home .duebox, html.mini .stage.home .setup { max-width: none; }
 .mini-hint kbd { margin: 0 1px; }
 .stage:not(.home) .mini-hint { display: none; }
+
+/* ---------- T98：后台窄屏、长串、打印 ---------- */
+/* 后台列表：固定布局下后三列各给宽度，文档列吃剩下的。以前五列平分，1000–1440 宽时徽标伸出格子、时间被截 */
+.split .table.items th:nth-child(3) { width: 104px; }
+.split .table.items th:nth-child(4) { width: 128px; }
+.split .table.items th:nth-child(5) { width: 96px; }
+.split .table.items td:nth-child(4) { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1200px) {
+  .split { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); }
+  .split .table.items th:nth-child(5), .split .table.items td:nth-child(5) { display: none; }
+  .split .table.items th:nth-child(4) { width: 104px; }
+}
+/* 一条很长不带空格的串（粘进查找框的网址、备份路径、出错原文）不把整页或按钮撑出去 */
+.cols > * { min-width: 0; }
+.table td { overflow-wrap: break-word; }
+.table.trash td .help { overflow-wrap: anywhere; }
+.table td .left-days { white-space: nowrap; }
+.acts-cell { white-space: nowrap; }
+.acts-cell .row { flex-wrap: nowrap; }
+.sysrow > :first-child { min-width: 0; }
+.sysrow .s, .todo span { overflow-wrap: anywhere; }
+/* 打印：只印读着的那篇，整篇印完（以前正文被框在 60vh 里，只印得出第一屏，查找框和按钮也印上去） */
+@media print {
+  .topbar, .side, .toasts, .addbar, .filters, .composer, .reader-foot, .acts, .overlay, .drawer, .drawer-back, .boot-fail { display: none !important; }
+  .reader { border: 0; margin: 0; overflow: visible; }
+  .reader .prose { max-height: none; overflow: visible; }
+  .prose pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  body { background: #fff; }
+}

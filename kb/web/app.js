@@ -259,7 +259,10 @@ function dialog(title, body, buttons, opts) {
     let timer = 0;
     const before = document.activeElement;
     const shut = () => close(null);
-    const close = v => { clearTimeout(timer); state.open.delete(shut); ov.remove(); document.removeEventListener('keydown', onKey); if (before && before.isConnected) before.focus(); resolve(v); };
+    const until = o.autoCloseMs ? Date.now() + o.autoCloseMs : 0;
+    /* 合上电脑、手机切到后台时定时器不走：回到前台按墙上的时间补一次（T98） */
+    const onWake = () => { if (until && Date.now() >= until) close(null); };
+    const close = v => { clearTimeout(timer); state.open.delete(shut); ov.remove(); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onWake); window.removeEventListener('pageshow', onWake); if (before && before.isConnected) before.focus(); resolve(v); };
     const onKey = e => {
       if (ov !== [...document.querySelectorAll('.overlay')].pop()) return;         // 上面还有一层：归它管
       if (e.key === 'Escape' && !o.sticky) close(null); else trapTab(e, ov);
@@ -276,7 +279,7 @@ function dialog(title, body, buttons, opts) {
     if (first && !o.noFocus) setTimeout(() => first.focus(), 0);
     else (danger >= 0 ? btns[buttons.findIndex(b => !/danger/.test(b.cls || ''))] || btns[0] : btns[btns.length - 1]).focus();
     if (o.onOpen) o.onOpen(btns);
-    if (o.autoCloseMs) timer = setTimeout(() => close(null), o.autoCloseMs);    // 走同一个关闭函数：等着它的代码才能继续
+    if (o.autoCloseMs) { timer = setTimeout(() => close(null), o.autoCloseMs); document.addEventListener('visibilitychange', onWake); window.addEventListener('pageshow', onWake); }    // 走同一个关闭函数：等着它的代码才能继续
   });
 }
 /* 确认框：按钮写动作和数量（“删除 3 篇”），不写“确定” */
@@ -293,12 +296,32 @@ function catSelect(value, firstLabel, builtin) {
 }
 
 /* ---------- 把 Markdown 画成 DOM（只支持常用语法，不解析 HTML） ---------- */
+/* 列表按缩进分层：缩进多两格以上的行放进上一项里；同一层换了符号（- 变 1.）另起一个列表。
+   以前全压成一层，“1. 下面两个 -，再 2.”画成 1 2 3 4（T98）。从 3 开始的编号照着 3 开始 */
+function nestList(items, render) {
+  const out = [];
+  let k = 0;
+  while (k < items.length) {
+    const base = items[k].ind, ord = items[k].ord;
+    const list = h(ord ? 'ol' : 'ul', ord && items[k].num !== 1 ? { start: String(items[k].num) } : {});
+    let li = null;
+    while (k < items.length && items[k].ind >= base && (items[k].ind >= base + 2 || items[k].ord === ord)) {
+      if (li && items[k].ind >= base + 2) {
+        let j = k;
+        while (j < items.length && items[j].ind >= base + 2) j++;
+        li.append(...nestList(items.slice(k, j), render)); k = j;
+      } else { li = h('li', {}, render(items[k].text)); list.append(li); k++; }
+    }
+    out.push(list);
+  }
+  return out;
+}
 /* pics = { id, assets }：这篇文档存在本地的正文图片（正文里的地址 → 文件名）。存下来的显示本机那份；
    没存下来的只给说明和原地址的链接，不去加载外站（页面的安全策略也不允许）。 */
 const unesc = s => s.replace(/\\([\\`*_{}\[\]()#+\-.!|<>~])/g, '$1');   // Markdown 里转义的 \* \| 这些，显示时去掉反斜杠
 function inline(text, pics) {
   const out = [];
-  const re = /(`[^`]+`)|(\*\*(?:\\\*|[^*])+\*\*)|!\[([^\]]*)\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）】]+)/g;
+  const re = /(`[^`]+`)|(\*\*(?:\\\*|[^*])+\*\*)|!\[([^\]]*)\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）】]+)|\[([^\]]+)\]\((?:#|\.{0,2}\/)[^\s)]*\)/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(unesc(text.slice(last, m.index)));
@@ -307,12 +330,16 @@ function inline(text, pics) {
       const file = pics && pics.assets && pics.assets[m[4]];
       if (file) {
         const src = `/v1/items/${pics.id}/assets/${file}`;       // 点一下在新标签页打开本机的那份
-        out.push(h('a', { href: src, target: '_blank', rel: 'noopener' }, h('img', { class: 'doc-img', src, alt: m[3] || '', loading: 'lazy' })));
+        /* 文件后来没了（404）：换成和“没有存下来”一样的一行，不留浏览器的破图标（T98） */
+        const a = h('a', { href: src, target: '_blank', rel: 'noopener' }, h('img', { class: 'doc-img', src, alt: m[3] || '', loading: 'lazy',
+          onerror: () => a.replaceWith(h('span', { class: 'img-missing' }, '图片' + (m[3] ? `「${m[3]}」` : '') + '（文件不在了）')) }));
+        out.push(a);
       }
       else out.push(h('span', { class: 'img-missing' }, '图片' + (m[3] ? `「${m[3]}」` : '') + '（没有存下来）',
         /^https?:\/\//.test(m[4]) ? [' ', h('a', { href: m[4], target: '_blank', rel: 'noopener noreferrer' }, '原地址')] : null));
     }
     else if (m[2]) out.push(h('strong', {}, unesc(m[2].slice(2, -2))));
+    else if (m[8] !== undefined) out.push(unesc(m[8]));      // 站内锚点、相对路径的链接在这里点不了：只留方括号里的字（T98）
     else out.push(h('a', { href: m[6] || m[7], target: '_blank', rel: 'noopener noreferrer' }, m[5] ? unesc(m[5]) : m[7]));
     last = re.lastIndex;
   }
@@ -334,10 +361,13 @@ function md(text, pics) {
   }
   for (; i < lines.length; i++) {
     const line = lines[i], t = line.trim();
-    if (/^(```|~~~)/.test(t)) {
+    const fm = /^(`{3,}|~{3,})/.exec(t);
+    if (fm) {
       flush();
-      const fence = t.slice(0, 3), buf = [];
-      for (i++; i < lines.length && !lines[i].trim().startsWith(fence); i++) buf.push(lines[i]);
+      /* 和 codeblocks.iter_fences 同一条规则：结束的围栏是同一种字符、不比开头短、后面没有别的字。
+         代码里有 ``` 时入库写的是四个以上的围栏，只认三个会被里面那行提前关掉（T98） */
+      const shutRe = new RegExp('^\\s*' + (fm[1][0] === '`' ? '`' : '~') + '{' + fm[1].length + ',}\\s*$'), buf = [];
+      for (i++; i < lines.length && !shutRe.test(lines[i]); i++) buf.push(lines[i]);
       root.append(h('pre', {}, h('code', {}, buf.join('\n'))));
     } else if (!t || /^<!--.*-->$/.test(t)) { flush();
     } else if (/^#{1,6}\s/.test(t)) { flush(); const n = t.match(/^#+/)[0].length; root.append(h('h' + Math.min(4, n), {}, inline2(t.replace(/^#+\s*/, ''))));
@@ -359,10 +389,13 @@ function md(text, pics) {
       root.append(h('table', {}, body.map((r, k) => h('tr', {}, cells(r).map(c => h(k === 0 && rows.length > body.length ? 'th' : 'td', {}, cell(c)))))));
     } else if (/^([-*+]|\d+[.)])\s/.test(t)) {
       flush();
-      const ordered = /^\d/.test(t), list = h(ordered ? 'ol' : 'ul', ordered && parseInt(t, 10) !== 1 ? { start: String(parseInt(t, 10)) } : {});   // 从 3 开始的编号照着 3 开始
-      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[i]); i++) list.append(h('li', {}, inline2(lines[i].trim().replace(/^([-*+]|\d+[.)])\s+/, ''))));
+      const items = [];
+      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[i]); i++) {
+        const lm = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        items.push({ ind: lm[1].replace(/\t/g, '    ').length, ord: /^\d/.test(lm[2]), num: parseInt(lm[2], 10), text: lm[3] });
+      }
       i--;
-      root.append(list);
+      root.append(...nestList(items, inline2));
     } else para.push(t);
   }
   flush();
@@ -561,6 +594,12 @@ function armVault() {
   clearTimeout(vaultTimer); vaultUntil = Date.now() + VAULT_IDLE;
   vaultTimer = setTimeout(() => { lockVault(); window.dispatchEvent(new Event('kb-vault-lock')); }, VAULT_IDLE);
 }
+/* 定时器在电脑睡眠、标签页被冻结时不走：醒来后密钥还在内存里。用的时候和回到前台时都按墙上的时间再看一次（T98） */
+function vaultExpire() {
+  if (vaultKeys && Date.now() >= vaultUntil) { lockVault(); window.dispatchEvent(new Event('kb-vault-lock')); }
+}
+document.addEventListener('visibilitychange', vaultExpire);
+window.addEventListener('pageshow', vaultExpire);
 /* 只有 kb.toml 里开了 [vault] web_unlock 才会走到这里：在网页里输主密码 */
 let unlocking = null;                        // 正在进行的那次解锁：连点两下“查看”不叠出两个框（T90）
 function unlockVault() {
@@ -568,6 +607,7 @@ function unlockVault() {
   return unlocking;
 }
 async function unlockVault1() {
+  vaultExpire();
   if (vaultKeys) { armVault(); return vaultKeys; }
   const V = await loadVault();
   const st = await api('GET', '/v1/vault?keys=1');
@@ -1841,7 +1881,7 @@ async function editDrawer(id, onDone) {
   requestAnimationFrame(() => dr.classList.add('on'));
   let d;
   try { d = await api('GET', '/v1/items/' + id); } catch (e) { return body.replaceChildren(banner('bad', e.message)); }
-  const editable = d.status === 'archived' || d.status === 'review';
+  const editable = d.status === 'archived' || d.status === 'review' || d.status === 'gone';     // 已失效的文档还在，一样能改（服务端 T91 起就允许）
   const title = h('input', { class: 'input', value: d.title || '', maxlength: 80 });
   const cat = catSelect(d.category || '', '（不改）');
   const tags = h('input', { class: 'input', value: (d.tags || []).join('，'), placeholder: '逗号分隔', 'aria-label': '标签', autocomplete: 'off' });
@@ -2205,7 +2245,7 @@ async function Overview(page) {
     Object.entries(o.workers || {}).forEach(([k, w]) => need(`${k === 'sync' ? '同步' : '后台任务'}的线程连着出错 ${w.errors} 次，任务没在做：${w.last}`, '#/admin/tasks', '看任务', 'bad'));
     if (o.qmd.enabled && !o.qmd.running) need('常驻 QMD 没有运行，语义检索会很慢', '#/admin/system', '查看');
     const kinds = Object.entries(o.kinds || {}).sort((a, b) => b[1] - a[1]), kmax = Math.max(1, ...kinds.map(k => k[1]));
-    page.replaceChildren(h('p', { class: 'sub' }, `pkbs ${o.version} · 已运行 ${o.uptime < 3600 ? Math.max(1, Math.floor(o.uptime / 60)) + ' 分钟' : Math.floor(o.uptime / 3600) + ' 小时'}`),
+    page.replaceChildren(h('p', { class: 'sub' }, `pkbs ${o.version} · 已运行 ${o.uptime < 3600 ? Math.max(1, Math.floor(o.uptime / 60)) + ' 分钟' : o.uptime < 48 * 3600 ? Math.floor(o.uptime / 3600) + ' 小时' : Math.floor(o.uptime / 86400) + ' 天'}`),
       h('div', { class: 'tiles' }, tile(c.archived, '已入库', '', '#/admin/items/archived'), tile((c.review || 0) + (c.blocked_sensitive || 0) + (c.failed || 0) + (c.blocked_private || 0), '待处理', 'warn', '#/admin/pending'),
         tile(o.later, '待看未读', '', '#/'), tile(queued, '后台任务进行中', '', '#/admin/tasks')),
       h('div', { class: 'card', id: 'todo-card' }, h('div', { class: 'card-head' }, h('h3', {}, '需要处理'), todo.length ? h('span', { class: 'count warn' }, todo.length) : null), todo.length ? h('div', { class: 'todos' }, todo) : empty('okc', '没有需要处理的事', '', null, 'sm')),
@@ -2371,7 +2411,7 @@ function Items(page, status, q) {
     const all = h('input', { type: 'checkbox', 'aria-label': '选择这一页的全部', checked: boxes.length > 0 && boxes.every(b => b.checked),
       onchange: () => { boxes.forEach((b, i) => { b.checked = all.checked; all.checked ? picked.add(res.items[i].id) : picked.delete(res.items[i].id); }); drawBulk(); } });
     drawBulk();
-    body.replaceChildren(bulkBar, h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, all), th('文档', 'title'), th('状态', 'status'), th('分类', 'category'), th('更新', 'updated'))), tbody)),
+    body.replaceChildren(bulkBar, h('div', { class: 'table-wrap' }, h('table', { class: 'table items' }, h('thead', {}, h('tr', {}, h('th', { class: 'pick' }, all), th('文档', 'title'), th('状态', 'status'), th('分类', 'category'), th('更新', 'updated'))), tbody)),
       h('div', { class: 'pager' }, `共 ${res.total} 篇`, pages > 1 ? [h('button', { class: 'btn sm', disabled: cur <= 1, onclick: () => { offset -= limit; load(); } }, '上一页'), `${cur} / ${pages}`, h('button', { class: 'btn sm', disabled: cur >= pages, onclick: () => { offset += limit; load(); } }, '下一页')] : null));
     const keep = rowsNow.find(r => r.it.id === curId) || (pendingMode ? rowsNow[0] : null)
       || (rowsNow.length === 1 && search.value.trim() === rowsNow[0].it.id ? rowsNow[0] : null);   // 按 ID 找来的只有这一篇：直接打开（T88）
@@ -2513,7 +2553,12 @@ async function Tokens(page) {
       /* 只显示这一次：点遮罩和按 Esc 不关，只能点“关闭”；主按钮是“复制”，复制后对话框还在 */
       await dialog(`${r.name} 的令牌`, h('div', { class: 'stack' }, h('p', {}, '它只显示这一次，关掉就再也看不到了。在那台设备上用它登录网页，或放进环境变量 KB_TOKEN。'), h('pre', { class: 'secret', 'data-token': '1' }, r.token)),
         [{ label: '关闭', value: false }, { label: '复制', cls: 'primary', keep: async btns => {
-          try { await navigator.clipboard.writeText(r.token); btns[1].textContent = '已复制'; } catch (ex) { toast('复制失败，请手动选中复制', true); }
+          try { await navigator.clipboard.writeText(r.token); btns[1].textContent = '已复制'; }
+          catch (ex) {      // http 下没有剪贴板接口：替人把令牌选中（和 copyBox 一样），不报红
+            const pre = document.querySelector('pre[data-token]'), rg = document.createRange(), sel = getSelection();
+            if (pre) { rg.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(rg); }
+            toast('已选中，请按 Ctrl+C（Mac 上是 ⌘C）复制');
+          }
         } }], { sticky: true, wide: true, cls: 'token-once' });
     } catch (ex) { fail(ex); }
     making = false;
@@ -3012,6 +3057,10 @@ async function Categories(page) {
     if (isNew) n.focus();
   }
   s.categories.forEach(x => addRow(x, false));
+  /* 改了没保存就离开：先问一句（T98；以前直接走，采纳了的建议也一起丢） */
+  let saved = false;
+  const catUnsaved = () => !saved && page.isConnected && (adopted.length > 0 || rows.some(r => r.n.value.trim() !== (r.was.name || '') || r.desc.value !== (r.was.description || '') || r.lo.checked !== !!r.was.local_only));
+  state.unsaved.add(catUnsaved); state.cleanup.push(() => state.unsaved.delete(catUnsaved));
   const sealedText = d => { const n = Object.values(d || {}).reduce((a, x) => a + x, 0); return n ? `，${n} 篇已标成私密，${state.me.auto_sync_seconds > 0 ? `约 ${state.me.auto_sync_seconds} 秒后检索跟上` : '点“立即同步”之后检索跟上'}` : ''; };
   /* 在 kb.toml 里把分类改成“仅本地”的（不是在这里改的）：以前入库的还没标私密，这里说出来并给一个按钮（T86） */
   const leftN = Object.values(s.unsealed || {}).reduce((a, x) => a + x, 0);
@@ -3070,7 +3119,7 @@ async function Categories(page) {
           if (turned.length && !await confirmBox(`把“${turned.map(r => r.was.name).join('、')}”设成仅本地？`,
             `里面已有的 ${turned.reduce((a, r) => a + r.was.open_docs, 0)} 篇会一起标成私密：从普通检索里撤掉，只有带私密权限的令牌看得到，也不再推到镜像。它们以前已经交给外部模型处理过，这一点改不回来。`, '设成仅本地', true)) return;
           ev.target.disabled = true;
-          try { const r = await api('PUT', '/v1/admin/settings', { categories: rows.filter(r => r.n.value.trim()).map(r => ({ name: r.n.value.trim(), description: r.desc.value, local_only: r.lo.checked })) }); toast('分类表已保存' + sealedText(r.sealed)); await moveAdopted(); state.me = await api('GET', '/v1/me'); route(); }
+          try { const r = await api('PUT', '/v1/admin/settings', { categories: rows.filter(r => r.n.value.trim()).map(r => ({ name: r.n.value.trim(), description: r.desc.value, local_only: r.lo.checked })) }); saved = true; toast('分类表已保存' + sealedText(r.sealed)); await moveAdopted(); state.me = await api('GET', '/v1/me'); route(); }
           catch (e) { fail(e); ev.target.disabled = false; }
         } }, '保存'))),
     h('p', { class: 'help' }, '分类名定下后不能改名或删除（已有文档按分类名分目录存放）。保存在 ', h('code', {}, s.overlay_file), '，优先于 kb.toml。'),
@@ -3083,6 +3132,9 @@ async function System(page) {
   const num = (v, step, min, max) => h('input', { class: 'input', type: 'number', value: v, step, min, max, style: 'width:110px' });
   const q = num(s.pipeline.min_quality, 1, 1, 5), c = num(s.pipeline.min_confidence, 0.05, 0, 1), d = num(s.pipeline.max_drop_ratio, 0.05, 0, 1);
   const keepDays = num((s.trash || {}).keep_days, 1, 0, 365);
+  const base = new Map([q, c, d, keepDays].map(el => [el, el.value]));        // 读到的值；保存成功后更新
+  const sysUnsaved = () => page.isConnected && [...base].some(([el, v]) => el.value !== v);
+  state.unsaved.add(sysUnsaved); state.cleanup.push(() => state.unsaved.delete(sysUnsaved));
   keepDays.setAttribute('aria-label', '回收站保留天数');
   const act = (label, name, body, confirmText, primary) => h('button', { class: 'btn sm' + (primary ? ' primary' : ''), onclick: async ev => {
     if (confirmText && !await confirmBox(label, confirmText, '开始')) return;
@@ -3119,7 +3171,7 @@ async function System(page) {
         [q, c, d].forEach(el => el.removeAttribute('aria-invalid'));
         if (wrong) { wrong[0].setAttribute('aria-invalid', 'true'); wrong[0].focus(); return toast(wrong[1], true); }
         ev.target.disabled = true;
-        try { await api('PUT', '/v1/admin/settings', { pipeline: { min_quality: q.value, min_confidence: c.value, max_drop_ratio: d.value } }); toast('已保存'); } catch (e) { fail(e); }
+        try { await api('PUT', '/v1/admin/settings', { pipeline: { min_quality: q.value, min_confidence: c.value, max_drop_ratio: d.value } }); [q, c, d].forEach(el => base.set(el, el.value)); toast('已保存'); } catch (e) { fail(e); }
         ev.target.disabled = false;
       } }, '保存')))),
     h('div', { class: 'card' }, h('h3', {}, '回收站'), h('div', { class: 'form' },
@@ -3131,7 +3183,7 @@ async function System(page) {
         if (Number.isFinite(now) && Number.isFinite(was) && now < was && !await confirmBox(now <= 0 ? '关闭回收站？' : `保留天数从 ${was} 天改成 ${now} 天？`,
           now <= 0 ? '回收站里现有的内容会被永久删除；以后删除就是直接删，不能放回。' : `回收站里放了超过 ${now} 天的内容会被永久删除，不能放回。`, now <= 0 ? '关闭并清空' : '改小', true)) return;
         ev.target.disabled = true;
-        try { const r = await api('PUT', '/v1/admin/settings', { trash: { keep_days: keepDays.value } }); state.me.trash_days = r.trash.keep_days; toast('已保存'); } catch (e) { fail(e); }
+        try { const r = await api('PUT', '/v1/admin/settings', { trash: { keep_days: keepDays.value } }); state.me.trash_days = r.trash.keep_days; base.set(keepDays, keepDays.value); toast('已保存'); } catch (e) { fail(e); }
         ev.target.disabled = false;
       } }, '保存')))),
     h('div', { class: 'card' }, h('h3', {}, '只能在配置文件里改的项目'),

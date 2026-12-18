@@ -1490,6 +1490,26 @@ class VaultIdleE2E(HomeCase):
         self.assertEqual(out["first"], {"prompted": True, "text": "hunter2"})
         self.assertEqual(out["second"], {"prompted": False, "text": "hunter2"})
         self.assertEqual((out["after4"], out["after7"], out["afterIdle"]), (True, True, False))
+        self.assertTrue(out["third"]["prompted"])
+        self.assertEqual(out["slept"], {"prompted": True, "text": "hunter2"})      # T98：睡过头了要重新问
+        self.assertFalse(out["woke"])
+
+    def test_markdown_shapes(self):
+        texts = {
+            "fence": "前面\n\n````markdown\n```python\nprint(1)\n```\n````\n\n后面",
+            "tilde": "~~~\na\n```\nb\n~~~",
+            "nested": "1. 一\n   - 甲\n   - 乙\n2. 二",
+            "mixed": "- 甲\n- 乙\n1. 一\n2. 二",
+            "start": "3. 三\n4. 四",
+            "anchor": "见 [第一节](#第一节) 和 [别的](./a.md)，还有 [外面](https://example.com/x)",
+        }
+        html = self.run_case("md_shapes", texts=texts)["html"]
+        self.assertEqual(html["fence"], "<p>前面</p><pre><code>```python\nprint(1)\n```</code></pre><p>后面</p>")
+        self.assertEqual(html["tilde"], "<pre><code>a\n```\nb</code></pre>")
+        self.assertEqual(html["nested"], "<ol><li>一<ul><li>甲</li><li>乙</li></ul></li><li>二</li></ol>")
+        self.assertEqual(html["mixed"], "<ul><li>甲</li><li>乙</li></ul><ol><li>一</li><li>二</li></ol>")
+        self.assertEqual(html["start"], '<ol start="3"><li>三</li><li>四</li></ol>')
+        self.assertIn("见 第一节 和 别的，还有 <a href=\"https://example.com/x\"", html["anchor"])
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")

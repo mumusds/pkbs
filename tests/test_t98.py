@@ -432,5 +432,25 @@ class SmallThingsTest(KBCase):
         self.assertEqual(list(self.cfg.overlay_file.parent.glob("*.tmp")), [])
 
 
+class WebTest(unittest.TestCase):
+    """网页这边的几处：这里只看代码里有没有，行为在 tests/test_e2e.py（保险箱睡醒后重新问、正文的几种写法）。"""
+
+    def test_app_js(self):
+        js = (REPO / "kb/web/app.js").read_text(encoding="utf-8")
+        for piece in ("function vaultExpire()", "document.addEventListener('visibilitychange', vaultExpire)", "function nestList(items, render)",
+                      "state.unsaved.add(catUnsaved)", "state.unsaved.add(sysUnsaved)", "class: 'table items'",
+                      "d.status === 'archived' || d.status === 'review' || d.status === 'gone'", "' 天'}`"):
+            self.assertIn(piece, js, piece)
+        self.assertNotIn("复制失败，请手动选中复制", js)
+
+    def test_styles_are_web_only_and_synced(self):
+        web, built = (REPO / "design/web.css").read_text(encoding="utf-8"), (REPO / "kb/web/app.css").read_text(encoding="utf-8")
+        for piece in ("@media print {", ".reader .prose { max-height: none; overflow: visible; }", ".cols > * { min-width: 0; }",
+                      ".split .table.items th:nth-child(3) { width: 104px; }", ".acts-cell { white-space: nowrap; }"):
+            self.assertIn(piece, web, piece)
+            self.assertIn(piece, built, piece)
+        self.assertNotIn("@media print", (REPO / "extension/tokens.css").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

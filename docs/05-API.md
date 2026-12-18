@@ -104,7 +104,7 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 
 ### 1.6 限速
 
-- 每个令牌（按令牌名）60 秒滑动窗口内最多 `[serve] rate_per_minute` 次，默认 240（`config.DEFAULTS`）。超过 → 429 `请求过于频繁，稍后再试`。用令牌和用它换来的会话算在同一个计数里。
+- 每个令牌（按令牌名）60 秒滑动窗口内最多 `[serve] rate_per_minute` 次，默认 240（`config.DEFAULTS`）。超过 → 429 `请求过于频繁，稍后再试`，带响应头 `Retry-After: <秒>`（最早那一次滑出窗口还要多久；在线客户端照着等，最多等两回，T98）。用令牌和用它换来的会话算在同一个计数里。
 - 登录（`POST /v1/session`）：同一个来源地址 5 分钟内失败 10 次后，返回 429 `尝试次数过多，请 5 分钟后再试`。每次失败另外延迟 0.4 秒。`[serve] trust_proxy = true` 时来源地址取 `X-Forwarded-For` 的最后一段。
 - `/mcp` 的一个批量请求里，每一次 `tools/call` 各算一次（T78；以前一批算一次，一个请求能调几千次）：超了的那几条各自回 JSON-RPC 错误 `-32000 请求过于频繁，稍后再试`，别的照常。
 - `/share` 不用登录，按来源地址限速：每分钟 20 次，超过 → 429（`App.share_ok`）。
@@ -839,7 +839,7 @@ curl -s $KB/v1/items/1e4b7c9d02 -H "Authorization: Bearer $KB_TOKEN"
 | `title` / `note` / `tags` | | 实际写入的值（只回传这次改了的） |
 | `body_changed` | 布尔 | 这次是否改了正文 |
 
-错误：404 没有这篇文档、文档文件已不存在；403 私密文档；409 状态不允许（`... 的状态是 ...，没有可以修改的文档`、`只有已入库的文档可以改分类`）；400 `正文不能为空...`、`正文太长`、`没有要修改的内容`、`没有分类 '...'`、`title 应该是文字`（`note`、`body` 同）、`tags 应该是数组或逗号分隔的文字`、`later 只能是 todo、done 或 none`；423 写入锁被占。
+错误：404 没有这篇文档、文档文件已不存在；403 私密文档；409 状态不允许（`... 的状态是 ...，没有可以修改的文档`、`只有已入库的文档可以改分类`；“已失效”的文档还在，算已入库，T98）；400 `正文不能为空...`、`正文太长`、`没有要修改的内容`、`没有分类 '...'`、`title 应该是文字`（`note`、`body` 同）、`tags 应该是数组或逗号分隔的文字`、`later 只能是 todo、done 或 none`；423 写入锁被占。
 
 ```bash
 curl -s $KB/v1/items/1e4b7c9d02/edit -H "Authorization: Bearer $KB_TOKEN" -H 'Content-Type: application/json' \
@@ -1968,7 +1968,7 @@ kb find --tag-any RAG,检索 --tag-not 教程  # 带 RAG 或检索、并且不�
 
 - 中心机：本地执行，不加锁。
 - 在线客户端：转发 `POST /v1/find`。
-- 镜像客户端：查本机镜像（先按 `[mirror] auto_pull_hours` 自动拉取）；`--hub` 或 `--private` 转发。
+- 镜像客户端：查本机镜像（先按 `[mirror] auto_pull_hours` 自动拉取；这一次不算向量，失败后 10 分钟内不再试，MCP 的 `kb_find` 会把“镜像没能更新”那句带在结果末尾）；`--hub` 或 `--private` 转发。
 - 命令行没有 HTTP 接口的 `days` 和 `sort`。没有结果时退出码是 2。
 
 #### kb read — 读文档
@@ -2020,7 +2020,7 @@ kb recent --done 1e4b7c9d02
 | `--limit <N>` | 30 | |
 
 - 中心机：本地执行。
-- 在线客户端：转发 `GET /v1/status`（要 write 令牌）；`--status`、`--limit` 被忽略，固定显示待处理的四种状态、最多 50 条。
+- 在线客户端：转发 `GET /v1/status`（要 write 令牌）。中心机只给待处理的（最多 50 条）：`--status` 在这些里面筛，`--limit` 截条数；`--status archived` 报错并指到 `kb recent`（T98，以前两个参数都被悄悄忽略）。
 - 只有镜像：不可用。
 
 #### kb stats — 查询统计

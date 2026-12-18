@@ -101,7 +101,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | 客户端 `kb.toml` | 只有 `[remote] url / token_env` | `[mirror] url / dir / embed / auto_pull_hours`，可同时配 `[remote]` |
 | 初始化 | `kb init <目录> --client <地址>` | `kb init <目录> --mirror <仓库> [--client <地址>]` |
 | 数据在哪 | 全在中心机 | 普通文档的副本在本机 `mirror/docs/`，本机 `.qmd` 索引 |
-| 查询 | 每次请求中心机 `POST /v1/find`、`GET /v1/docs/…` | 查本机；断网可用；查找前距上次拉取超过 `auto_pull_hours`（默认 6）先自动拉一次（`mirror.maybe_pull`） |
+| 查询 | 每次请求中心机 `POST /v1/find`、`GET /v1/docs/…` | 查本机；断网可用；查找前距上次拉取超过 `auto_pull_hours`（默认 6）先自动拉一次（`mirror.maybe_pull`；这一次只更新关键词索引，向量留给 `kb pull`；失败后 10 分钟内不再试） |
 | 私密文档 | 令牌带 `allow_private` 且请求里写 `private` | 镜像里没有；`--private` 交给中心机，没配 `[remote]` 时报错 |
 | 入库 | 转发 `POST /v1/add` | 配了 `[remote]` 才能入库 |
 | 客户端要装 | Python + kb | 另需 Node 22 + QMD + Git；语义检索要下载约 640 MB 向量模型（`kb pull --no-embed` 可跳过） |
@@ -125,7 +125,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `__init__.py` | 版本号 | `__version__` | — |
 | `__main__.py` | 命令行入口：全部子命令的参数解析和分发（`kb --help` 列出；`build_parser` 按用途调七个 `_parser_*`，T82）；客户端转发的分流；来源展开；清单索引页；调用同步 | `main`、`build_parser`、`expand_sources`、`run_batch`、`write_collection`、`cmd_sync`、`cmd_refresh`、`cmd_watch`、`cmd_tags`、`via_hub`、`remote_add`、`LABEL`、`WRITE_CMDS`、`SYNC_CMDS` | `client config convert fetch github linklist manage pipeline search store usage`；延迟 `backup browse doctor evalset fix initkb llm mcp mirror qmdd quick refresh related remind review server stats tags trash vault` |
 | `config.py` | 读 `kb.toml`，叠加默认值和 `.kb/settings.json`；镜像模式下改写路径和分类表；新建只有自己能读的目录和文件（T58） | `Config`（`path`、`categories`、`local_only`、`has_local_only`、`llm`、`remote`、`mirror`、`overlay_file`、`save_overlay`）、`find_config`、`DEFAULTS`、`private_dir`、`private_file`、`shared_with_others` | 延迟 `tags` |
-| `store.py` | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`set_later`、`later_done`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | `config` |
+| `store.py` | SQLite 状态库：建表、迁移、全部读写 | `Store`（`upsert`、`get`、`by_key`、`by_sha`、`find_prefix`、`list`、`counts`、`items_page`、`set_fields`、`set_later`、`later_done`、`meta_get/set`、`token_*`、`session_*`、`queue_*`、`reminder_*`、`vault_*`、`backup_to`）、`SEARCHABLE`、`SCHEMA`、`MIGRATIONS`、`SCHEMA_VERSION` | `config` |
 | `pipeline.py` | 入库流水线：来源标识、隐私路由、转换、敏感检查、清洗与分类（一次模型调用）、标签归一、把关、归档；四层落盘（原件、抽取层、历史版本、代码块校验）；文档头部的读写 | `process_source`、`Options`、`source_key`、`pick_models`、`private_by_rule`、`split_blocks`、`block_listing`、`save_layers`、`save_version`、`list_versions`、`code_intact`、`render_doc`、`read_frontmatter`、`update_frontmatter`、`write_atomic` | `assets codeblocks config convert fetch github linklist llm search sensitive similar store tags usage`；延迟 `manage` |
 | `convert.py` | 各种来源 → Markdown：HTML（trafilatura，缺失时内置提取器；公众号专用提取；代码块、图片和表格先换成占位符再提取）、PDF、Word、图片（视觉模型）、文本、Markdown | `convert_url`、`convert_file`、`html_to_markdown`、`wechat_to_markdown`、`Converted`、`NeedsVision`、`is_url`、`canonical_url`、`decode_bytes` | `codeblocks media` |
 | `fetch.py` | 下载网页：按域名限速、识别“被限制/已失效”、代理和备用接口轮换、内网地址防护 | `fetch`、`throttle`、`classify`、`guard_url`、`FetchBlocked`、`FetchGone`、`Forbidden`、`GUARD_INTERNAL` | — |
