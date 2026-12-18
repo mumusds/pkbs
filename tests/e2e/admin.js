@@ -284,6 +284,10 @@ const CASES = {
     await page.waitForSelector('.dialog', { state: 'detached' });
     out.trashDays = await page.evaluate(async () => (await api('GET', '/v1/admin/settings')).trash.keep_days);
     out.pressed = await page.evaluate(() => { location.hash = '#/admin/items'; return true; });
+    /* T98：格子里还留着没保存的 0，离开系统页先问一句 */
+    await page.waitForSelector('.dialog');
+    out.leaveAsk = await page.textContent('.dialog');
+    await page.click('.dialog .btn.danger');
     await page.waitForSelector('.seg button[aria-pressed]');
     out.segPressed = await page.locator('.seg button[aria-pressed="true"]').count();
     return out;

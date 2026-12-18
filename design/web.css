@@ -143,5 +143,4 @@ html.mini .stage.home .sbox, html.mini .stage.home .quick, html.mini .stage.home
   .reader { border: 0; margin: 0; overflow: visible; }
   .reader .prose { max-height: none; overflow: visible; }
   .prose pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-  body { background: #fff; }
 }

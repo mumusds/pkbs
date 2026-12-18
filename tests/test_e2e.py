@@ -1705,6 +1705,7 @@ class PolishE2E(HomeCase):
         self.assertEqual(sum(1 for r in self.store.list() if (r["title"] or "") in ("第一篇", "第二篇")), 2)
         self.assertIn("关闭回收站？", out["trashAsk"])
         self.assertNotEqual(out["trashDays"], 0)
+        self.assertIn("还有没保存的内容", out["leaveAsk"])              # T98：系统页改了没保存就走，先问
         self.assertEqual(out["segPressed"], 1)
 
     def test_t90(self):
