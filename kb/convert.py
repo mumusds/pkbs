@@ -95,13 +95,20 @@ def canonical_url(url: str) -> str:
         p = urllib.parse.urlsplit(url.strip())
     except ValueError:                     # 写坏的网址：原样当键，不在这里出错
         return url.strip()
-    query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
-             if not TRACKING_PARAMS.match(k)]
+    try:
+        urllib.parse.unquote_to_bytes(p.query).decode("utf-8")
+        query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+                                        if not TRACKING_PARAMS.match(k)])
+    except UnicodeDecodeError:
+        # 查询串不是 UTF-8（老网站的 GBK）：解码再编码会把不同的词都变成同一串替换符，两个网页算成一个来源，
+        # 后存的把先存的换掉（T96）。原样留着，只去掉跟踪参数
+        query = "&".join(seg for seg in p.query.split("&")
+                         if seg and not TRACKING_PARAMS.match(urllib.parse.unquote(seg.split("=", 1)[0], errors="replace")))
     path = p.path.rstrip("/") or "/"
     # 片段一般只是页内的位置，丢掉；以 #/ 或 #! 开头的是单页应用的路由（docsify、旧式的 Vue 文档站），那就是另一页：
     # 以前一并丢掉，同一个站的两页算成同一个来源，后存的把先存的换掉了（T84）
     frag = p.fragment if p.fragment.startswith(("/", "!")) else ""
-    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, urllib.parse.urlencode(query), frag))
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, query, frag))
 
 
 def fetch_url(url: str, timeout: int = 30) -> tuple[bytes, str, str]:
@@ -458,8 +465,11 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
     except ImportError:
         if not shutil.which("pdftotext"):
             raise RuntimeError(f'处理 PDF 需要安装 pymupdf4llm（{sys.executable or "python3"} -m pip install "pkbs[pdf]"）或系统命令 pdftotext')
-        md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode(
-            "utf-8", errors="replace")
+        try:
+            md = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode(
+                "utf-8", errors="replace")
+        except subprocess.CalledProcessError:
+            raise BadFile("PDF 打不开，文件可能坏了或者加了密码") from None
         pages = md.count("\f") or 1
         notes.append("未安装 pymupdf4llm，使用 pdftotext 提取，表格和标题层级可能丢失")
     text_chars = len(re.sub(r"\s+", "", md))
@@ -529,8 +539,11 @@ def docx_to_markdown(path: Path) -> Converted:
     except Exception:   # 未安装，或安装时没带 [docx] 依赖：换下一种方式
         pass
     if shutil.which("pandoc"):
-        out = subprocess.run(["pandoc", "-f", "docx", "-t", "gfm", "--wrap=none", str(path)],
-                             capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode("utf-8")
+        try:
+            out = subprocess.run(["pandoc", "-f", "docx", "-t", "gfm", "--wrap=none", str(path)],
+                                 capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode("utf-8")
+        except subprocess.CalledProcessError:          # 以前把整条 pandoc 命令当报错给人看（T96）
+            raise BadFile("Word 文档打不开，文件可能坏了") from None
         return Converted("docx", out)
     return Converted("docx", _docx_builtin(path), notes=["未安装 markitdown 或 pandoc，表格和图片未保留"])
 
@@ -588,7 +601,7 @@ def convert_file(path: Path, vision: Callable[[bytes, str], str] | None = None,
     ext = path.suffix.lower()
     kind = EXT_KIND.get(ext)
     if kind is None:
-        raise RuntimeError(f"不支持的文件类型：{ext or '（无扩展名）'}")
+        raise BadFile(f"不支持的文件类型：{ext or '（无扩展名）'}")
     raw = path.read_bytes()
     if kind == "html":
         conv = html_to_markdown(decode_bytes(from_mhtml(raw) if path.suffix.lower() in (".mhtml", ".mht") else raw))
@@ -633,7 +646,7 @@ def convert_url(url: str, tmp_dir: Path, timeout: int, vision: Callable[[bytes, 
             raise NeedsVision("图片需要配置 vision_model 才能识别")
         conv = Converted("image", vision(data, ctype.split(";")[0]), used_vision=True, raw_ext=".img")
     elif "text/plain" in ctype or "text/markdown" in ctype:
-        body = decode_bytes(data, ctype)
+        body = decode_bytes(data, ctype, meta=False)       # 不是网页：正文里提到的 <meta charset=…> 不是它自己的编码（T96）
         m = re.search(r"^(?:Title:\s*|#\s+)(.+)$", body[:2000], re.MULTILINE)
         conv = Converted("web" if via != "direct" else "txt", body, title=m.group(1).strip() if m else "",
                          raw_ext=".md" if via != "direct" else ".txt")

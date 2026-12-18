@@ -21,7 +21,7 @@ Every request carries the access token you entered, to authenticate to your own 
 ## What the add-on does not do
 
 - It does not read the pages you visit in the background and does not record browsing history.
-- It does not contact any host other than the address you entered.
+- Your data goes only to the address you entered. While saving a page, the add-on may re-request that page's own content from the site you are on (the page itself, the image you chose to save, the site icon), exactly as visiting the page does; it contacts nothing else.
 - It does not collect anything for analytics or to identify you.
 
 ## After the data reaches the server

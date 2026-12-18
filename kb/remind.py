@@ -31,7 +31,7 @@ _WEEK = r"(?:周|星期|礼拜)([一二三四五六日天1-7])"
 _AMPM = r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明早|明晚)?"
 # 分钟：带“分”的中间可以有空格；不带“分”的要紧贴着“点”，后面还不能是量词——“9点 3号楼开会”“10点20人团建”里的数不是分钟（T89）
 _TIME = re.compile(_AMPM + r"\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|" + _NUM + r"\s*[点时](?:\s*(半|一刻|三刻|" + _NUM + r"\s*分)|"
-                   + _NUM + r"(?![\d零〇一二两三四五六七八九十号个人楼层天月年日次位名张篇页条件份%])|整|钟(?!头))?)")
+                   + _NUM + r"(?![\d零〇一二两三四五六七八九十号个人楼层天月年日次位名张篇页条件份%])|整(?![理顿改合个天晚夜修治齐体洁装编])|钟(?![头表点楼声]))?)")
 
 
 def _n(s: str) -> int:
@@ -50,10 +50,42 @@ def _month_end(y: int, m: int) -> int:
     return calendar.monthrange(y, m)[1]
 
 
-def _ymd(y: int, m: int, d: int) -> tuple[int, int, int]:
+class _NoSuchDay(ValueError):
+    """写了日历上没有的一天（2 月 30 日、4 月 31 日）。"""
+
+
+def _ymd(y: int, m: int, d: int, clamp: bool = False) -> tuple[int, int, int]:
+    """明说的年月日。日历上没有这一天时报 _NoSuchDay：以前悄悄落到月底，多半是写错了日子（T96）。
+    clamp：只给“每年 2 月 29 日”用，平年落在 28 日。"""
     if not (1 <= m <= 12 and 1 <= d <= 31):
         raise ValueError
+    if d > _month_end(y, m) and not clamp:
+        raise _NoSuchDay
     return y, m, min(d, _month_end(y, m))
+
+
+_WDN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 7, "天": 7}
+_SEVERAL = "一条提醒只能写一个星期几。几个星期几的，分几条建"
+_NO_DAY = "日历上没有这一天。看一下月份和日子有没有写错"
+
+
+def _unclear(s: str) -> str:
+    """一条提醒只放得下一个星期几：“每周一三五”“周一到周五”认不了就明说（T95）。
+    只看当时间用的那一段（T96）：内容里的“整理周一到周五的排班表”“每周五日常备份”不算。"""
+    wk = r"(?:周|星期|礼拜)"
+    m = re.match(r"\s*(?:提醒我?|记得|别忘了?)?\s*每?(?:个)?" + wk + r"([一二三四五六日天1-7])\s*(?:[到至]\s*" + wk + r"?|[~\-—]\s*" + wk + r")"
+                 r"([一二三四五六日天1-7])(?![号楼点层个])", s)
+    if m:
+        if m.group(1) in "一1" and m.group(2) in "五5":
+            return "“周一到周五”请写成“每个工作日”，比如“每个工作日 9点 打卡”"
+        return _SEVERAL
+    m = re.search(r"每(?:个)?" + wk + r"([一二三四五六日天]{2,})(.?)", s)
+    if m:
+        days = [_WDN[c] for c in m.group(1)]
+        rising = all(a < b for a, b in zip(days, days[1:]))          # “一三五”是，“五一（下班）”“六一（早）”不是
+        if rising and (len(days) >= 3 or not m.group(2) or re.match(r"[\s，,。；;、:：\d早上下中晚凌傍]", m.group(2))):
+            return _SEVERAL
+    return ""
 
 
 PARSE_MAX = 500                     # 存下来的提醒最多这么长（create 里也是这个数）；再长的只认前面这些
@@ -94,15 +126,10 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
     def weekday(target: int, base: int = 0) -> tuple[int, int, int]:
         return plus((target - now.weekday()) % 7 + base)
 
-    # 一条提醒只放得下一个星期几：“每周一三五”“周一到周五”以前只认第一个，剩下的字留在内容里（T95）。认不了就明说
-    unclear = ""
-    if re.search(r"每(?:个)?(?:周|星期|礼拜)(?:一到五|1到5)|(?:周|星期|礼拜)(?:一|1)\s*[到至~\-—]\s*(?:周|星期|礼拜)?(?:五|5)", s):
-        unclear = "“周一到周五”请写成“每个工作日”，比如“每个工作日 9点 打卡”"
-    elif (m := re.search(r"每(?:个)?(?:周|星期|礼拜)([一二三四五六日天]{2,})(?![个点号日月年人次起])", s)) and len(set(m.group(1))) == len(m.group(1)) \
-            or re.search(_WEEK + r"\s*[到至]\s*" + _WEEK, s):
-        unclear = "一条提醒只能写一个星期几。几个星期几的，分几条建"
+    no = lambda why: {"due": None, "recur": "", "text": text.strip(), "matched": [], "in_past": False, "unclear": why}
+    unclear = _unclear(s)
     if unclear:
-        return {"due": None, "recur": "", "text": text.strip(), "matched": [], "in_past": False, "unclear": unclear}
+        return no(unclear)
     # ---- 重复 ----
     if m := take(r"每(?:个)?工作日"):
         recur, date = "weekdays", today
@@ -111,7 +138,9 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
     elif m := take(r"每年\s*" + _NUM + r"\s*月\s*" + _NUM + r"\s*[日号]?"):
         recur = "yearly"
         try:
-            date = _ymd(now.year, _n(m.group(1)), _n(m.group(2)))
+            date = _ymd(now.year, _n(m.group(1)), _n(m.group(2)), clamp=(_n(m.group(1)), _n(m.group(2))) == (2, 29))
+        except _NoSuchDay:
+            return no(_NO_DAY)
         except ValueError:
             date = None
     elif m := take(r"每(?:个)?月\s*(?:的)?\s*(?:" + _NUM + r"\s*[日号]|(月?[底末]|最后一天))"):
@@ -132,7 +161,7 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
                 date = _ymd(y, _n(m.group(2)), _n(m.group(3)))
                 if not m.group(1) and date < today:
                     date = _ymd(y + 1, _n(m.group(2)), _n(m.group(3)))
-            elif m := take(r"(?<![\d:：])(\d{1,2})[-/](\d{1,2})(?![\d:：])"):
+            elif m := take(r"(?<![\d:：])(\d{1,2})[-/](\d{1,2})(?![\d:：]|\s*[个只条件张篇页人次元块岁斤克米%])"):      # “买 10-20 个鸡蛋”是数量（T96）
                 date = _ymd(now.year, int(m.group(1)), int(m.group(2)))
                 if date < today:
                     date = _ymd(now.year + 1, int(m.group(1)), int(m.group(2)))
@@ -194,6 +223,8 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
                     if d < now.day or d > _month_end(y, mo):       # 这个月没有这一天（2 月写 30 号）：是下个月的（T95）
                         y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
                     date = (y, mo, min(d, _month_end(y, mo)))
+        except _NoSuchDay:
+            return no(_NO_DAY)
         except (ValueError, KeyError):
             date = None
     # ---- 钟点 ----

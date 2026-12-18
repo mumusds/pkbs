@@ -18,7 +18,7 @@ from pathlib import Path
 from . import convert, github
 
 # 成对的括号算网址的一部分（维基百科的词条 …/Python_(编程语言)）；落单的右括号是句子的，不是网址的
-URL_RE = re.compile(r"https?://(?:[^\s<>\"'（）()】，。；]|\([^\s<>\"'()]*\))+", re.I)
+URL_RE = re.compile(r"https?://(?:[^\s<>\"'（）()】，。；、！？：“”‘’《》「」]|\([^\s<>\"'()]*\))+", re.I)
 LIST_EXT = {".txt", ".text", ".url", ".urls", ".list"}
 
 
@@ -116,14 +116,16 @@ def parse(path: Path) -> LinkList:
         pending = []
 
     for raw in text.splitlines():
-        line = raw.strip()
+        line = re.sub(r"^(?:[-*+•]|\d+[.、)])\s+(?=https?://\S+$)", "", raw.strip())      # “- https://…”“1. https://…”也是网址行（T96）
         if not line:
             heading, last_key = [], None
             if pending:
                 blank_since_text = True
             continue
         if _is_url_line(line):
-            if pending:
+            if pending and URL_RE.search(" ".join(pending)):
+                flush_pending()                  # 上一行是“网址 说明”写在一起的：它自己是一条，不是这一条的标题（T96；以前整条丢了）
+            elif pending:
                 heading, pending = pending, []
             add(line, heading)
             last_key, blank_since_text = source_key(line.rstrip(".,;")), False
@@ -132,8 +134,8 @@ def parse(path: Path) -> LinkList:
         if last_key is not None:                 # 紧跟在链接后面：是上一条的备注
             merged[last_key].notes.append(line)
             continue
-        if blank_since_text and pending and URL_RE.search(" ".join(pending)):
-            flush_pending()                      # 上一段文字自成一条，新的一段重新开始
+        if pending and URL_RE.search(" ".join(pending)) and (blank_since_text or URL_RE.search(line)):
+            flush_pending()                      # 上一段文字自成一条，新的一段重新开始；连着两行各带一个网址的也是两条（T96）
         blank_since_text = False
         pending.append(line)
     flush_pending()

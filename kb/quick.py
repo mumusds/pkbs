@@ -381,10 +381,12 @@ def enrich_link(cfg: Config, store: Store, opts: dict[str, Any]) -> dict[str, An
         return done("已经有简介了")
     mine = [t.strip() for t in re.sub(r"^\n  标签：", "", have.group(0)).split("、") if t.strip()] if have else []
     rest = rest[have.end():] if have else rest
-    llm = pick_models(cfg, private_by_rule(cfg, url), False, True, store)[0]
+    # 这篇“网址”本身标成了私密的，里面新加的一行也不交给外部模型（T96：以前只看网址命没命中规则）
+    priv = private_by_rule(cfg, url) or tagmod.private_doc(cfg, store, row=row, head=meta)
+    llm = pick_models(cfg, priv, False, True, store)[0]
     if llm is None:
-        return done("这个网址命中了隐私规则，只能用本地模型，而本地模型没有配置；没有发给任何接口"
-                    if private_by_rule(cfg, url) else "没有可用的模型，没有生成简介")
+        return done(("这个网址命中了隐私规则" if private_by_rule(cfg, url) else "这篇是私密的")
+                    + "，只能用本地模型，而本地模型没有配置；没有发给任何接口" if priv else "没有可用的模型，没有生成简介")
     if llm.name == "external" and sensitive.scan("\n".join((title, desc, note, excerpt))):
         return done("页面摘要里含敏感信息，没有生成简介")
     index = tagmod.load_index(cfg, store, fresh=True)
@@ -431,7 +433,12 @@ def known_urls(store: Store, cfg: Config, urls: list[str], private: bool = True)
     d = cfg.path("library") / LINKS_CATEGORY
     if d.is_dir():
         for p in d.glob("*.md"):
-            have.update(linklist.source_key(u) for u in _ROW_URL.findall(p.read_text(encoding="utf-8", errors="ignore")))
+            body = p.read_text(encoding="utf-8", errors="ignore")
+            if not private:                             # 私密的那篇“网址”里的也不算（T96）
+                head = read_frontmatter(p)[0]
+                if head.get("privacy") == "local" or str(head.get("id") or "") in hidden:
+                    continue
+            have.update(linklist.source_key(u) for u in _ROW_URL.findall(body))
     n = 0
     for u in urls:
         key = linklist.source_key(u)

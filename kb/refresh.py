@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 from . import convert, fetch, similar
 from .config import Config
-from .pipeline import EXCERPT_MARK, Options, outside_lock, process_source, read_frontmatter, update_frontmatter
+from .pipeline import EXCERPT_MARK, Options, error_text, outside_lock, process_source, read_frontmatter, update_frontmatter
 from .store import Store
 
 CTYPE = {".html": "text/html; charset=utf-8", ".pdf": "application/pdf", ".md": "text/markdown", ".txt": "text/plain"}
@@ -67,7 +67,7 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
             update_frontmatter(doc, {"link_dead": True, "link_checked": today})
         return {"result": "dead", "message": f"原链接已失效（{e}），库里的这份已是唯一的副本", "touched": not meta.get("link_dead")}
     except Exception as e:                       # 被限制、超时、断网：这次不算，下次再查
-        return {"result": "failed", "message": f"{type(e).__name__}: {e}"[:200]}
+        return {"result": "failed", "message": error_text(e)[:200]}
 
     old_file = (cfg.root / str(meta.get("source_file") or "")).resolve()
     old_md = None
@@ -115,7 +115,9 @@ def check_one(cfg: Config, store: Store, r: Any) -> dict[str, Any]:
         return {"result": "failed", "message": f"重新处理后是“{status_label(res['status'])}”" + (f"：{why}" if why else "")}
     return {"result": "updated", "touched": True,
             "message": "内容有更新，已重新处理" + ("；新版本需要人工确认：" + "；".join(res.get("reasons") or [])
-                                              if res["status"] == "review" else "")}
+                                              if res["status"] == "review" else
+                                              # 换掉了人改过正文的那一版：旧版存在哪要说出来（T96；以前只进了状态库）
+                                              "".join("；" + w for w in (res.get("reasons") or []) if "versions/" in w))}
 
 
 def run(cfg: Config, store: Store, older_than_days: float | None = None, limit: int | None = None,
@@ -131,7 +133,7 @@ def run(cfg: Config, store: Store, older_than_days: float | None = None, limit: 
         try:
             res = check_one(cfg, store, r)
         except Exception as e:
-            res = {"result": "failed", "message": f"{type(e).__name__}: {e}"[:200]}
+            res = {"result": "failed", "message": error_text(e)[:200]}
         stats["checked"] += 1
         stats[res["result"]] += 1
         stats["touched"] += bool(res.get("touched"))

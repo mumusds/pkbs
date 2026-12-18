@@ -97,6 +97,10 @@ class Config:
             # 写成 rules = ["*/private/*"] 时以前不报错也不生效：该私密的来源照常发给外部模型（T91）
             if not isinstance(rule, dict) or not rule or any(k not in ("glob", "domain") or not isinstance(v, str) or not v for k, v in rule.items()):
                 raise ConfigError(f'{self.file} 里 [privacy] rules 的第 {i} 项要写成 {{ glob = "…" }} 或 {{ domain = "…" }}，现在是 {rule!r}')
+            dom = str(rule.get("domain") or "").strip().lstrip("*").strip(".")
+            if "domain" in rule and (not dom or any(c in dom for c in "/:*? ")):
+                # 写成 "https://git.corp"、"pan.corp/" 的以前不报错也永远对不上（T96）
+                raise ConfigError(f'{self.file} 里 [privacy] rules 的第 {i} 项：domain 只写域名，比如 {{ domain = "wiki.example.com" }}，不带 https://、路径和端口；现在是 {rule["domain"]!r}')
         # 不认识的节和分类里不认识的键：不报错（新版本的配置拿到旧版本上还能用），记下来由 kb doctor 说（T91）。
         # [pipline]、[categories.x] local-only = true 这样的笔误以前悄悄按默认值走，后一种的后果是分类不是“仅本地”
         self.unknown = [f"[{k}]" for k in loaded if k not in DEFAULTS]

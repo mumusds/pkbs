@@ -96,7 +96,7 @@ _API_KEYS = re.compile(
     r"|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"   # JWT
     r")(?![A-Za-z0-9_\-])")
 _PASSWORD = re.compile(
-    r"(?i)(?:pass(?:word|wd)?|pwd|secret|token|api[_\-]?key|access[_\-]?key|密码|口令|密钥)"
+    r"(?i)(?:pass(?:word|wd)?|pwd|secret(?:[_\-]?key)?|private[_\-]?key|encryption[_\-]?key|token|api[_\-]?key|access[_\-]?key|密码|口令|密钥)"
     r"[\"']?\s*[:=：]\s*[\"']?([^\s\"'`,;，；<>]{8,80})")
 # 请求头里的令牌：Authorization: Bearer xxxx。值要像密钥（有字母有数字、不是占位写法）
 _BEARER = re.compile(r"(?i)(?<![A-Za-z])authorization[\"']?[ \t]*[:=][ \t]*[\"']?bearer[ \t]+([A-Za-z0-9._~+/=\-]{20,400})")

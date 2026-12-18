@@ -137,6 +137,10 @@ def publish(cfg: Config, store: Any = None, push: bool = True) -> dict[str, Any]
         if not dest.is_file() or dest.read_bytes() != data:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
+    if not want and out.is_dir() and any(p.is_file() for p in out.rglob("*")):
+        # 检索目录是空的（恢复之后还没同步、[paths] ready 写错了）：照着发布会把镜像里的文档全删掉并推送，各台客户端一拉就空了（T96）
+        raise KBError("没有可以发布的文档：检索目录是空的，多半是还没有同步。先运行 kb sync 再发布；镜像没有动。"
+                      f"真要清空镜像，删掉 {out} 再发布")
     if out.is_dir():
         for old in sorted(out.rglob("*"), reverse=True):
             if old.is_file() and old.relative_to(out).as_posix() not in want:

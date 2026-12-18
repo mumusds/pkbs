@@ -161,6 +161,7 @@ def audit(cfg: Config, store: Any, missing_archived: bool = True) -> tuple[list[
     """文档文件（raw_mds/ 和 review/ 下的 .md）和状态库逐项对一遍。返回 (对不上的, 查了几个文件)。只读。
     missing_archived=False 时不报“已入库的记录没有文件”（kb doctor 的四层核对已经报了）。"""
     from . import tags as tagmod
+    from . import trash
     from .pipeline import read_frontmatter, update_frontmatter
     out: list[Issue] = []
     root = cfg.root.resolve()
@@ -253,6 +254,8 @@ def audit(cfg: Config, store: Any, missing_archived: bool = True) -> tuple[list[
         if not (root / row["doc_path"]).is_file():
             out.append(Issue("no_file", f"{doc_id}（{row['title'] or '没有标题'}）",
                              f"状态库里是“{_STATUS_TEXT.get(row['status'], row['status'])}”，文件 {row['doc_path']} 不在了",
+                             f"文件在回收站里（删除做到一半断了）：kb remove {doc_id} 之后 kb trash restore {doc_id} 可以放回"
+                             if trash.get(cfg, doc_id) else
                              f"从备份里把文件拿回来，或者 kb remove {doc_id} 去掉这一条"))
     return out, files
 
@@ -298,7 +301,9 @@ def run(cfg: Config, store: Any) -> int:
     if store is None:
         print("  [说明] 这台机器是客户端，拦下原因在中心机上：到中心机上运行 kb doctor --fix")
         return 0
-    r = fix_reasons(cfg, store)
+    from .manage import write_lock
+    with write_lock(cfg, "kb doctor --fix", wait=120, notice=True):      # 它改状态库和文档头部：也要拿写入锁（T96）
+        r = fix_reasons(cfg, store)
     if not r["spots"]:
         print("  [通过] 没有要换的")
     else:
@@ -306,7 +311,6 @@ def run(cfg: Config, store: Any) -> int:
     if r["unsure"]:
         print(f"  [说明] 有 {r['unsure']} 处认不准是不是旧写法（密码里本来就有星号），没有动。想换的话重新处理那一篇。")
     print("\n文件和状态库对账")
-    from .manage import write_lock
     with write_lock(cfg, "kb doctor --fix", wait=120, notice=True):
         done, left, files = fix_records(cfg, store)
     _listing("已改", done)

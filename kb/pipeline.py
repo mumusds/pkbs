@@ -107,7 +107,7 @@ def source_key(source: str, opts: Options) -> tuple[str, str, bool]:
     base, mark, tail = source.partition(EXCERPT_MARK)
     if mark or opts.excerpt:
         if opts.prefetched is None:
-            raise RuntimeError("这是从网页上选中的一段，保存时的内容已经不在了；请在浏览器里重新选中并保存")
+            raise convert.BadFile("这是从网页上选中的一段，保存时的内容已经不在了；请在浏览器里重新选中并保存")
         tail = tail if re.fullmatch(r"[0-9a-f]{10}", tail) else sha256_bytes(opts.prefetched)[:10]
         return convert.canonical_url(base) + EXCERPT_MARK + tail, base, True
     return github.canonical(source) or convert.canonical_url(source), source, False
@@ -251,14 +251,32 @@ def block_listing(blocks: list[str], budget: int, hard: int = 0) -> str:
 
 
 def private_by_rule(cfg: Config, source: str) -> bool:
+    """来源命中 [privacy] rules 没有。域名不分大小写，规则写成 *.corp、主机名末尾带点的也认；glob 开头的 ~ 展开成主目录（T96）。"""
     for rule in cfg["privacy"].get("rules", []):
-        if "glob" in rule and not convert.is_url(source) and fnmatch.fnmatch(source, rule["glob"]):
-            return True
+        if "glob" in rule and not convert.is_url(source):
+            g = str(rule["glob"])
+            if fnmatch.fnmatch(source, g) or (g.startswith("~") and fnmatch.fnmatch(source, os.path.expanduser(g))):
+                return True
         if "domain" in rule and convert.is_url(source):
-            host = urllib.parse.urlsplit(source).hostname or ""
-            if host == rule["domain"] or host.endswith("." + rule["domain"]):
+            try:
+                host = (urllib.parse.urlsplit(source).hostname or "").rstrip(".").lower()
+            except ValueError:
+                host = ""
+            dom = str(rule["domain"]).strip().lower().lstrip("*").strip(".")
+            if dom and (host == dom or host.endswith("." + dom)):
                 return True
     return False
+
+
+def _seal_known(cfg: Config, store: Store, row: Any, opts: Options, private: bool, result: dict[str, Any]) -> dict[str, Any]:
+    """内容和已有的一篇一样、不再处理的时候：这次要私密（明说的，或命中规则）而那一篇不是，就把它标成私密，
+    这次给的标签和说明也并进去。以前直接回“未变化”“重复”，私密没生效也没说（T96）。"""
+    out = dict(result)
+    if private and row["privacy"] != "local" and row["doc_path"]:
+        from . import manage
+        if manage.seal_doc(cfg, store, row["id"]):
+            out.update(private=True, reasons=["内容没有变；已按这次的要求标成私密，同步之后只在私密索引里"])
+    return out
 
 
 # 重新处理一个来源却没成（抓不到、要识图而没有模型、私密而没有本地模型）时，状态库里这几种状态的那一行不动：
@@ -588,7 +606,7 @@ _FM = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 
 def read_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
     """读回本程序写出的文档头部（每行一个 key: JSON 值）。"""
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")       # 带 BOM 的（旧版记事本存过）也认得出头部（T96）
     m = _FM.match(text)
     if not m:
         return {}, text
@@ -1049,7 +1067,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
             raise _Stale()
 
     if opts.category and opts.category not in cfg.categories:
-        raise RuntimeError(f"分类 {opts.category!r} 不在 kb.toml 的分类表里")
+        raise convert.BadFile(f"分类 {opts.category!r} 不在 kb.toml 的分类表里")
     # 私密只升不降：以前是私密的，这次照旧，不管这次的选项。被拦下的草稿在用户决定前一律记成私密，那不是用户的选择；
     # 选了“不外发”而本地模型不可用的，停在“私密未处理”，还没有文档，看状态库（T35）
     kept_private = (before.get("privacy") == "local" and not before.get("held")) \
@@ -1072,10 +1090,13 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         sha = sha256_bytes(fpath.read_bytes())
         held.enter_context(keyed_lock("sha:" + sha))
         if existing and existing["content_sha"] == sha and existing["status"] in ("archived", "review") and not opts.force:
-            return {**result, "status": "unchanged"}
+            if opts.dry_run:
+                return {**result, "status": "unchanged"}
+            merged = merge_into_doc(cfg, existing, opts, store) if (opts.tags or opts.note) else False
+            return {**_seal_known(cfg, store, existing, opts, pre_private, result), "status": "unchanged", **({"merged": True} if merged else {})}
         dup = store.by_sha(sha)
         if dup and dup["id"] != item_id and not opts.force:
-            return {**result, "status": "duplicate", "of": dup["id"]}
+            return {**(result if opts.dry_run else _seal_known(cfg, store, dup, opts, pre_private, result)), "status": "duplicate", "of": dup["id"]}
     if opts.dry_run:
         return {**result, "status": "would_process", "private": pre_private}
 
@@ -1170,13 +1191,14 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
     if is_url:
         held.enter_context(keyed_lock("sha:" + sha))
         if existing and existing["content_sha"] == sha and existing["status"] in ("archived", "review") and not opts.force:
-            return {**result, "status": "unchanged"}
+            merged = merge_into_doc(cfg, existing, opts, store) if (opts.tags or opts.note) else False
+            return {**_seal_known(cfg, store, existing, opts, pre_private, result), "status": "unchanged", **({"merged": True} if merged else {})}
         dup = store.by_sha(sha)
         if dup and dup["id"] != item_id and not opts.force:
-            return {**result, "status": "duplicate", "of": dup["id"]}
+            return {**_seal_known(cfg, store, dup, opts, pre_private, result), "status": "duplicate", "of": dup["id"]}
 
     if not conv.markdown.strip():
-        raise RuntimeError("转换后没有任何正文")
+        raise convert.BadFile("转换后没有任何正文")
     origin = (opts.origin_url, opts.origin_title) if opts.origin_url and conv.kind == "image" else None   # 只对图片有效
     src_file, extract_file, layer_notes = save_layers(cfg, conv, sha, opts.force)
     saved_images = 0
@@ -1306,7 +1328,7 @@ def _process_locked(cfg: Config, store: Store, source: str, opts: Options, held:
         if near:
             flags.append("near_duplicate")
             # 私密文档的标题不写进别的文档的原因里：原因会进草稿的 frontmatter，没有私密权限的人也看得到（T79）
-            which = "一篇私密文档" if near["privacy"] == "local" else f"已有文档《{near['title'] or near['id']}》（{near['id']}）"
+            which = "一篇私密文档" if near["privacy"] == "local" or tagmod.private_doc(cfg, store, row=near) else f"已有文档《{near['title'] or near['id']}》（{near['id']}）"
             reasons.append(f"与{which}内容高度相似，确认入库会两篇都保留，丢弃则只留原来那篇")
     blocking = [r for r in reasons if r not in conv.notes]
     reasons += notes + layer_notes            # 说明放在最后，不计入拦下的原因

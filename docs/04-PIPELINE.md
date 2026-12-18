@@ -237,7 +237,7 @@
 | `bank_card` | 16–19 位数字（中间允许空格或 `-`），通过 Luhn（`_luhn_ok`，且至少 4 种不同数字），并且**前 40 个字符内**出现 `卡号\|银行\|储蓄卡\|信用卡\|借记卡\|账号\|帐号\|card\|account\|iban` |
 | `private_key` | `-----BEGIN … PRIVATE KEY-----` 到对应的 END（没有 END 则到文末） |
 | `api_key` | `sk-` + 20 位以上；`gh[pousr]_` + 30 位以上；`github_pat_` + 40 位以上；`AKIA` + 16 位大写字母数字；`AIza` + 35 位；`xox[baprs]-…`；`kb_` + 40 位以上；JWT（三段 `eyJ…`） |
-| `password` | `pass(word\|wd)?\|pwd\|secret\|token\|api[_-]?key\|access[_-]?key\|密码\|口令\|密钥` 后跟 `:`、`=`、`：`，值 8–80 个字符；值要通过 `_looks_secret`：不含占位写法（`your`、`xxx`、`***`、`example`、`sample`、`changeme`、`placeholder`、`${`、`$(`、`{{`、`<`、`…`、`...`、“你的”“我的”“此处”“这里”等），不含 `/` 和 `\`，同时有字母和数字，至少 5 种不同字符 |
+| `password` | `pass(word\|wd)?\|pwd\|secret(_key)?\|private_key\|encryption_key〔T96〕\|token\|api[_-]?key\|access[_-]?key\|密码\|口令\|密钥` 后跟 `:`、`=`、`：`，值 8–80 个字符；值要通过 `_looks_secret`：不含占位写法（`your`、`xxx`、`***`、`example`、`sample`、`changeme`、`placeholder`、`${`、`$(`、`{{`、`<`、`…`、`...`、“你的”“我的”“此处”“这里”等），不含 `/` 和 `\`，同时有字母和数字，至少 5 种不同字符 |
 | `conn_string` | 带密码的连接串 `<scheme>://[<user>]:<password>@<host>`；密码段 3–80 个字符且不是占位写法（`password`、`changeme`、`${…}`、`<…>` 等）。打码只换密码段。0.6.0 起，见 10.3 |
 | `credential` | 同一行或紧挨的两行里先“账号词 值”再“密码词 值”；密码值至少 4 个字符、不是占位写法。账号和密码之间可以用逗号、分号、顿号、`/`、`\|`、`&`、全角 `＆` 隔开。两个值都在引号（`'` `"` `` ` ``）前结束，密码值后面跟着 `&`、`＆` 也算结束：`curl -d'login=emma＆password=123'-X` 的密码是 `123`，不到 4 个字符，不算（T35）。打码只换密码值。和 `password` 重叠时只报这一条。0.6.0 起，见 10.3 |
 | `phone`（可选） | `1[3-9]` 开头的 11 位数字 |
@@ -600,7 +600,7 @@ keywords: […]
 | 抓取 `FetchGone` | `dead` | frontmatter 加 `link_dead: true`、`link_checked`；记检查时间；文档保留 |
 | 其他抓取异常 | `failed` | 不记检查时间，下次还查 |
 | 新旧原件字节完全相同 | `unchanged` | 记检查时间；之前标过失效的去掉标记 |
-| 新旧各转一遍 Markdown，`similar.changed_chars < [refresh] min_change_chars`（80） | `unchanged` | 同上；不调用模型 |
+| 新旧各转一遍 Markdown，`similar.changed_chars < [refresh] min_change_chars`（80） | `unchanged` | 同上；不调用模型。比较前去掉数字（不被阅读数、日期干扰），所以只改了数字的页面（价格表、版本号）算没变〔T96 写明〕 |
 | 新正文规范化后不到旧的一半 | `shrunk` | 不覆盖，提示人工看一下 |
 | 其余（包括旧原件不在了、扫描件比不了） | `updated` | `process_source(force=True)`，沿用分类、标题、私密；`trust` 只在没人改过正文（没有 `edited_at`）时沿用；标签不传，用户的由流水线按 6.6 保留；直连抓到的网页作为 `prefetched` 传下去，不再抓一次 |
 
@@ -621,7 +621,7 @@ keywords: […]
    - **几个标签**〔T46〕：`tag` 也可以是列表（`tag_list`），要同时带（`tagged_all`：每个按上面的规则认，认出来是同一个的只算一次，最多 `TAGS_MAX` = 5 个，多了报“一次最多 5 个标签”）。交给 QMD 的、列出的，都是同时带的那些。命令行和 MCP 的字符串先按逗号拆（`split_tag_arg`，全角逗号也算）。
    - 结果里另带 `tag`（展示用的写法，几个时用“、”连起来）、`tag_docs`（同时带这些标签的篇数）、`tag_names`（认出来的写法，顺序同给的）、`tag_missing`（一篇都没有的那几个）。`format_results`：有标签一篇都没有时说“没有文档带标签 X”（X 是没有的那几个）；都有、但没有文档同时带时说“没有文档同时带标签 A、B。少给一个标签试试。”；几个标签时别的说法里写“同时带标签”。查询日志的 `tag`：一个时是字符串，几个时是列表。
    - **带其中任何一个、不带**〔T64〕：`find` 另有 `tag_any`、`tag_not`（各最多 5 个，认法和 `tag` 一样）。范围由 `tag_scope` 圈：带全部 `tag`、并且带 `tag_any` 里至少一个、并且 `tag_not` 里的一个都不带；三样可以只给一部分。`tag_any` 认出来只剩一个（或者和 `tag` 里的重了）时并进 `tag`。`tag_not` 里库里没有的标签直接不要；只给 `tag_not` 时要有查询词，否则报“只给了不带的标签，再给一个查询词或一个要带的标签”，这时范围是不带这些标签的全部文档。给了这两样时结果另带 `tag_any_names`、`tag_any_missing`（`tag_any` 里一篇都没有的；全都没有时才当作“没有文档带标签 X”）、`tag_not_names`。说法由 `scope_text` 拼：“带标签 A、并且带 B 或 C、不带 D”；条件对不上时“没有文档带标签 A、不带 B。少给一个条件试试。”。查询日志里各记一项 `tag_any`、`tag_not`（认出来的写法）。交给 QMD 的过滤条件放不下范围里的 ID 时（超过 2048 篇，只给 `tag_not` 时容易碰到），照旧多要 25 条再在结果里筛，所以大库上只给“不带”的查找可能少于要的条数。
-4. 取多少条：`n` 限制在 1–20（`N_MAX`；只带标签、不带查询词时 1–50，`TAG_N_MAX`〔T40〕）；开了属性微调取 `min(n + 5, 25)`；按时间筛或排（`days`、`newest`）取 25。要来的这一批里筛掉私密的、备忘和清单、`days` 以外的之后不够 `n` 条、而 QMD 那边可能还有时，多要 4 倍再筛（关键词最多 400 条，语义检索最多 100 条）；关键词命中的全被筛掉时和没有命中一样，换语义检索再试一次〔T95〕。
+4. 取多少条：`n` 限制在 1–20（`N_MAX`；只带标签、不带查询词时 1–50，`TAG_N_MAX`〔T40〕）；开了属性微调取 `min(n + 5, 25)`；按时间筛或排（`days`、`newest`）取 25。要来的这一批里筛掉私密的、备忘和清单、`days` 以外的之后不够 `n` 条、而 QMD 那边可能还有时，多要 4 倍再筛（关键词最多 400 条，语义检索最多 100 条）；关键词命中的全是备忘、私密的时和没有命中一样，换语义检索再试一次〔T95〕；因为 `days` 筛掉的不补，圈了标签范围的也不补〔T96〕。范围交不给 QMD 筛时，“不在范围里的”和上面这几样一起算〔T96〕。
 5. **关键词**（默认）：`qmd search <q> -c <集合> --format json -n <条数> [--filter …]`，超时 30 秒。
 6. **语义**（`--deep`，或关键词没有结果且 `[qmd] deep_fallback` 为真）：`_deep`
    - 常驻 QMD 在运行（`qmdd.info`）：`POST http://127.0.0.1:<daemon_port>/query`，`{"searches": [{"type": "lex", "query": q}, {"type": "vec", "query": q}], "collections": [集合], "limit": n, "rerank": 布尔}`。

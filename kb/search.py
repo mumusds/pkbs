@@ -473,17 +473,6 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
             rows, mode, fell_back = _deep(cfg, q, coll, ask, flt, rerank), "query", True
         except KBError as e:                 # 没跑成（多半是超时）：结果里说一声，不然看起来像“语义检索也没有”（T91）
             fell_error = str(e)[:200]
-    if docs is not None and mode != "tag":
-        in_scope = lambda rs: [r for r in rs if str((r.get("metadata") or {}).get("id") or "") in ids
-                               or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs]
-        got, top = in_scope(rows), (TAG_REFETCH_DEEP if mode == "query" else TAG_REFETCH_MAX)
-        # 范围太大、交不给 QMD 筛的时候（T76）：要来的那一批筛完不够数，而 QMD 那边可能还有，就多要几倍再筛。
-        # 关键词检索最多要到 TAG_REFETCH_MAX 条；语义检索慢，最多 TAG_REFETCH_DEEP 条。
-        while scoped and tflt is None and len(got) < n and len(rows) >= ask and ask < top:
-            ask = min(ask * 4, top)
-            rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
-            got = in_scope(rows)
-        rows = got
     # 检索文件的头部没写私密、状态库或文档头部写了的（T84）：和 read 一样不给
     hidden = tagmod.private_ids(cfg, store) if not private and not cfg.mirror else set()
     show_hidden = source_type in HIDDEN_TYPES or category == "_memo"
@@ -499,10 +488,16 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                 continue
             out.append(r)
         return out
-    if mode != "tag" and rows and not (scoped and tflt is None):
-        # 要来的那一批筛完不够数、而 QMD 那边可能还有：多要几倍再筛，不然排在前面的备忘、旧文档会把后面符合的挤掉（T95）
+    narrow = keep
+    if docs is not None and mode != "tag":       # 按标签圈了范围：不在范围里的不要（范围太大、交不给 QMD 筛时全靠这一步，T76）
+        narrow = lambda rs: keep([r for r in rs if str((r.get("metadata") or {}).get("id") or "") in ids
+                                  or re.sub(r"^qmd://[^/]+/", "", r.get("file") or "") in docs])
+    if mode != "tag" and rows:
+        # 要来的那一批筛完不够数、而 QMD 那边可能还有：多要几倍再筛，不然排在前面的备忘、旧文档、范围外的会把后面符合的挤掉（T76、T95）。
+        # 关键词检索最多要到 TAG_REFETCH_MAX 条；语义检索慢，最多 TAG_REFETCH_DEEP 条。
         ask0, top = ask, (TAG_REFETCH_DEEP if mode == "query" else TAG_REFETCH_MAX)
-        while len(keep(rows)) < n and len(rows) >= ask and ask < top:
+        enough = keep if tflt is not None else narrow        # 范围交给 QMD 筛了的：要来的本来就在范围里，不为它多要
+        while len(enough(rows)) < n and len(rows) >= ask and ask < top:
             ask = min(ask * 4, top)
             try:
                 rows = _deep(cfg, q, coll, ask, flt, rerank) if mode == "query" else _keyword(cfg, q, coll, ask, flt)
@@ -510,16 +505,18 @@ def find(cfg: Config, query: str, *, category: str | None = None, source_type: s
                 if mode != "query":
                     raise
                 break                               # 语义检索多要的那一次没跑成：用手上的
-        rows = keep(rows)
+        rows = narrow(rows)
         if ask != ask0 and not (days or newest):
             rows = rows[:ask0]
-        if not rows and mode == "search" and not deep and retry and not fell_error:
-            try:                                # 关键词命中的全被筛掉了：和没有命中一样，换语义检索再试一次
-                rows, mode, fell_back = keep(_deep(cfg, q, coll, ask0, flt, rerank)), "query", True
+        if not rows and mode == "search" and not deep and retry and not fell_error and not since and docs is None:
+            # 关键词命中的全是备忘、私密的：和没有命中一样，换语义检索再试一次。
+            # 按时间筛掉的不补（T96）：命中的都是旧文档，语义检索找来的多半也是，白等几十秒；圈了标签范围的照旧不补
+            try:
+                rows, mode, fell_back = narrow(_deep(cfg, q, coll, ask0, flt, rerank)), "query", True
             except KBError as e:
                 fell_error = str(e)[:200]
     else:
-        rows = keep(rows)
+        rows = narrow(rows)
     _with_fresh(cfg, rows)
     rows = _still_there(cfg, store, rows)
     if mode == "tag":

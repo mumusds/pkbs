@@ -4,7 +4,7 @@
 
 ## What this add-on is
 
-A companion for **pkbs**, an open-source, self-hosted personal knowledge base (https://github.com/mumusds/pkbs). The add-on sends the page the user chooses to save to the user's own `kb serve` instance. It contacts no other host. There is no hosted service and no test account: the server runs on the user's machine. The steps below start a throwaway one in about five minutes.
+A companion for **pkbs**, an open-source, self-hosted personal knowledge base (https://github.com/mumusds/pkbs). The add-on sends the page the user chooses to save to the user's own `kb serve` instance. It sends data to no other host; while saving, it may re-request the current page's own content (the page, a chosen image, the favicon) from the site being saved. There is no hosted service and no test account: the server runs on the user's machine. The steps below start a throwaway one in about five minutes.
 
 The interface is in Simplified Chinese. The labels you need are quoted below with a translation.
 
@@ -26,7 +26,7 @@ kb serve
 
 1. The settings page opens after installation. In "中心机地址" (server address) enter `http://127.0.0.1:8765`; in "访问令牌" (access token) paste the token.
 2. Untick "生成简介和标签" (generate summary and tags) — it needs a language model, which the test server does not have.
-3. Click "保存并测试" (save and test). Firefox asks for permission for `http://127.0.0.1:8765/*` only; allow it. The page reports "已连接，设备名 reviewer，权限 write" (connected, device name reviewer, scope write).
+3. Click "保存并测试" (save and test). Firefox asks for permission for `http://127.0.0.1:8765/*` only; allow it. The page reports "已连接，设备名 reviewer，权限：读写" (connected, device name reviewer, scope: read-write).
 
 ## What works without a language model
 

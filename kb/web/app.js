@@ -248,6 +248,8 @@ function trapTab(e, root) {
 }
 /* 读取失败时的那一条：说原因，带“重试”（T83；以前后台好几页只有一句原因） */
 function failNote(e, retry) { return banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => retry() }, '重试')); }
+/* 这个窗口里进得了后台：管理权限，而且够宽。窄屏上不给通到后台的链接（T96：点过去是“请在电脑上使用”，回来处理结果也没了） */
+const adminHere = () => can('admin') && window.innerWidth >= ADMIN_MIN_WIDTH;
 function can(scope) { return ({ read: 1, write: 2, admin: 3 }[state.me && state.me.scope] || 0) >= { read: 1, write: 2, admin: 3 }[scope]; }
 /* 对话框。opts：autoCloseMs 到时自动关；sticky 点遮罩和按 Esc 不关、换页面时也留着（只显示一次的东西）；wide 宽版；cls 额外的类；onOpen(按钮们) 画好之后调。
    默认焦点：有破坏性按钮时落在“取消”上（误按 Enter 不会执行），否则落在最后一个按钮上。 */
@@ -1303,7 +1305,7 @@ function Home() {
     try {
       const res = await fresh(api('GET', `/v1/recent?n=${days || later ? 50 : 20}&days=${days}&q=${encodeURIComponent(days ? '' : q)}&type=${type}&category=${encodeURIComponent(cat)}&later=${lt}`));
       if (later && !res.items.length) out.replaceChildren(empty('later', q ? '待看里没有找到' : '待看队列是空的', '点左边的加号，用 /待看 把想以后再看的链接或文字放进来。', can('write') ? h('button', { class: 'btn sm', onclick: () => { reset(); later = true; setMode(true); drawChips(); } }, '放一条进来') : null));
-      else if (later) out.replaceChildren(h('div', { class: 'section-title' }, q ? `待看里找到 ${res.items.length} 条` : `还没看的 ${res.items.length} 条 · 先存的在前`),
+      else if (later) out.replaceChildren(h('div', { class: 'section-title' }, q ? `待看里找到 ${res.items.length} 条` : res.items.length >= 50 && state.me.counts && state.me.counts.later > res.items.length ? `还没看的 ${state.me.counts.later} 条 · 只列出先存的 ${res.items.length} 条` : `还没看的 ${res.items.length} 条 · 先存的在前`),
         h('div', { class: 'results' }, res.items.map(it => Result({ id: it.status === 'archived' ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, when: it.added_at, later: it.later }, false))));
       else
 if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFilter ? '这个范围里还没有存过东西。' : '这段时间没有添加过内容。'));
@@ -1967,8 +1969,8 @@ function taskRows(tasks) {
         (r.reasons || []).length && r.status !== 'blocked_sensitive' ? h('div', { class: ['archived', 'done', 'unchanged', 'duplicate'].includes(r.status) ? 's' : 'why' + (bad ? ' bad' : '') }, [].concat(r.reasons).join('；')) : null,
         r.error ? h('div', { class: 'why bad' }, r.error) : null,
         r.status === 'duplicate' ? h('div', { class: 's' }, '内容和已有的一篇相同，没有重复入库') : null,
-        r.status === 'failed' && r.id ? h('div', { class: 's' }, can('admin') ? ['提交的内容留着。解决之后到 ', h('a', { href: '#/admin/pending' }, '待处理'), ' 里点“重新处理”'] : '提交的内容留着。解决之后请管理员在后台“待处理”里点“重新处理”') : null,   // 失败也给下一步（T89）
-        r.status === 'review' ? h('div', { class: 's' }, can('admin') ? h('a', { href: '#/admin/pending' }, '去确认') : '需要管理员在后台确认后才会入库') : null,
+        r.status === 'failed' && r.id ? h('div', { class: 's' }, adminHere() ? ['提交的内容留着。解决之后到 ', h('a', { href: '#/admin/pending' }, '待处理'), ' 里点“重新处理”'] : can('admin') ? '提交的内容留着。解决之后在电脑上打开后台，到“待处理”里点“重新处理”' : '提交的内容留着。解决之后请管理员在后台“待处理”里点“重新处理”') : null,   // 失败也给下一步（T89）
+        r.status === 'review' ? h('div', { class: 's' }, adminHere() ? h('a', { href: '#/admin/pending' }, '去确认') : can('admin') ? '要在电脑上打开后台确认后才会入库' : '需要管理员在后台确认后才会入库') : null,
         r.status === 'blocked_sensitive' && r.id ? heldActions(r, '/v1/items/', res => {
           Object.assign(r, { status: res.status, reasons: res.reasons || [], category: res.category, privacy: res.privacy, title: res.title || r.title });
           const fresh = taskRows([{ results: [r], status: 'done' }])[0];
@@ -2049,7 +2051,7 @@ function watchJob(job, out) {
       if (!j.done) return 1200;
       const notes = [];
       if (n('archived')) notes.push(banner('info', syncHint()));
-      if (n('review')) notes.push(banner('warn', '有文档需要确认后才会入库。', can('admin') ? h('a', { class: 'btn sm', href: '#/admin/pending' }, '去确认') : null));
+      if (n('review')) notes.push(banner('warn', can('admin') && !adminHere() ? '有文档需要确认后才会入库。后台要在电脑上打开。' : '有文档需要确认后才会入库。', adminHere() ? h('a', { class: 'btn sm', href: '#/admin/pending' }, '去确认') : null));
       if (n('blocked_private')) notes.push(banner('warn', '私密内容没有处理：本地模型不可用。内容没有发往任何外部接口，本地模型恢复后可在后台重试。'));
       foot.replaceChildren(...notes);
       window.dispatchEvent(new Event('kb-counts'));
@@ -2346,6 +2348,7 @@ function Items(page, status, q) {
     try { res = await api('GET', `/v1/admin/items?status=${current}&q=${encodeURIComponent(search.value.trim())}&limit=${limit}&offset=${offset}&type=${kindSel.value}&category=${encodeURIComponent(catSel.value)}&sort=${sort}&dir=${dir}`); }
     catch (e) { if (ok()) body.replaceChildren(failNote(e, load)); return; }
     if (!ok()) return;                        // 连着换筛选、翻页时先发的晚回来：丢掉
+    if (!res.items.length && res.total && offset > 0) { offset = Math.floor((res.total - 1) / limit) * limit; return load(); }   // 最后一页处理空了：退到现在的最后一页（T96；以前说“没有需要处理的文档”，其实前面还有）
     rowsNow = [];
     if (!res.items.length) { paneEmpty(); curId = ''; }
     if (!res.items.length) return body.replaceChildren(h('div', { class: 'empty' }, h('b', {}, pendingMode ? '没有需要处理的文档' : '没有文档'), pendingMode ? '待确认、已拦下、失败和私密未处理的文档会出现在这里。' : (search.value.trim() || kindSel.value || catSel.value || current ? '换个筛选条件试试。' : '库里还没有文档。回到主页存第一篇。')));
@@ -3166,8 +3169,11 @@ function readShare() {
   history.replaceState(null, '', location.pathname + '#/');       // 地址栏清干净：刷新页面不会重复带入
 }
 async function boot() {
-  try { state.me = await api('GET', '/v1/me'); } catch (e) { state.me = null; }
+  let failed = null;
+  try { state.me = await api('GET', '/v1/me'); } catch (e) { state.me = null; if (e.status !== 401) failed = e; }
   route();
+  /* 不是“没登录”而是没连上、服务器出错：以前只剩一个登录按钮，像是被登出了（T96） */
+  if (failed) $app.prepend(h('div', { class: 'boot-fail' }, banner('bad', [h('b', {}, '没有连上知识库。'), ' ' + failed.message], h('button', { class: 'btn sm', onclick: () => boot() }, '重试'))));
 }
 /* 站内跳转（点导航、后退、改地址栏）前，有没保存的东西先问一句：以前只有关页面、刷新时问（T88） */
 const dirty = () => { for (const fn of [...state.unsaved]) { try { if (fn()) return true; } catch (x) { state.unsaved.delete(fn); } } return false; };

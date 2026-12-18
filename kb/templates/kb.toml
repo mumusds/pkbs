@@ -44,7 +44,7 @@ vision_model = ""
 # 命中任一规则的来源按私密处理：只用本地模型，没有本地模型则不处理
 rules = [
   { glob = "*/private/*" },
-  # { domain = "intranet.example.com" },
+  # { domain = "intranet.example.com" },     # 只写域名（子域名也算）：不带 https://、路径、端口
 ]
 
 # 外发前的敏感信息检查：不是私密的内容在发给外部模型之前先在本机用规则扫一遍，

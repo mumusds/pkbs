@@ -131,6 +131,14 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
     清单里的文件到打包时已经不在了（刚被删、被挪走）就跳过，记在包里的 backup-skipped.json。
     lock 是“拿写入锁”的上下文管理器工厂；不给就用跨进程的那把（命令行）。kb serve 传它自己的 writing。"""
     dest_dir = private_dir(backup_dir(cfg, out))       # 新建的备份目录 0700（T58）
+    for junk in (*(p for p in dest_dir.glob("tmp*") if re.fullmatch(r"tmp[a-z0-9_]{8}", p.name) and p.is_dir()),
+                 *dest_dir.glob(f"{PREFIX}*.tar.gz.part")):
+        # 上一次备份被断电、kill 打断留下的：临时目录里是整份状态库，半个包也白占地方。一小时以上的清掉（T96）
+        try:
+            if time.time() - junk.stat().st_mtime > 3600:
+                shutil.rmtree(junk) if junk.is_dir() and not junk.is_symlink() else (junk.unlink() if junk.suffix == ".part" else None)
+        except OSError:
+            pass
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{PREFIX}{stamp}.tar.gz"
     waiting = _waiting_uploads(cfg, store)
@@ -601,19 +609,26 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             final = dest
+            # 先解到旁边再换上去，不在原文件上直接改。状态库：万一还有进程开着旧库，它留在旧文件上，写不坏新的（T88）。
+            # 别的文件：磁盘满了、包坏了时，原来的好文件不会被截成半个（T96）
+            dest = dest.with_name(dest.name + ".part")
             if m.name == state_name:            # 状态库一写出来就只给自己（T58）
-                # 先解到旁边再换上去，不在原文件上直接改：万一还有进程开着旧库，它留在旧文件上，写不坏新的（T88）
-                dest = dest.with_name(dest.name + ".part")
                 private_file(dest)
             try:
                 with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
                     shutil.copyfileobj(fsrc, fdst)
-                if dest != final:
-                    os.replace(dest, final)
-                    dest = final
+                os.replace(dest, final)
+                dest = final
+                if m.name == state_name:        # 旧库留下的日志文件不能和新库混用：换上去就删，不等全部解完（T96）
+                    for extra in (final.with_name(final.name + "-wal"), final.with_name(final.name + "-shm")):
+                        extra.unlink(missing_ok=True)
             except (tarfile.TarError, EOFError, zlib.error):
                 dest.unlink(missing_ok=True)
                 raise KBError(f"{BROKEN}。解到 {m.name} 时断的，前面的文件已经写进 {root}，这个目录不能当知识库用") from None
+            except OSError as e:                # 磁盘满了、没有权限：以前只报这个文件的错，没说目录已经是一半新一半旧（T96）
+                dest.with_name(final.name + ".part").unlink(missing_ok=True)
+                raise KBError(f"解到 {m.name} 时出错：{e.strerror or e}。前面的文件已经写进 {root}，这个目录现在一半新一半旧，不能当知识库用；"
+                              "腾出空间或改好权限之后，原样再运行一次这条命令") from None
             os.utime(dest, (m.mtime, m.mtime))
             if os.name == "posix" and m.name != state_name:      # 权限照包里的来（T91）：脚本的可执行位、你特意收紧过的目录。只取读写执行九位
                 os.chmod(dest, (m.mode & 0o777) or 0o600)
