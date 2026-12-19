@@ -54,6 +54,8 @@ def index(src_file: Path) -> dict[str, Any]:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("images"), dict):
         return {"version": 1, "page": "", "images": {}}
+    # 被改坏的对照表（值不是对象）：丢掉那几条，别让入库、kb doctor 在这里抛错（T99）
+    data["images"] = {k: v for k, v in data["images"].items() if isinstance(v, dict)}
     return data
 
 

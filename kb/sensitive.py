@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import re
 
@@ -199,9 +200,11 @@ def scan(text: str, rules: tuple[str, ...] | list[str] = DEFAULT_RULES) -> list[
         a, b = f.span
         if not any(a < o.span[1] and o.span[0] < b for o in out[-8:]):
             out.append(f)
+    by_span = sorted(out, key=lambda o: o.span[0])     # 只看起点落在这一处里面的邻居：以前每一处都把全部命中再扫一遍，两万处要扫 38 秒（T99）
+    starts = [o.span[0] for o in by_span]
     for f in out:                          # 外面那一圈里夹着另一处秘密：给人看的片段里也盖住它
         if f.secret:
-            for o in out:
+            for o in by_span[bisect.bisect_left(starts, f.start):bisect.bisect_left(starts, f.end)]:
                 if o is not f and f.start <= o.span[0] and o.span[1] <= f.end:
                     i, j = o.span[0] - f.start, o.span[1] - f.start
                     f.text = f.text[:i] + "*" * (j - i) + f.text[j:]

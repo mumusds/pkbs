@@ -32,9 +32,13 @@ _RESERVED = {"orgs", "topics", "search", "settings", "marketplace", "features", 
 def parse_repo_url(url: str) -> tuple[str, str, str, str] | None:
     """返回 (owner, repo, ref, 子目录)；不是仓库地址时返回 None。"""
     m = _REPO_RE.match(url.strip())
-    if not m or m.group(1).lower() in _RESERVED or _dotted(m.group(1), m.group(2), m.group(3) or "", m.group(4) or ""):
+    if not m or m.group(1).lower() in _RESERVED:
         return None
-    return m.group(1), m.group(2), m.group(3) or "", (m.group(4) or "").strip("/")
+    # 地址栏复制出来的中文目录是百分号编码的：先解开（以前又编了一次，README 取不到也不报错）。解开之后再查 ..，不然 %2e%2e 绕得过去（T99）
+    ref, sub = (urllib.parse.unquote(m.group(i) or "") for i in (3, 4))
+    if _dotted(m.group(1), m.group(2), ref, sub) or any(ord(ch) < 32 for ch in ref + sub):
+        return None
+    return m.group(1), m.group(2), ref, sub.strip("/")
 
 
 def canonical(url: str) -> str | None:
@@ -70,6 +74,13 @@ def _api(cfg: dict[str, Any], fetch_cfg: dict[str, Any], path: str, raw: bool = 
         raise FetchBlocked(f"GitHub 接口暂时不可用（HTTP {e.code}），过一会儿再试") from None
 
 
+def _int(v: Any) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def repo_facts(cfg: dict[str, Any], fetch_cfg: dict[str, Any], owner: str, repo: str,
                stale_days: int = 365) -> dict[str, Any]:
     """仓库的基本信息。字段名就是写进文档头部的名字。"""
@@ -79,6 +90,9 @@ def repo_facts(cfg: dict[str, Any], fetch_cfg: dict[str, Any], owner: str, repo:
         d = None
     if not isinstance(d, dict):                # 代理、镜像站回了别的东西
         raise FetchBlocked("GitHub 接口回来的不是仓库信息，过一会儿再试；用了 [github] api_base 的话看看它对不对")
+    if "message" in d and "full_name" not in d and "id" not in d:  # 200 加一句 {"message": …}：以前当成一个空仓库收下（T99）
+        raise FetchBlocked(f"GitHub 接口没给仓库信息（{str(d.get('message') or '')[:80] or '内容不对'}），过一会儿再试")
+    lic = d.get("license")
     pushed = str(d.get("pushed_at") or "")[:10]
     stale = False
     try:
@@ -88,9 +102,9 @@ def repo_facts(cfg: dict[str, Any], fetch_cfg: dict[str, Any], owner: str, repo:
     return {
         "repo": d.get("full_name") or f"{owner}/{repo}",
         "repo_description": d.get("description") or "",
-        "stars": int(d.get("stargazers_count") or 0),
+        "stars": _int(d.get("stargazers_count")),
         "language": d.get("language") or "",
-        "license": ((d.get("license") or {}).get("spdx_id") or "").replace("NOASSERTION", ""),
+        "license": str((lic.get("spdx_id") if isinstance(lic, dict) else "") or "").replace("NOASSERTION", ""),
         "topics": list(d.get("topics") or []),
         "pushed_at": pushed,
         "archived": bool(d.get("archived")),

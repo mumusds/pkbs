@@ -36,6 +36,16 @@ WRITE_CMDS = {"add", "approve", "release", "remove", "move", "edit", "retry", "r
 SYNC_CMDS = {"sync", "publish"}
 
 
+def _inside_kb(cfg: Config, p: Path) -> bool:
+    """是不是知识库目录本身，或它管着的那几个目录（文档、检索文件、待确认、原件、.kb）里面。
+    kb add . 在库里运行时会把库自己的文档当新来源再入一遍（T99）。库目录下自己另放的文件夹不算。"""
+    p, root = p.resolve(), cfg.root.resolve()
+    if p == root:
+        return True
+    held = [cfg.path(k).resolve() for k in ("library", "ready", "ready_private", "review", "sources")] + [(root / ".kb").resolve()]
+    return any(p == h or h in p.parents for h in held)
+
+
 def expand_sources(cfg: Config, args_sources: list[str], base: Options) -> tuple[list[tuple[str, Options]], list[LinkList]]:
     """展开成 (来源, 选项) 列表。网址原样保留；目录递归展开；链接清单按条目展开。
 
@@ -54,10 +64,16 @@ def expand_sources(cfg: Config, args_sources: list[str], base: Options) -> tuple
         jobs[key] = (src, opts)
 
     def walk(s: str, opts: Options) -> None:
+        if not s.strip():                       # kb add "$URL" 而变量是空的：Path("") 就是当前目录，会把整个目录入库（T99）
+            print("  来源是空的，跳过", file=sys.stderr)
+            return
         if convert.is_url(s):
             put(s, opts)
             return
         p = Path(s).expanduser()
+        if p.is_dir() and _inside_kb(cfg, p):
+            print(f"  跳过 {s}：这是知识库自己的目录，里面的文档已经在库里了", file=sys.stderr)
+            return
         if p.is_dir():
             for f in sorted(p.rglob("*")):
                 rel = f.relative_to(p).parts
@@ -196,6 +212,8 @@ def cmd_watch(cfg: Config, store: Store, args: argparse.Namespace) -> int:
 
     处理完的文件移到 _done/，失败的移到 _failed/；原件另存于 sources/。
     """
+    if not str(args.directory).strip():          # 空的会被当成当前目录（T99）
+        raise KBError("要给出监视的文件夹")
     root = Path(args.directory).expanduser().resolve()
     home = cfg.root.resolve()
     if root == home or home in root.parents:     # 知识库里的 inbox/ 是 Agent 交草稿、等人审核的地方：监视它等于跳过审核（T90）
@@ -517,12 +535,10 @@ def cmd_tags(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     sub = args.tags_cmd or "list"
     show = lambda obj: print(json.dumps(obj, ensure_ascii=False, indent=2))      # noqa: E731
     if sub == "list":
-        if store is None:
-            if not via_hub(cfg, args):
-                raise KBError("镜像里不统计标签。加 --hub 向中心机要：kb tags --hub")
+        if store is None and via_hub(cfg, args):
             query = urllib.parse.urlencode({k: v for k, v in (("category", args.category or ""), ("limit", args.n)) if v})
             res = client.call(cfg, "GET", "/v1/tags?" + query)
-        else:
+        else:               # 中心机；或只有镜像的机器：照镜像清单里每篇的标签统计（T99，以前报错，教的 --hub 没配中心机时也不能用）
             res = T.listing(cfg, T.load_index(cfg, store, fresh=True), category=args.category or "", limit=args.n)
         if args.json:
             show(res)
@@ -618,6 +634,8 @@ def cmd_review(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     else:
         res = review.review(cfg, store, days=args.days, private=args.private, pending=True)
     print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else review.format_text(res))
+    if not args.json and not args.private and res.get("pending") is not None:
+        print("（待处理里私密的不算；加 --private 一起数）")       # T99：不然“已拦下”和 kb status 对不上，看着像漏了
     return 0
 
 
@@ -706,7 +724,7 @@ def cmd_token(cfg: Config, store: Store, args: argparse.Namespace) -> int:
         return 0
     if args.action == "revoke":
         ok = store.token_revoke(args.name)
-        print(f"已吊销 {args.name}" if ok else f"没有名为 {args.name} 的令牌")
+        print(f"已吊销 {args.name}") if ok else print(f"[错误] 没有名为 {args.name} 的令牌（kb token list 看有哪些）", file=sys.stderr)
         return 0 if ok else 1
     rows = store.token_list()
     if not rows:
@@ -728,6 +746,9 @@ def remote_add(cfg: Config, args: argparse.Namespace) -> int:
     files: list[Path] = []
     for s in args.sources:
         if convert.is_url(s):
+            continue
+        if not s.strip():
+            print("  来源是空的，跳过", file=sys.stderr)
             continue
         p = Path(s).expanduser()
         if p.is_dir():
@@ -782,6 +803,8 @@ def remote_status(cfg: Config, args: argparse.Namespace) -> int:
     want = getattr(args, "status", None)
     if want == "archived":                     # 中心机只给待处理的；不悄悄忽略这个参数（T98）
         raise KBError("在线客户端只列待处理的；看已入库的用 kb recent，或在中心机上运行 kb status --status archived")
+    if want in ("gone", "rejected", "removed"):
+        raise KBError(f"在线客户端只列待处理的；看 {LABEL.get(want, want)} 的要在中心机上运行 kb status --status {want}")
     if want:
         rows = [r for r in rows if r["status"] == want]
     if getattr(args, "limit", None):
@@ -998,12 +1021,14 @@ def cmd_doctor(cfg: Config, store: Store | None, args: argparse.Namespace) -> in
     return doctor.run(cfg, quick=args.quick, external=args.external, layers=args.layers)
 
 
-def _quick_done(cfg: Config, res: dict[str, Any]) -> int:
+def _quick_done(cfg: Config, res: dict[str, Any], memo: bool = False) -> int:
     for r in res.get("results", []):
         extra = "；".join(r.get("reasons") or [])
         print(f"{LABEL.get(r['status'], r['status'])}  {r.get('title') or ''}  （{r.get('id')}）" + (f"  {extra}" if extra else ""))
     if not cfg.remote and any(r["status"] == "archived" for r in res.get("results", [])):
-        print("运行 kb sync 之后可以搜到（kb serve 在运行时会自动同步）。")
+        # 备忘默认不进 kb find 的结果：照旧说“可以搜到”的话，人去搜是搜不到的（T99）
+        print("运行 kb sync 之后用 kb find <词> --type memo 能找到；kb recent 现在就看得到（kb serve 在运行时会自动同步）。" if memo
+              else "运行 kb sync 之后可以搜到（kb serve 在运行时会自动同步）。")
     return 0
 
 
@@ -1013,9 +1038,9 @@ def cmd_memo(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
     tags = [t.strip() for t in re.split(r"[,，]", args.tags or "") if t.strip()]
     if cfg.remote:
         from . import client
-        return _quick_done(cfg, client.call(cfg, "POST", "/v1/add", {"memo": text, "tags": tags, "later": args.later}))
+        return _quick_done(cfg, client.call(cfg, "POST", "/v1/add", {"memo": text, "tags": tags, "later": args.later}), memo=True)
     from . import quick
-    return _quick_done(cfg, {"results": [quick.save_memo(cfg, store, text, tags, later=args.later)]})
+    return _quick_done(cfg, {"results": [quick.save_memo(cfg, store, text, tags, later=args.later)]}, memo=True)
 
 
 def cmd_link(cfg: Config, store: Store | None, args: argparse.Namespace) -> int:
@@ -1414,8 +1439,8 @@ def _parser_ingest(sub: Any) -> None:
     w = sub.add_parser("watch", help="监视文件夹，自动入库放进去的文件")
     w.add_argument("directory", help="要监视的文件夹")
     _common_options(w)
-    w.add_argument("--interval", type=_at_least(1), default=10, help="检查间隔秒数")
-    w.add_argument("--settle", type=int, default=3, help="文件最后修改后等待多少秒再处理")
+    w.add_argument("--interval", type=_at_least(1), default=10, help="检查间隔秒数（默认 10）")
+    w.add_argument("--settle", type=_at_least(0), default=3, help="文件最后修改后等待多少秒再处理（默认 3）")
     w.add_argument("--once", action="store_true", help="只扫描一次后退出")
     w.add_argument("--workers", type=int, default=4, metavar="N", help="同时处理几个文件（默认 4）")
     w.add_argument("--sync", action="store_true", help="每次有新文档入库后自动运行 kb sync")
@@ -1484,7 +1509,7 @@ def _parser_manage(sub: Any) -> None:
     rp.add_argument("--since", metavar="YYYY-MM-DD", help="只处理这天之后入库的")
     rp.add_argument("--mode", choices=("code", "full"), default="code",
                     help="code（默认）：只换代码块，不调用模型；full：按现在的流水线重新入库一遍，调用模型")
-    rp.add_argument("--limit", type=int, help="最多处理多少篇（跳过的不算）")
+    rp.add_argument("--limit", type=_at_least(1), help="最多处理多少篇（跳过的不算）")
     rp.add_argument("--dry-run", action="store_true", help="只看每篇会怎样，不写任何文件，不下载图片")
     rp.set_defaults(fn=cmd_reprocess)
     sub.add_parser("cleanup", help="清理上传的临时文件和过大的日志（kb sync 和 kb serve 会自动做）").set_defaults(fn=cmd_cleanup)
@@ -1538,7 +1563,7 @@ def _parser_service(sub: Any) -> None:
     ta.add_argument("--allow-private", action="store_true", help="允许访问私密文档")
     tks.add_parser("list", help="列出令牌")
     tr = tks.add_parser("revoke", help="吊销令牌")
-    tr.add_argument("name")
+    tr.add_argument("name", help="要吊销的令牌的设备名（kb token list 里那一列）")
     tk.set_defaults(fn=cmd_token)
 
     it = sub.add_parser("init", help="新建一个知识库目录（中心机），或把这台机器设成客户端")
@@ -1627,7 +1652,7 @@ def _parser_sync(sub: Any) -> None:
     stp = sub.add_parser("stats", help="查询统计：哪些词搜不到、哪些文档常被读、哪些没人碰")
     stp.add_argument("--days", type=_at_least(0, float), default=30, help="统计最近多少天（默认 30；0 表示日志里的全部）")
     stp.add_argument("--top", type=int, default=10, help="每个榜单列多少条")
-    stp.add_argument("--json", action="store_true")
+    stp.add_argument("--json", action="store_true", help="输出 JSON")
     stp.set_defaults(fn=cmd_stats)
     ev = sub.add_parser("eval", help="检索评测：用一组“这个问题该搜到这篇”的样例，检查检索质量有没有变差")
     ev.add_argument("action", nargs="?", default="run", choices=["run", "add", "suggest", "list"],
@@ -1642,7 +1667,7 @@ def _parser_sync(sub: Any) -> None:
     ev.add_argument("--no-save", action="store_true", help="不把这次的结果记为“上次”")
     ev.add_argument("--days", type=float, default=90, help="suggest 时：看最近多少天的日志")
     ev.add_argument("--write", action="store_true", help="suggest 时：把挑出来的样例写进评测集")
-    ev.add_argument("--json", action="store_true")
+    ev.add_argument("--json", action="store_true", help="输出 JSON")
     ev.set_defaults(fn=cmd_eval)
     mc = sub.add_parser("mcp", help="MCP 入口：让支持 MCP 的 Agent 把知识库当成工具（查找、阅读、看分类）")
     mc.add_argument("--allow-private", action="store_true", help="允许 Agent 查私密文档（默认不允许）")
@@ -1661,20 +1686,20 @@ def _parser_browse(sub: Any) -> None:
     lk.add_argument("words", nargs="*", help="只要带这些词的（标题、网址、备注、简介、标签、主题；多个词是“且”）")
     lk.add_argument("--domain", help="只要这个网站的（含子域名）")
     for p_ in (rp, lk):
-        p_.add_argument("-n", type=int, default=50, help="最多列出多少条")
-        p_.add_argument("--json", action="store_true")
+        p_.add_argument("-n", type=_at_least(1), default=50, help="最多列出多少条（默认 50）")
+        p_.add_argument("--json", action="store_true", help="输出 JSON")
         p_.add_argument("--private", action="store_true", help="包含私密文档（中心机上，或令牌有私密权限时）")
         p_.add_argument("--hub", action="store_true", help="镜像客户端：改问中心机")
         p_.set_defaults(fn=cmd_browse)
     rv = sub.add_parser("review", help="回顾：这段时间存了什么、哪些待看还没看、三篇以前存的。kb review [--days N]")
     rv.add_argument("--days", type=int, default=7, help="看最近几天，1 到 90，默认 7")
     rv.add_argument("--private", action="store_true", help="把私密文档也算进去")
-    rv.add_argument("--json", action="store_true")
+    rv.add_argument("--json", action="store_true", help="输出 JSON")
     rv.set_defaults(fn=cmd_review)
     rl = sub.add_parser("related", help="库里和这篇相关的：kb related <文档ID>")
     rl.add_argument("ref", help="文档 ID（kb find 结果里的“引用”），写前 4 到 10 位")
     rl.add_argument("-n", type=int, default=5, help="最多几篇（1–10，默认 5）")
-    rl.add_argument("--json", action="store_true")
+    rl.add_argument("--json", action="store_true", help="输出 JSON")
     rl.add_argument("--private", action="store_true", help="包含私密文档（中心机上；在线客户端由令牌的权限决定）")
     rl.add_argument("--hub", action="store_true", help="镜像客户端：改问中心机")
     rl.set_defaults(fn=cmd_related)
@@ -1687,7 +1712,7 @@ def _parser_browse(sub: Any) -> None:
         p.add_argument("--json", action="store_true", default=d(False), help="输出 JSON")
         if listing:
             p.add_argument("--category", default=d(None), metavar="分类", help="只统计这个分类里的文档")
-            p.add_argument("-n", type=int, default=d(50), metavar="N", help="最多列多少个（默认 50）")
+            p.add_argument("-n", type=_at_least(1), default=d(50), metavar="N", help="最多列多少个（默认 50）")
             p.add_argument("--hub", action="store_true", default=d(False), help="镜像模式下向中心机要")
 
     tag_opts(tg, True, top=True)
@@ -1695,16 +1720,16 @@ def _parser_browse(sub: Any) -> None:
     tag_opts(tsub.add_parser("list", help="列出标签和使用次数（默认）"), True)
     tag_opts(tsub.add_parser("check", help="体检：列出疑似重复的和只用过一次的标签，不改任何东西"), False)
     tm = tsub.add_parser("merge", help="把一个或多个旧标签合并到新标签：改现有文档，并记下别名")
-    tm.add_argument("sources", nargs="+", metavar="旧标签")
+    tm.add_argument("sources", nargs="+", metavar="旧标签", help="要并掉的标签，可以写几个")
     tm.add_argument("--to", required=True, metavar="新标签", help="留下的标签；可以是还不存在的名字（相当于改名）")
     tm.add_argument("--no-alias", action="store_true", help="只改现有文档，不记进别名表")
     tm.add_argument("--dry-run", action="store_true", help="只报告会改多少篇，不改")
     tr = tsub.add_parser("remove", help="从所有文档上去掉这些标签（不调用模型，不记别名）")
-    tr.add_argument("names", nargs="+", metavar="标签")
+    tr.add_argument("names", nargs="+", metavar="标签", help="要从所有文档上去掉的标签，可以写几个")
     tr.add_argument("--dry-run", action="store_true", help="只报告会改多少篇，不改")
     ta = tsub.add_parser("alias", help="只记一条别名（以后入库时自动归一），不改现有文档")
-    ta.add_argument("alias", metavar="别名")
-    ta.add_argument("tag", metavar="标签")
+    ta.add_argument("alias", metavar="别名", help="以后遇到这个写法就换成后面的标签")
+    ta.add_argument("tag", metavar="标签", help="规范的写法")
     sub.add_parser("sync", help="生成流程卡并更新 QMD 索引").set_defaults(fn=cmd_sync)
 
 
@@ -1822,8 +1847,10 @@ def _run(args: argparse.Namespace) -> int:
             return args.fn(cfg, None, args)
         if args.cmd in ("add", "status") and cfg.remote:
             return remote_add(cfg, args) if args.cmd == "add" else remote_status(cfg, args)
-        if cfg.mirror and not cfg.remote and args.cmd in ("add", "status"):
-            raise KBError("这台机器只有只读的镜像。要从这里入库，在 kb.toml 里加上 [remote]（中心机地址）。")
+        if cfg.mirror and not cfg.remote and args.cmd in ("add", "status", "memo", "link", "recent", "review", "remind", "vault"):
+            raise KBError(f"这台机器只有只读的镜像，kb {args.cmd} 要经过中心机：在 kb.toml 里加上 [remote]（中心机地址）。")
+        if args.cmd == "pull":
+            raise KBError("这台机器没有配置镜像。用 kb init --mirror <仓库地址> <目录> 设置")
         raise KBError(f"这台机器是客户端；kb {args.cmd} 要在中心机上运行。")
     store = Store(cfg.path("state"))
     writes = args.cmd in WRITE_CMDS or (args.cmd == "tags" and args.tags_cmd in ("merge", "alias", "remove"))   # 列出和体检是只读的，不拿锁

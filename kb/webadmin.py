@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, search
-from .config import Config, ConfigError
+from .config import Config, ConfigError, as_int
 from . import tags as tagmod
 from . import trash
 from .manage import approve_item, edit_item, move_item, release_item, remove_item
@@ -361,7 +361,7 @@ def item_detail(app: Any, who: dict[str, Any], item_id: str) -> dict[str, Any]:
                 d["captured_at"], d["link_dead"] = str(meta.get("captured_at") or ""), bool(meta.get("link_dead"))
                 d["excerpt"] = bool(meta.get("excerpt"))
                 d["origin_url"], d["origin_title"] = str(meta.get("origin_url") or ""), str(meta.get("origin_title") or "")
-                d["code_blocks"], d["code_sha256"] = int(meta.get("code_blocks") or 0), str(meta.get("code_sha256") or "")
+                d["code_blocks"], d["code_sha256"] = as_int(meta.get("code_blocks")), str(meta.get("code_sha256") or "")
                 body = read_frontmatter(p)[1].lstrip("\n")
                 d["body"] = body if len(body) <= 400_000 else None      # 太长的不在网页里改
                 d["trust"] = str(meta.get("trust") or "")
@@ -483,7 +483,16 @@ def settings_get(app: Any) -> dict[str, Any]:
             "config_file": str(cfg.file), "overlay_file": str(cfg.overlay_file)}
 
 
+_settings_lock = threading.Lock()
+
+
 def settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """两个管理页面同时保存（一个存阈值、一个存分类表）以前各从同一份旧设置出发，后写的盖掉先写的（T99）。"""
+    with _settings_lock:
+        return _settings_put(app, who, body)
+
+
+def _settings_put(app: Any, who: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     cfg: Config = app.cfg
     try:                                          # 存完要重新读一遍配置：kb.toml 在服务开着的时候被改坏了，就先说，不能存一半（T89）
         Config(cfg.file)

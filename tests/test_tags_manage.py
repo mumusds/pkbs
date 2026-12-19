@@ -481,9 +481,11 @@ class TagsCliTest(ManageCase):
         self.cfg.data["mirror"] = {"url": "x"}
         with mock.patch.object(type(self.cfg), "mirror", property(lambda s: "x")), \
                 mock.patch.object(type(self.cfg), "remote", property(lambda s: "")):
-            with self.assertRaises(KBError) as cm:
-                cli.cmd_tags(self.cfg, None, mock.Mock(tags_cmd=None, hub=False, private=False))
-        self.assertIn("--hub", str(cm.exception))
+            # T99：只有镜像的机器直接照镜像清单统计，不再报“要加 --hub”
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cli.cmd_tags(self.cfg, None, mock.Mock(tags_cmd=None, hub=False, private=False, category="", n=50, json=True))
+        self.assertIn("tags", json.loads(buf.getvalue()))
 
     def test_doctor_hint(self):
         from kb import doctor

@@ -54,6 +54,14 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+def as_int(v: Any, default: int = 0) -> int:
+    """文档头部里的数字（代码块个数、改过几次）：人手改成了别的东西时给默认值，不让整个命令抛错（T99）。"""
+    try:
+        return default if v in (None, "") or isinstance(v, bool) else int(v)
+    except (TypeError, ValueError):
+        return default
+
+
 class ConfigError(Exception):
     """kb.toml 读不了或写错了。命令行把它当普通的出错提示打印。"""
 

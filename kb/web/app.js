@@ -250,6 +250,7 @@ function trapTab(e, root) {
 function failNote(e, retry) { return banner('bad', [h('b', {}, '读取失败。'), ' ' + e.message], h('button', { class: 'btn sm', onclick: () => retry() }, '重试')); }
 /* 这个窗口里进得了后台：管理权限，而且够宽。窄屏上不给通到后台的链接（T96：点过去是“请在电脑上使用”，回来处理结果也没了） */
 const adminHere = () => can('admin') && window.innerWidth >= ADMIN_MIN_WIDTH;
+const SEARCHABLE = ['archived', 'gone'];     // 文档还在的两种状态（和 store.SEARCHABLE 一样）：已失效的照样能读、能找“相关”
 function can(scope) { return ({ read: 1, write: 2, admin: 3 }[state.me && state.me.scope] || 0) >= { read: 1, write: 2, admin: 3 }[scope]; }
 /* 对话框。opts：autoCloseMs 到时自动关；sticky 点遮罩和按 Esc 不关、换页面时也留着（只显示一次的东西）；wide 宽版；cls 额外的类；onOpen(按钮们) 画好之后调。
    默认焦点：有破坏性按钮时落在“取消”上（误按 Enter 不会执行），否则落在最后一个按钮上。 */
@@ -391,7 +392,7 @@ function md(text, pics) {
       flush();
       const items = [];
       for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[i]); i++) {
-        const lm = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        const lm = /^(\s*)([-*+]|\d+[.)])\s+([\s\S]*)$/.exec(lines[i]);     // [\s\S]：行里夹着 U+2028 时 . 对不上，下一行就抛错、整篇画不出来（T99）
         items.push({ ind: lm[1].replace(/\t/g, '    ').length, ord: /^\d/.test(lm[2]), num: parseInt(lm[2], 10), text: lm[3] });
       }
       i--;
@@ -409,14 +410,15 @@ function loginDialog(again) {
   const input = h('input', { class: 'input lg mono', type: 'password', name: 'password', autocomplete: 'current-password', placeholder: 'kb_…', 'aria-label': '访问令牌', required: true });
   const err = h('div', { class: 'err', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn primary lg block', type: 'submit' }, '登录');
-  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+  const before = document.activeElement;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); if (before && before.isConnected && before !== document.body) before.focus(); };     // 焦点回到打开之前的地方（T99）
   const onKey = e => { if (e.key === 'Escape') close(); else trapTab(e, ov); };
   const form = h('form', { class: 'dialog login-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': '登录', onsubmit: async e => {
     e.preventDefault(); err.hidden = true; btn.disabled = true; btn.classList.add('is-loading'); btn.replaceChildren(h('span', { class: 'spinner' }), '正在登录…');
     try {
       await api('POST', '/v1/session', { token: input.value.trim() }); close();
       if (!again) {
-        const want = sessionStorage.getItem('kb-after-login'); sessionStorage.removeItem('kb-after-login');
+        let want = ''; try { want = sessionStorage.getItem('kb-after-login'); sessionStorage.removeItem('kb-after-login'); } catch (e) { /* 存储被禁用 */ }
         if (want && want.startsWith('#/admin')) location.hash = want;     // 没登录时点开的后台地址：登录好了接着去（T88）
         return await boot();
       }
@@ -695,7 +697,7 @@ function Home() {
   const ownCats = () => cats().filter(c => c.name[0] !== '_');       // 能往里放东西的：内置的“网址”“备忘”不算（T90）
 
   const plus = h('button', { class: 'ic plus', 'aria-pressed': 'false', onclick: () => setMode(!add) }, icon('plus'));
-  const ta = h('textarea', { rows: 1, 'aria-label': '搜索或添加', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'slash' });
+  const ta = h('textarea', { rows: 1, 'aria-label': '搜索或添加', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'slash', 'aria-autocomplete': 'list' });
   /* 写了几行、或者一长段还没存：关页面前浏览器先问一句（T77）。一个查找的词不算 */
   const typed = () => ta.isConnected && (ta.value.trim().includes('\n') || ta.value.trim().length >= 120);
   state.unsaved.add(typed); state.cleanup.push(() => state.unsaved.delete(typed));
@@ -1095,7 +1097,7 @@ function Home() {
     const hit = matchCommands(k, add);
     const hitCats = (add ? ownCats() : cats()).filter(c => !k || c.name.toLowerCase().startsWith(k) || catName(c.name).toLowerCase().startsWith(k));
     /* 这个模式下不能用的命令置灰并写原因，不等选了之后才提示 */
-    const why = c => commandBlocked(c, add);
+    const why = c => commandBlocked(c, add) || (WRITE_ONLY.includes(c[0]) && !can('write') ? '这个令牌只有读权限' : '');     // 只读令牌碰不到提醒和保险箱：以前点了才报错（T99）
     menuItems = [...hit.filter(c => !why(c)).map(c => ({ cmd: c })), ...hitCats.map(c => ({ cat: c.name }))];
     if (!hit.length && !hitCats.length) return closeMenu();
     menuSel = Math.min(menuSel, Math.max(0, menuItems.length - 1));
@@ -1103,7 +1105,7 @@ function Home() {
     const name = label => (k && label.toLowerCase().startsWith(k) ? [h('mark', {}, label.slice(0, k.length)), label.slice(k.length)] : label);
     const opt = (ic, label, desc, alias, on, item) => {
       const i = on ? n++ : -1;
-      return h('div', { class: 'opt' + (on ? '' : ' off') + (i === menuSel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === menuSel), 'aria-disabled': on ? null : 'true',
+      return h('div', { class: 'opt' + (on ? '' : ' off') + (i === menuSel ? ' sel' : ''), role: 'option', id: on ? 'slash-opt-' + i : null, 'aria-selected': String(i === menuSel), 'aria-disabled': on ? null : 'true',
         onmousedown: e => { e.preventDefault(); if (on) pick(item); } }, icon(ic), h('b', {}, name(label)), h('span', {}, desc), alias ? h('code', {}, alias) : null);
     };
     const usable = hit.filter(c => !why(c)), off = hit.filter(c => why(c));
@@ -1114,7 +1116,7 @@ function Home() {
       hitCats.length ? h('div', { class: 'menu-label' }, '分类') : null,
       ...hitCats.map(c => opt('folder', catName(c.name), (add ? '存到这个分类' : '只在这个分类里找') + (c.description ? ' · ' + c.description : ''), '', true, { cat: c.name }))),
       menuFoot(!add));
-    slash.hidden = false; ta.setAttribute('aria-expanded', 'true');
+    menuShown();
     const cur = slash.querySelector('.opt.sel'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
   }
   const menuFoot = hashHint => h('div', { class: 'foot' }, h('span', {}, h('kbd', {}, '↑'), ' ', h('kbd', {}, '↓'), ' 选择'), h('span', {}, h('kbd', {}, 'Enter'), ' 确认'), h('span', {}, h('kbd', {}, 'Esc'), ' 关闭'),
@@ -1131,9 +1133,9 @@ function Home() {
       const name = n => { const i = k ? n.toLowerCase().indexOf(k) : -1; return i < 0 ? n : [n.slice(0, i), h('mark', {}, n.slice(i, i + k.length)), n.slice(i + k.length)]; };
       slash.setAttribute('aria-label', '标签');
       slash.replaceChildren(h('div', { class: 'list' }, h('div', { class: 'menu-label' }, '标签'),
-        ...tagItems.map((t, i) => h('div', { class: 'opt' + (i === menuSel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === menuSel),
+        ...tagItems.map((t, i) => h('div', { class: 'opt' + (i === menuSel ? ' sel' : ''), role: 'option', id: 'slash-opt-' + i, 'aria-selected': String(i === menuSel),
           onmousedown: e => { e.preventDefault(); pick({ tag: t.name }); } }, icon('tag'), h('b', {}, name(t.name)), h('span', {}, `${t.count} 篇`)))), menuFoot('tag'));
-      slash.hidden = false; ta.setAttribute('aria-expanded', 'true');
+      menuShown();
       const cur = slash.querySelector('.opt.sel'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
     };
     if (tagKey === w) return draw();                       // 上下键移动时不重新请求
@@ -1187,7 +1189,12 @@ function Home() {
     cmd = null; cat = ''; later = false; ta.value = ''; clearTags(); closeMenu();
     addTag(name); window.scrollTo({ top: 0 }); submit();
   }
-  function closeMenu() { slash.hidden = true; menuSel = 0; tagKey = null; ta.setAttribute('aria-expanded', 'false'); }
+  function closeMenu() { slash.hidden = true; menuSel = 0; tagKey = null; ta.setAttribute('aria-expanded', 'false'); ta.removeAttribute('aria-activedescendant'); stage.classList.remove('menu-open'); }
+  /* 菜单画出来之后：读屏跟着选中的那一项念（T99，以前只有 aria-selected，焦点在输入框里时念不到）；手机上把首页的留白收起来，不然菜单盖住输入框 */
+  function menuShown() {
+    slash.hidden = false; ta.setAttribute('aria-expanded', 'true'); stage.classList.add('menu-open');
+    if (menuItems.length) ta.setAttribute('aria-activedescendant', 'slash-opt-' + menuSel); else ta.removeAttribute('aria-activedescendant');
+  }
   function pick(item, rest) {
     if (item.tag) {
       const tail = hashTail(ta.value) || { not: false, before: [] };      // “-#词”是不带，“#a|词”是带其中任何一个（T64）
@@ -1346,7 +1353,7 @@ function Home() {
       const res = await fresh(api('GET', `/v1/recent?n=${days || later ? 50 : 20}&days=${days}&q=${encodeURIComponent(days ? '' : q)}&type=${type}&category=${encodeURIComponent(cat)}&later=${lt}`));
       if (later && !res.items.length) out.replaceChildren(empty('later', q ? '待看里没有找到' : '待看队列是空的', '点左边的加号，用 /待看 把想以后再看的链接或文字放进来。', can('write') ? h('button', { class: 'btn sm', onclick: () => { reset(); later = true; setMode(true); drawChips(); } }, '放一条进来') : null));
       else if (later) out.replaceChildren(h('div', { class: 'section-title' }, q ? `待看里找到 ${res.items.length} 条` : res.items.length >= 50 && state.me.counts && state.me.counts.later > res.items.length ? `还没看的 ${state.me.counts.later} 条 · 只列出先存的 ${res.items.length} 条` : `还没看的 ${res.items.length} 条 · 先存的在前`),
-        h('div', { class: 'results' }, res.items.map(it => Result({ id: it.status === 'archived' ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, when: it.added_at, later: it.later }, false))));
+        h('div', { class: 'results' }, res.items.map(it => Result({ id: SEARCHABLE.includes(it.status) ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, when: it.added_at, later: it.later }, false))));
       else
 if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFilter ? '这个范围里还没有存过东西。' : '这段时间没有添加过内容。'));
       else {
@@ -1354,7 +1361,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
         const groups = new Map();
         for (const it of res.items) { const k = day(it.added_at); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
         out.replaceChildren(...[...groups].flatMap(([k, items]) => [h('div', { class: 'section-title' }, k),
-          h('div', { class: 'results' }, items.map(it => Result({ id: it.status === 'archived' ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, when: it.added_at }, false)))]));
+          h('div', { class: 'results' }, items.map(it => Result({ id: SEARCHABLE.includes(it.status) ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, when: it.added_at }, false)))]));
       }
     } catch (e) { out.replaceChildren(failNote(e, () => doRecent(q, byFilter))); }
     busy = false; update();
@@ -1410,7 +1417,7 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
           a.tags.map(t => h('button', { class: 'chip static', title: `列出带标签“${t.name}”的文档`, onclick: () => byTag(t.name) }, t.name, h('em', {}, String(t.count))))));
       }
       if (l.oldest.length) parts.push(h('div', { class: 'section-title' }, '放得最久的待看', h('span', { class: 'spacer' })),
-        h('div', { class: 'results', 'data-list': 'oldest' }, l.oldest.map(it => Result({ id: it.status === 'archived' ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, site: /^https?:\/\//i.test(it.source || '') ? hostOf(it.source) : '', whenText: `放了 ${it.days} 天`, later: 1 }, false))));
+        h('div', { class: 'results', 'data-list': 'oldest' }, l.oldest.map(it => Result({ id: SEARCHABLE.includes(it.status) ? it.id : '', editId: it.id, title: it.title || it.source, category: it.category, source_type: it.kind, state: it.status, site: /^https?:\/\//i.test(it.source || '') ? hostOf(it.source) : '', whenText: `放了 ${it.days} 天`, later: 1 }, false))));
       if (old.length) parts.push(h('div', { class: 'section-title' }, '以前存的，也许现在用得上', h('span', { class: 'spacer' }),
           h('button', { class: 'linkbtn', 'data-act': 'reshuffle', onclick: () => { reviewSeed += 1; doReview(q, true); } }, '换一批')),
         h('div', { class: 'results', 'data-list': 'old' }, old.map(it => Result({ id: it.id, title: it.title, category: it.category, source_type: it.kind, trust: it.trust === 'own' ? 'own' : '', stars: it.stars, whenText: ymd(it.added_at), why: it.why }, false))));
@@ -1777,10 +1784,11 @@ if (!res.items.length) out.replaceChildren(empty('history', '没有内容', byFi
   /* 快捷入口：带图标的一行；数量只在大于 0 时显示。待看的数量来自 /v1/me 的 counts，提醒的来自到期列表 */
   let dueCount = 0;
   const QUICK = ['最近', '开源', '待看', '提醒', '加密'];
+  const WRITE_ONLY = ['提醒', '加密'];
   function drawQuick() {
     if (!state.me) return quick.replaceChildren();
     const counts = state.me.counts || {};
-    quick.replaceChildren(...QUICK.map(name => {
+    quick.replaceChildren(...QUICK.filter(name => can('write') || !WRITE_ONLY.includes(name)).map(name => {
       const c = CMDS.find(x => x[0] === name);
       const n = name === '待看' ? counts.later : name === '提醒' ? dueCount : 0;
       return h('button', { 'data-cmd': name, 'aria-label': name + (n ? `，${n} 条` : ''), onclick: () => {
@@ -1880,7 +1888,10 @@ async function editDrawer(id, onDone) {
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => dr.classList.add('on'));
   let d;
-  try { d = await api('GET', '/v1/items/' + id); } catch (e) { return body.replaceChildren(banner('bad', e.message)); }
+  try { d = await api('GET', '/v1/items/' + id); }
+  catch (e) {       // 断网、超时：给一个重试，不用关掉再从结果里点一次（T99）
+    return body.replaceChildren(banner('bad', e.message, h('button', { class: 'btn sm', 'data-act': 'retry', onclick: () => { shut(); editDrawer(id, onDone); } }, '重试')));
+  }
   const editable = d.status === 'archived' || d.status === 'review' || d.status === 'gone';     // 已失效的文档还在，一样能改（服务端 T91 起就允许）
   const title = h('input', { class: 'input', value: d.title || '', maxlength: 80 });
   const cat = catSelect(d.category || '', '（不改）');
@@ -3204,7 +3215,7 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   if (parts[0] === 'admin') {
     const stop = (ic, title, text) => $app.replaceChildren(h('div', {}, Topbar(true), h('main', { class: 'narrow' }, empty(ic, title, text, h('a', { class: 'btn', href: '#/' }, '回到主页')))));
-    if (!state.me) { sessionStorage.setItem('kb-after-login', location.hash); location.hash = '#/'; return; }   // 登录之后回到这里（T88）
+    if (!state.me) { try { sessionStorage.setItem('kb-after-login', location.hash); } catch (e) { /* 存储被禁用：登录后回首页 */ } location.hash = '#/'; return; }   // 登录之后回到这里（T88）
     if (!can('admin')) return stop('shield', '这个令牌没有管理权限', `现在登录的是“${state.me.name}”（${SCOPE[state.me.scope] || state.me.scope}）。在中心机上运行 kb token add 设备名 --scope admin 生成一个管理令牌，再用它登录。`);
     if (window.innerWidth < ADMIN_MIN_WIDTH) return stop('monitor', '管理功能请在电脑上使用', `后台有表格和并排的详情，窗口至少要 ${ADMIN_MIN_WIDTH} 像素宽。手机上可以查找、阅读和添加。`);
     let word = '';

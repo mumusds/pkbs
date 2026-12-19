@@ -83,8 +83,9 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 # 发到一半被对方断开：中心机不读完就回了 413/401。重发一遍只是再传一次大文件
                 if _cut_off(e) and len(data or b"") > 256 * 1024:
-                    raise KBError(f"中心机 {cfg.remote} 没收完就断开了连接：多半是文件超过了中心机的上传上限"
-                                  "（kb.toml 里 [serve] 的 max_upload_mb），或令牌不对", 413) from None
+                    raise KBError(f"中心机 {cfg.remote} 没收完就断开了连接：多半是文件超过了上传上限"
+                                  "（中心机 kb.toml 里 [serve] 的 max_upload_mb，或它前面代理自己的上限），"
+                                  "也可能是令牌不对、没有提交权限", 413) from None
                 if not idem or attempt:
                     raise
                 attempt += 1
@@ -95,6 +96,8 @@ def call(cfg: Config, method: str, path: str, body: dict[str, Any] | None = None
             msg = f"HTTP {e.code}"
             if e.code in (502, 503, 504):       # 代理自己的错误页：代理在，后面的 kb serve 没应答
                 msg += "（中心机前面的代理在，kb serve 多半没在运行）"
+            elif e.code == 413:                 # kb serve 的 413 是 JSON；走到这里的是代理回的
+                msg += "（中心机前面的代理不收这么大的请求：调大它的上传上限，nginx 是 client_max_body_size）"
         raise KBError(f"中心机：{msg}", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         why = getattr(e, "reason", e)

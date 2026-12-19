@@ -1510,6 +1510,18 @@ class VaultIdleE2E(HomeCase):
         self.assertEqual(html["mixed"], "<ul><li>甲</li><li>乙</li></ul><ol><li>一</li><li>二</li></ol>")
         self.assertEqual(html["start"], '<ol start="3"><li>三</li><li>四</li></ol>')
         self.assertIn("见 第一节 和 别的，还有 <a href=\"https://example.com/x\"", html["anchor"])
+        odd = self.run_case("md_shapes", texts={"sep": "- 甲\u2028乙\n- 丙"})["html"]["sep"]      # T99：行里夹着行分隔符，以前整篇画不出来
+        self.assertTrue(odd.startswith("<ul><li>甲"), odd)
+
+    def test_command_menu_follows_the_selection(self):
+        out = self.run_case("menu_a11y")
+        self.assertEqual(out["first"]["active"], out["first"]["sel"])
+        self.assertTrue(out["first"]["active"].startswith("slash-opt-"))
+        self.assertEqual(out["second"]["active"], out["second"]["sel"])
+        self.assertNotEqual(out["first"]["active"], out["second"]["active"])
+        self.assertEqual((out["first"]["open"], out["first"]["auto"]), (True, "list"))
+        self.assertEqual((out["closed"]["active"], out["closed"]["open"]), (None, False))
+        self.assertTrue(any("提醒" in q for q in out["quick"]))                  # 能写的令牌照旧有这两个入口
 
 
 @unittest.skipUnless(_ready(), "没有设 KB_E2E=1，或没有 Node 的 Playwright，或没有安装 trafilatura")

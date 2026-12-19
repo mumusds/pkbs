@@ -56,6 +56,8 @@ def save(cfg: Config, queries: list[dict[str, Any]]) -> None:
 def add(cfg: Config, store: Any, query: str, refs: list[str], category: str = "", note: str = "") -> dict[str, Any]:
     if not query.strip():
         raise KBError("问题是空的。用法：kb eval add \"问题\" <文档 ID>")
+    if category and category not in cfg.categories:        # 写错的分类以前照收，评测时这一题永远找不到（T99）
+        raise KBError(f"没有分类 {category!r}。现有的：{'、'.join(cfg.categories)}")
     ids = []
     for ref in refs:
         rows = store.find_prefix(ref)

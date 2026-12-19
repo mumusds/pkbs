@@ -298,12 +298,16 @@ def local_backend(cfg: Any, store: Any, allow_private: bool) -> Backend:
         return search.read(state["cfg"], store, spec, raw=raw, allow_private=private, device="mcp")
 
     def topics() -> list:
-        return client.call(cfg, "GET", "/v1/topics")["topics"] if hub(False) else search.topics(state["cfg"], store)
+        if hub(False):
+            return client.call(cfg, "GET", "/v1/topics")["topics"]
+        fresh()                                 # 配置改了（加了分类）要跟上，和 find、read 一样（T99）
+        return search.topics(state["cfg"], store)
 
     def related_(ref: str, n: int, private: bool) -> list:
         if hub(private):
             return client.call(cfg, "GET", f"/v1/items/{urllib.parse.quote(ref)}/related", query={"n": n, "private": "1" if private else "0"})["items"]
         from . import related
+        fresh()
         return related.related(state["cfg"], store, ref, n=n, private=private)
 
     return Backend(find, read, topics, allow_private, related_)

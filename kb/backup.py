@@ -165,7 +165,7 @@ def create(cfg: Config, store: Store, out: str | None = None, with_sources: bool
                               "trash": (state_rel.parent / "trash").as_posix()}}
         try:
             # 包里是整个库加状态库：写的时候就只给自己读写（T58），不是写完再改
-            with open(private_file(tmp), "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
+            with open(private_file(tmp), "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz", dereference=True) as tar:      # dereference：硬链接的两个名字各存一份内容，不然第二个是 0 字节的链接成员，验证和恢复都不认（T99）
                 def put(name: str, data: bytes) -> None:
                     info = tarfile.TarInfo(name)
                     info.size, info.mtime = len(data), int(time.time())
@@ -534,7 +534,12 @@ def due(cfg: Config, store: Store) -> bool:
     if every <= 0:
         return False
     prev = last(store)
-    return not prev or time.time() - float(prev.get("at", 0)) >= every * 86400
+    try:
+        at = float(prev.get("at", 0)) if isinstance(prev, dict) else 0.0
+    except (TypeError, ValueError):
+        at = 0.0
+    # 记下的时间在以后（时钟往回拨过）：当成该备份了，不然要等到追上那一刻才有下一份（T99）
+    return not at or at > time.time() + 3600 or time.time() - at >= every * 86400
 
 
 def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
@@ -564,8 +569,12 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         names = {m.name for m in members}
         if "backup.json" not in names or "kb.toml" not in names:
             raise KBError("这个压缩包不是 kb backup 生成的备份（里面没有 backup.json 或 kb.toml）")
-        manifest = json.load(tar.extractfile("backup.json"))
-        if int(manifest.get("format", 0)) > FORMAT:
+        try:
+            manifest = json.load(tar.extractfile("backup.json"))
+            newer = int(manifest.get("format", 0)) > FORMAT
+        except (ValueError, TypeError, AttributeError, tarfile.TarError, EOFError, OSError, zlib.error):
+            raise KBError("备份里的清单（backup.json）读不出来，已停止，没有写入任何文件") from None
+        if newer:
             raise KBError("这份备份是更新版本的 kb 生成的，请先升级这台机器上的 kb")
         for m in members:                       # 只接受普通文件和目录，且必须落在目标目录里面
             dest = (root / m.name).resolve()
@@ -600,12 +609,17 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
             if alive is None:
                 raise KBError(f"{root} 上有一个 kb serve 正在运行。先停掉它再恢复；没有写入任何文件")
         root.mkdir(parents=True, exist_ok=True)
+        dirs: list[tuple[Path, int]] = []
         for m in members:
             if m.name in META:
                 continue
             dest = root / m.name
             if m.isdir():
-                dest.mkdir(parents=True, exist_ok=True)
+                try:
+                    dest.mkdir(parents=True, exist_ok=True)
+                except OSError as e:            # 包里同名的先是文件后是目录（手工造的包）
+                    raise KBError(f"解到 {m.name} 时出错：{e.strerror or e}。前面的文件已经写进 {root}，这个目录不能当知识库用") from None
+                dirs.append((dest, m.mode))
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             final = dest
@@ -615,6 +629,8 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
             if m.name == state_name:            # 状态库一写出来就只给自己（T58）
                 private_file(dest)
             try:
+                if dest.is_symlink():           # 有人事先放了同名的链接：不顺着它去改写别处的文件（T99）
+                    dest.unlink()
                 with tar.extractfile(m) as fsrc, open(dest, "wb") as fdst:
                     shutil.copyfileobj(fsrc, fdst)
                 os.replace(dest, final)
@@ -632,6 +648,10 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
             os.utime(dest, (m.mtime, m.mtime))
             if os.name == "posix" and m.name != state_name:      # 权限照包里的来（T91）：脚本的可执行位、你特意收紧过的目录。只取读写执行九位
                 os.chmod(dest, (m.mode & 0o777) or 0o600)
+        if os.name == "posix":                  # 目录的权限放到最后改：先改的话，只读的目录会挡住往里写（T99，以前目录一律成了默认权限）
+            for d, mode in reversed(dirs):
+                if d != (root / state_name).parent and (mode & 0o700) == 0o700:
+                    os.chmod(d, mode & 0o777)
     state = root / state_name
     for extra in (state.with_name(state.name + "-wal"), state.with_name(state.name + "-shm")):
         extra.unlink(missing_ok=True)           # 覆盖恢复时，旧库留下的日志文件不能和新库混用

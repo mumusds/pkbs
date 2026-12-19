@@ -151,6 +151,9 @@ def _cells(tr: Any) -> list[Any]:
     return [c for c in tr if isinstance(c.tag, str) and c.tag in ("td", "th")]
 
 
+TABLE_MAX_CELLS = 20000       # 行数 × 最宽一行的格子数；再大的不换成 Markdown 表格
+
+
 def _table_ok(table: Any) -> bool:
     """这张表要不要换。不换的交给提取器照旧处理：
     表格里套表格；在导航、侧栏、页头页脚里；格子里有代码块（已经是代码占位符了，放进表格就坏了）；只有一行或一列；
@@ -163,7 +166,12 @@ def _table_ok(table: Any) -> bool:
     if "KBCODEBLOCK" in (table.text_content() or "") or table.xpath(".//pre"):
         return False
     rows = _rows(table)
-    if len(rows) < 2 or max((sum(_span(c, "colspan") for c in _cells(r)) for r in rows), default=0) < 2:
+    width = max((sum(_span(c, "colspan") for c in _cells(r)) for r in rows), default=0)
+    if len(rows) < 2 or width < 2:
+        return False
+    # 每一行都要补齐到最宽的那一行：第一行一千格、后面一千行各一格，28 KB 的网页就出 3 MB 的表，再大就把内存吃光（T99）
+    tall = len(rows) + max((_span(c, "rowspan") for r in rows for c in _cells(r)), default=1)
+    if width * tall > TABLE_MAX_CELLS:
         return False
     full = linked = 0                                  # 有字的格子里，字大半是链接的格子占多少
     for r in rows:
@@ -438,13 +446,14 @@ def freeze(html: str, url: str = "") -> tuple[str, list[Item]]:
     return LH.tostring(doc, encoding="unicode"), items
 
 
-_LINE_MARKERS = re.compile(r"[\s>\-*+]*(?:\d+[.)])?[\s>\-*+]*")
+# 可选的那一段带着后面的记号一起：两个可空的量词夹一个可选项，在一长串 - 上是平方的（T78 说的写法，T99 改掉）
+_LINE_MARKERS = re.compile(r"[\s>\-*+]*(?:\d+[.)][\s>\-*+]*)?")
 
 
 def thaw(markdown: str, items: list[Item]) -> str:
     """把占位符换回来。图片原地换成 ![说明](地址)；表格单独成段，前后空一行，不带引用和列表的前缀。
     重复出现的只换第一处；没对上的、多出来的占位符一律删掉，不留在正文里。"""
-    if not items and "KBMEDIA" not in markdown and FAKE_HOST not in markdown:
+    if not items:               # 什么都没换下来（freeze 见到正文里本来就有这两个词时也是）：正文里写着的 KBMEDIA… 是人家的原话，不能删（T99）
         return markdown
     seen: set[int] = set()
 

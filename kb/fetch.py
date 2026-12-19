@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Any
 
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -205,6 +206,28 @@ def _read_capped(resp: Any, limits: tuple[int, float]) -> bytes:
         chunks.append(chunk)
 
 
+def _inflate(body: bytes, encoding: str, max_bytes: int) -> bytes:
+    """请求里没说收压缩的，守规矩的服务器不会压；不守规矩的照压不误，以前那一串乱码被当成正文入了库（T99）。
+    解出来的大小同样受上限管（防压缩炸弹）。"""
+    enc = encoding.strip().lower()
+    if enc in ("", "identity") and not body.startswith(b"\x1f\x8b\x08"):
+        return body
+    if enc not in ("", "identity", "gzip", "x-gzip", "deflate"):
+        raise FetchBlocked(f"页面是用 {enc[:20]} 压缩的，解不开")
+    for wbits in ((47,) if enc != "deflate" else (15, -15)):      # 47：gzip 和 zlib 头都认；deflate 有带头和不带头两种
+        d = zlib.decompressobj(wbits)
+        try:
+            out = d.decompress(body, max_bytes + 1)
+        except zlib.error:
+            continue
+        if len(out) > max_bytes:
+            raise PageTooBig(f"页面解压后超过 {max_bytes // 1024 // 1024} MB，没有抓")
+        return out
+    if enc in ("", "identity"):          # 没说是压缩的、只是开头碰巧像：原样给
+        return body
+    raise FetchBlocked("页面是压缩的，解不开")
+
+
 def _open(url: str, timeout: int, ua: str, proxy: str | None = None,
           headers: dict[str, str] | None = None, guard: bool = True, own_host: str = "",
           limits: tuple[int, float] = (PAGE_MAX_MB * 1024 * 1024, PAGE_MAX_SECONDS)) -> tuple[bytes, str, str]:
@@ -217,7 +240,8 @@ def _open(url: str, timeout: int, ua: str, proxy: str | None = None,
     opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(req, timeout=timeout) as resp:
-            return _read_capped(resp, limits), resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
+            body = _inflate(_read_capped(resp, limits), resp.headers.get("Content-Encoding") or "", limits[0])
+            return body, resp.geturl(), (resp.headers.get("Content-Type") or "").lower()
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             raise FetchGone(f"HTTP {e.code}") from None

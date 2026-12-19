@@ -36,7 +36,10 @@ README = """# kb 知识库镜像
 def _git(cwd: Path, *args: str, timeout: int = 180, check: bool = True) -> subprocess.CompletedProcess:
     if not shutil.which("git"):
         raise KBError("找不到 git 命令：先安装 Git", 500)
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}        # 需要输密码时直接失败，不要卡住等输入
+    # GIT_TERMINAL_PROMPT：需要输密码时直接失败，不要卡住等输入。
+    # GIT_CEILING_DIRECTORIES：镜像目录里的 .git 坏了时，git 会往上找到外层的仓库（知识库目录自己用 Git 管着时），
+    # 接下来的 set-url、reset --hard、push 就落在那个仓库上：丢文件，或把库的历史推到镜像。不许它越过这一层（T99）
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CEILING_DIRECTORIES": str(Path(cwd).resolve().parent)}
     try:
         p = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=cwd, env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
@@ -271,6 +274,8 @@ def pull(cfg: Config, embed: bool | None = None, timeout: int = 180) -> dict[str
 
 def _manifest(text: str) -> dict[str, Any]:
     try:
+        if "\ufffd" in text:                # 不是 UTF-8 的字节解码时被换成了这个字符：按格式不对算（T99，以前抛原始异常）
+            raise KBError("仓库里的 mirror.json 格式不对：它不是 kb publish 生成的镜像，或者被手改过")
         manifest = json.loads(text)
     except ValueError:
         raise KBError("仓库里没有 mirror.json：它不是 kb publish 生成的镜像，或中心机还没有发布过") from None
@@ -293,7 +298,10 @@ def _pull(cfg: Config, url: str, branch: str, embed: bool | None, timeout: int) 
         _git(repo.parent, "clone", "--branch", branch, url, str(repo), timeout=max(timeout, 600))
     else:
         old = _head(repo)
-        _git(repo, "remote", "set-url", "origin", url)
+        try:
+            _git(repo, "remote", "set-url", "origin", url)
+        except KBError as e:                  # 第一次拉取中途被打断，留下半个仓库
+            raise KBError(f"{repo} 里的镜像是坏的（多半是第一次拉取中途断了）：删掉这个目录再运行 kb pull。原话：{e}", 502) from None
         _git(repo, "fetch", "--prune", "origin", branch, timeout=timeout)
         # 先看拉到的清单认不认得，再动本机的副本：不认得的留着旧的继续用
         _manifest(_git(repo, "show", "FETCH_HEAD:mirror.json", check=False).stdout or "")
@@ -302,7 +310,7 @@ def _pull(cfg: Config, url: str, branch: str, embed: bool | None, timeout: int) 
         _git(repo, "clean", "-fdq")
     new = _head(repo)
     try:
-        manifest = _manifest((repo / "mirror.json").read_text(encoding="utf-8"))
+        manifest = _manifest((repo / "mirror.json").read_bytes().decode("utf-8", errors="replace"))
     except OSError:
         raise KBError("仓库里没有 mirror.json：它不是 kb publish 生成的镜像，或中心机还没有发布过") from None
     changed = 0

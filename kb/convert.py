@@ -108,7 +108,12 @@ def canonical_url(url: str) -> str:
     # 片段一般只是页内的位置，丢掉；以 #/ 或 #! 开头的是单页应用的路由（docsify、旧式的 Vue 文档站），那就是另一页：
     # 以前一并丢掉，同一个站的两页算成同一个来源，后存的把先存的换掉了（T84）
     frag = p.fragment if p.fragment.startswith(("/", "!")) else ""
-    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, query, frag))
+    # 只有主机名不分大小写：用户名密码原样留着（以前一起转成小写，重抓时密码就错了）；默认端口去掉，带不带是同一页（T99）
+    userinfo, _, host = p.netloc.rpartition("@")
+    host, default = host.lower(), {"http": ":80", "https": ":443"}.get(p.scheme.lower(), "")
+    if default and host.endswith(default):
+        host = host[:-len(default)]
+    return urllib.parse.urlunsplit((p.scheme.lower(), (userinfo + "@" if userinfo else "") + host, path, query, frag))
 
 
 def fetch_url(url: str, timeout: int = 30) -> tuple[bytes, str, str]:
@@ -322,8 +327,9 @@ def drop_heading_anchors(md: str) -> str:
     after_heading = False
     for line in md.split("\n"):
         if re.match(r"#{1,6} ", line):
-            kept = re.sub(r"^(#{1,6}) (?:" + _ANCHOR + r"\s*)+", r"\1 ", re.sub(r"(?:\s*" + _ANCHOR + r")+\s*$", "", line))
-            line = kept if kept.strip("# ") else line
+            if "](" in line:                # 没有链接的标题不用过正则（一长串空白时它是平方的，T99）
+                kept = re.sub(r"^(#{1,6}) (?:" + _ANCHOR + r"\s*)+", r"\1 ", re.sub(r"(?:\s*" + _ANCHOR + r")+\s*$", "", line))
+                line = kept if kept.strip("# ") else line
             after_heading = True
         elif not line.strip():
             pass
@@ -441,7 +447,9 @@ def _pdf_pages_as_png(path: Path, max_pages: int) -> list[bytes]:
             dpi = 150
             pixels = (r.width / 72 * dpi) * (r.height / 72 * dpi)
             if pixels > PAGE_PIXELS_MAX:      # 页面大得不正常：降到装得下的分辨率，不按 150 dpi 硬画
-                dpi = max(20, int(dpi * (PAGE_PIXELS_MAX / pixels) ** 0.5))
+                dpi = int(dpi * (PAGE_PIXELS_MAX / pixels) ** 0.5)
+                if dpi < 20:                  # 降到 20 还装不下（边长几万点的页）：不画。以前硬按 20 画，一页上亿像素、内存上 G（T99）
+                    continue
             out.append(doc[i].get_pixmap(dpi=dpi).tobytes("png"))
     return out
 
@@ -454,8 +462,11 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
         try:
             with pymupdf.open(path) as doc:
                 pages = len(doc)
+                locked = bool(doc.needs_pass)
         except Exception as e:
             raise BadFile("PDF 打不开，文件可能坏了，或者不是 PDF") from e
+        if locked:                  # 以前到下一步才抛 TypeError，一句英文原样给人看（T99）
+            raise BadFile("PDF 加了打开密码，读不了；去掉密码再存")
         try:
             pymupdf.set_messages(path=os.devnull)   # 该库会打印解析提示（如缺少 OCR 组件），与入库无关
         except Exception:
@@ -470,6 +481,8 @@ def pdf_to_markdown(path: Path, vision: Callable[[bytes, str], str] | None, max_
                 "utf-8", errors="replace")
         except subprocess.CalledProcessError:
             raise BadFile("PDF 打不开，文件可能坏了或者加了密码") from None
+        except subprocess.TimeoutExpired:
+            raise BadFile(f"PDF 处理了 {EXTERNAL_TIMEOUT} 秒还没完，没有再等；文件可能太大或者是坏的") from None
         pages = md.count("\f") or 1
         notes.append("未安装 pymupdf4llm，使用 pdftotext 提取，表格和标题层级可能丢失")
     text_chars = len(re.sub(r"\s+", "", md))
@@ -544,8 +557,16 @@ def docx_to_markdown(path: Path) -> Converted:
                                  capture_output=True, check=True, timeout=EXTERNAL_TIMEOUT).stdout.decode("utf-8")
         except subprocess.CalledProcessError:          # 以前把整条 pandoc 命令当报错给人看（T96）
             raise BadFile("Word 文档打不开，文件可能坏了") from None
+        except subprocess.TimeoutExpired:
+            raise BadFile(f"Word 文档处理了 {EXTERNAL_TIMEOUT} 秒还没完，没有再等；文件可能太大或者是坏的") from None
         return Converted("docx", out)
-    return Converted("docx", _docx_builtin(path), notes=["未安装 markitdown 或 pandoc，表格和图片未保留"])
+    try:
+        builtin = _docx_builtin(path)
+    except BadFile:
+        raise
+    except (zipfile.BadZipFile, KeyError, ValueError, SyntaxError) as e:     # 不是压缩包、里面的 XML 是坏的：以前一句英文原样给人看（T99）
+        raise BadFile("Word 文档打不开，文件可能坏了，或者不是 .docx") from e
+    return Converted("docx", builtin, notes=["未安装 markitdown 或 pandoc，表格和图片未保留"])
 
 
 # ---------- 入口 ----------

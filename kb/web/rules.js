@@ -67,7 +67,9 @@ function tagClean(t) {
 function tagNorm(t, exact) {
   const c = tagClean(t);
   if (c && (exact || TAG_EXACT).some(e => tagClean(e) === c)) return '(' + c.replace(/\s+/g, '') + ')';
-  return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[-_./·・'’"()（）]/g, '');
+  /* 数字之间的点是版本号的一部分（Java 1.8 不是 Java 18），和 kb.tags._norm_key 一样留着（T99）。不用向后看：老 Safari 不认 */
+  return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/(\d)\.(?=\d)/g, '$1\uffff')
+    .replace(/[-_./·・'’"()（）]/g, '').replace(/\uffff/g, '.');
 }
 function splitTags(text, loose, exact) {
   let tags = [];

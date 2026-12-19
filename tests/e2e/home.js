@@ -120,6 +120,23 @@ const CASES = {
   async md_shapes(page, job) {
     return { html: await page.evaluate(texts => Object.fromEntries(Object.entries(texts).map(([k, t]) => [k, md(t, null).innerHTML])), job.texts) };
   },
+  /* T99：命令菜单开着时读屏跟着选中项；手机上首页的留白收起来 */
+  async menu_a11y(page, job) {
+    const ta = '.sbox textarea';
+    const snap = () => page.evaluate(() => {
+      const t = document.querySelector('.sbox textarea'), sel = document.querySelector('.slash .opt.sel');
+      return { active: t.getAttribute('aria-activedescendant'), sel: sel ? sel.id : null, open: document.querySelector('.stage').classList.contains('menu-open'), auto: t.getAttribute('aria-autocomplete') };
+    });
+    await page.click(ta); await page.keyboard.type('/');
+    await page.waitForSelector('.slash:not([hidden]) .opt.sel');
+    const first = await snap();
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(id => document.querySelector('.sbox textarea').getAttribute('aria-activedescendant') !== id, first.active);
+    const second = await snap();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.slash', { state: 'hidden' });
+    return { first, second, closed: await snap(), quick: await page.locator('.quick button').allTextContents() };
+  },
   /* T40：输入框里打 # 选标签；按标签列出、在标签里找；没有结果时的下一步；阅读区里点标签 */
   /* T44：认标签和服务器一样，ReAct 和 React 是两个 */
   async tag_norm(page, job) {

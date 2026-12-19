@@ -490,11 +490,13 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT 1 FROM queue WHERE kind = ? AND status IN ('queued', 'running') LIMIT 1", (kind,)).fetchone() is not None
 
-    def queue_waiting(self, kind: str, source: str, running: bool = False) -> str:
+    def queue_waiting(self, kind: str, source: str, running: bool = False, opts: str | None = None) -> str:
         """同样的任务已经排着（running=True 时正在做的也算）就给它的任务号，没有给空。连点两下不排两个（T98）。"""
         with self._lock:
+            # opts 给了就连参数一起比：“检查网页”和“更新 GitHub 项目”是同一种任务、不同的参数（T99）
             row = self._db.execute(f"SELECT job FROM queue WHERE kind = ? AND source = ? AND status IN ('queued'{', ' + repr('running') if running else ''}) "
-                                   "ORDER BY id LIMIT 1", (kind, source)).fetchone()
+                                   + ("AND opts = ? " if opts is not None else "") + "ORDER BY id LIMIT 1",
+                                   (kind, source) + ((opts,) if opts is not None else ())).fetchone()
             return row["job"] if row else ""
 
     def queue_prune(self) -> int:

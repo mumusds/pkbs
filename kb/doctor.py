@@ -19,7 +19,7 @@ import urllib.error
 from pathlib import Path
 from typing import Any
 
-from .config import Config, pip_hint
+from .config import Config, as_int, pip_hint
 from .llm import LLM, host_is_own, key_missing
 from .pipeline import ANALYZE_SYSTEM, VERSION_NAME, block_listing, split_blocks
 
@@ -586,7 +586,7 @@ def check_layers(cfg: Config, rep: Report, full: bool = False, sample: int = 50)
                 ext_blocks = codeblocks.hashes(text)
         mine = codeblocks.hashes(body)                                          # 4
         if "code_sha256" in meta or "code_blocks" in meta:
-            if len(mine) != int(meta.get("code_blocks") or 0) or codeblocks.combined_sha(mine) != str(meta.get("code_sha256") or ""):
+            if len(mine) != as_int(meta.get("code_blocks"), -1 if meta.get("code_blocks") else 0) or codeblocks.combined_sha(mine) != str(meta.get("code_sha256") or ""):
                 bad(rel, f"代码块与入库时不一致（记录 {meta.get('code_blocks') or 0} 个，现在 {len(mine)} 个，或内容变了）",
                     "正文里的代码被程序以外的途径改过；确认没问题的话在网页里保存一次正文，会重新记")
         elif mine:

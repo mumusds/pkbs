@@ -839,7 +839,7 @@ class App:
     def enqueue(self, kind: str, who: dict[str, Any], label: str, opts: dict[str, Any] | None = None) -> str:
         # 同样的已经排着就用那一个：同步、发布、备份连点两下不做两遍。正在做的同步不算（它开始之后又进了新文档），
         # 备份正在做的也算（再打一个一样的包没有用）。带参数的（检查网页）不合并（T98）
-        job = "" if opts else self.store.queue_waiting(kind, kind, running=kind == "backup")
+        job = "" if opts else self.store.queue_waiting(kind, kind, running=kind == "backup", opts="{}")
         if job:
             return job
         job = uuid.uuid4().hex[:12]

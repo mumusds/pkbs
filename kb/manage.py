@@ -10,18 +10,21 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import assets, codeblocks, convert, trash
-from .config import Config, private_file
+from .config import Config, as_int, private_file
 from .pipeline import EXTRACT_SUFFIX, SUSPECT_END, SUSPECT_START, Options, code_meta, fm_line, list_versions, save_version, versions_dir, process_source, read_frontmatter, refresh_code_meta, update_frontmatter, write_atomic
 from .search import KBError, LockLost
 from .store import Store, status_label
 
 
 def _one(store: Store, item_id: str) -> Any:
+    item_id = str(item_id).strip().lower()                      # 大写的也认，和 kb read、kb related 一样（T99）
     if not re.fullmatch(r"[0-9a-f]{1,10}", str(item_id)):       # 空串、% 和 _ 在 LIKE 里什么都对得上：先挡掉（T89）
         raise KBError(f"ID {item_id!r} 不对。ID 是 kb recent、kb status 里那一列十位的字母数字，可以只写前几位", 404)
     rows = store.find_prefix(item_id)
+    if not rows:
+        raise KBError(f"没有 ID 是 {item_id} 的条目（kb recent、kb status 里有 ID）", 404)
     if len(rows) != 1:
-        raise KBError(f"ID {item_id!r} 匹配到 {len(rows)} 条记录", 404 if not rows else 400)
+        raise KBError(f"ID {item_id!r} 匹配到 {len(rows)} 条记录，多写几位", 400)
     return rows[0]
 
 
@@ -329,6 +332,21 @@ def release_item(cfg: Config, store: Store, item_id: str, action: str, by: str =
     return res
 
 
+def _drop_sources(cfg: Config, src_file: str, older: list[str], removed: list[str]) -> None:
+    """彻底删除时：留存的原件、它的抽取层、存在本地的正文图片，连同以前几版的原件。"""
+    for one in ([src_file, *older] if src_file else []):
+        raw = (cfg.root / one).resolve()
+        for f in (raw, raw.with_name(raw.name.split(".", 1)[0] + EXTRACT_SUFFIX)):     # 原件，和它的抽取层
+            if cfg.path("sources").resolve() in f.parents and f.is_file():
+                f.unlink()
+                removed.append(f.relative_to(cfg.root.resolve()).as_posix())
+        pics = assets.assets_dir(raw)                                                    # 存在本地的正文图片
+        if cfg.path("sources").resolve() in pics.parents and pics.is_dir():
+            import shutil
+            shutil.rmtree(pics, ignore_errors=True)
+            removed.append(pics.relative_to(cfg.root.resolve()).as_posix() + "/")
+
+
 def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by: str = "cli") -> dict[str, Any]:
     """删除一篇文档：索引目录里的副本删掉，文档文件和它的正文旧版移进回收站（kb/trash.py）；
     状态库里留一条“已删除”的记录，这样链接清单再次导入时不会把它重新抓回来。
@@ -336,6 +354,22 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
     r = _one(store, item_id)
     removed: list[str] = []
     trashed = False
+    if r["status"] == "removed":
+        # 已经删过的再删一次：以前什么都不做，却说“已删除（含原件）”。原件还在，回收站里那份也还在（T99）
+        held = trash.base(cfg) / r["id"] / "doc.md"
+        if not purge:
+            raise KBError(f"{r['id']} 已经删除" + (f"，在回收站里：kb trash restore {r['id']} 放回去，kb remove {r['id']} --purge 连原件一起彻底删掉"
+                                               if held.is_file() else ""), 409)
+        if held.is_file():
+            meta = read_frontmatter(held)[0]
+            _drop_sources(cfg, str(meta.get("source_file") or ""),
+                          [str(v).split(" ", 1)[-1] for v in meta.get("previous_versions") or []], removed)
+        if trash.purge(cfg, r["id"]):
+            removed.append(f"回收站里的 {r['id']}")
+        if not removed:
+            raise KBError(f"{r['id']} 已经删除，回收站里也没有它了", 409)
+        return {"id": r["id"], "status": "removed", "files": removed, "was": "removed", "trashed": False, "title": r["title"] or "",
+                "message": f"已彻底删除 {r['title'] or r['id']}（回收站里那份和留存的原件）"}
     from .pipeline import forget_origin
     forget_origin(store, r["id"])
     if r["doc_path"]:
@@ -353,17 +387,8 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
             if not trashed:
                 doc.unlink()
             removed.append(r["doc_path"])
-        for one in ([src_file, *older] if purge and src_file else []):
-            raw = (cfg.root / one).resolve()
-            for f in (raw, raw.with_name(raw.name.split(".", 1)[0] + EXTRACT_SUFFIX)):     # 原件，和它的抽取层
-                if cfg.path("sources").resolve() in f.parents and f.is_file():
-                    f.unlink()
-                    removed.append(f.relative_to(cfg.root.resolve()).as_posix())
-            pics = assets.assets_dir(raw)                                                    # 存在本地的正文图片
-            if cfg.path("sources").resolve() in pics.parents and pics.is_dir():
-                import shutil
-                shutil.rmtree(pics, ignore_errors=True)
-                removed.append(pics.relative_to(cfg.root.resolve()).as_posix() + "/")
+        if purge:
+            _drop_sources(cfg, src_file, older, removed)
     vdir = versions_dir(cfg, r["id"])
     if vdir.is_dir():                          # 没进回收站的（彻底删除、回收站关着）：旧版本里可能留着用户特意删掉的内容，一并删
         import shutil
@@ -448,7 +473,7 @@ def edit_item(cfg: Config, store: Store, item_id: str, title: str | None = None,
         else:
             changes["trust"] = "own"
             changes["edited_at"] = time.strftime("%Y-%m-%d %H:%M:%S")   # 人改过正文：四层核对不再拿它和抽取层比代码块
-            changes["revisions"] = int(meta.get("revisions") or 0) + 1
+            changes["revisions"] = as_int(meta.get("revisions")) + 1
     if not changes:
         raise KBError("没有要修改的内容")
     body = new_body if new_body is not None else old_body
@@ -477,7 +502,7 @@ def item_versions(cfg: Config, store: Store, item_id: str) -> dict[str, Any]:
         ts = f.name[:-3]
         one = {"ts": ts, "saved_at": float(calendar.timegm(time.strptime(ts[:15], "%Y%m%d-%H%M%S"))), "chars": len(body.lstrip("\n"))}
         if meta.get("code_blocks"):
-            one["code_blocks"] = int(meta["code_blocks"])
+            one["code_blocks"] = as_int(meta["code_blocks"])
         out.append(one)
     return {"id": r["id"], "versions": out}
 
