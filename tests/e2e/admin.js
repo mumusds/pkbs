@@ -599,7 +599,7 @@ const CASES = {
     await page.waitForSelector('.dialog');                  // 关掉回收站之前先问一句（T84）
     out.closeAsk = await page.textContent('.dialog');
     await page.click('.dialog .btn.danger');
-    await page.waitForSelector('.toast');
+    await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.includes('已保存')));   // 等这一次保存的提示：前面清空回收站的提示可能还在，认错了就会在保存完成之前离开
     await go(page, job, '/trash', '.page .empty');
     out.closed = await page.textContent('.page .empty');
     return out;
