@@ -20,10 +20,12 @@ const KB = {
       r = await fetch(cfg.url + path, { method, headers,
         body: body === undefined ? undefined : JSON.stringify(body), credentials: 'omit', cache: 'no-store' });
     } catch (e) { throw Object.assign(new Error('连不上中心机 ' + cfg.url), { network: true }); }
-    let data = {};
-    try { data = await r.json(); } catch (e) { /* 空响应 */ }
-    if (!r.ok) throw Object.assign(new Error(data.error || `请求失败（${r.status}）`), { status: r.status });
-    return data;
+    let data = null;
+    try { data = await r.json(); } catch (e) { /* 空响应，或者不是 JSON */ }
+    if (!r.ok) throw Object.assign(new Error((data && data.error) || `请求失败（${r.status}）`), { status: r.status });
+    /* 200 却不是 JSON 对象（0.3.13）：地址填成了别的网站、或前面的代理回了自己的页面。以前当成空对象，设置页显示“已连接，设备名 undefined” */
+    if (r.status !== 204 && (data === null || typeof data !== 'object')) throw Object.assign(new Error('这个地址回来的不是知识库的内容，看看中心机地址对不对：' + cfg.url), { network: true });
+    return data || {};
   },
   /* 在页面里运行：取出渲染后的页面内容。这个函数会被序列化后注入页面，不能引用外部变量。
      代码块在这里就按浏览器实际显示的样子取成纯文本（规格：docs/04-PIPELINE.md 3.11），服务器不用再猜。
@@ -54,7 +56,7 @@ const KB = {
       }
       return best;
     }/*KB_SRCSET_END*/;
-    const abs = (el, attr) => { try { el.setAttribute(attr, new URL(el.getAttribute(attr), location.href).href); } catch (e) { /* 保留原值 */ } };
+    const abs = (el, attr) => { try { el.setAttribute(attr, new URL(el.getAttribute(attr), document.baseURI).href); } catch (e) { /* 保留原值 */ } };     // baseURI：页面有 <base href> 时相对地址照它补（0.3.13）
     const clean = root => {
       root.querySelectorAll('script,style,noscript,iframe,svg,canvas,video,audio,template,link[rel="stylesheet"]').forEach(n => n.remove());
       /* 表单里看不见的东西不带走（0.3.6）：隐藏字段和防跨站的令牌是这次登录用的，不是页面内容；输入框里填的值也不带 */
@@ -426,7 +428,8 @@ const KB = {
     const selectionText = hasSel ? sel.toString().trim() : '';
     const canonical = document.querySelector('link[rel="canonical"]');
     let url = location.href;
-    try { if (canonical && canonical.href && new URL(canonical.href).origin === location.origin) url = canonical.href; } catch (e) { /* 用当前地址 */ }
+    /* 同一个站的规范地址才用；有的站每一页都把它写成首页（0.3.13）：那样的不用，不然存下来的来源全是首页 */
+    try { const c = canonical && canonical.href ? new URL(canonical.href) : null; if (c && c.origin === location.origin && (c.pathname !== '/' || location.pathname === '/')) url = c.href; } catch (e) { /* 用当前地址 */ }
     /* 存为网址时用：页面自己的描述、正文开头、图标地址。取不到就是空串，不耽误保存。 */
     const meta = q => { const m = document.querySelector(q); return m ? (m.getAttribute('content') || '').trim() : ''; };
     const description = (meta('meta[name="description"]') || meta('meta[property="og:description"]')).slice(0, 500);
@@ -438,7 +441,7 @@ const KB = {
     let icon = '';
     try {
       const l = document.querySelector('link[rel~="icon"][href]');
-      icon = l ? new URL(l.getAttribute('href'), location.href).href : location.origin + '/favicon.ico';
+      icon = l ? new URL(l.getAttribute('href'), document.baseURI).href : location.origin + '/favicon.ico';
       if (!/^https?:/.test(icon)) icon = '';
     } catch (e) { /* 留空 */ }
     return { url, title: document.title, contentType: document.contentType || '', html: '<!doctype html>' + clean(root).outerHTML,
@@ -450,11 +453,13 @@ const KB = {
   grabImage: async function (src, maxBytes) {
     const EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/bmp': '.bmp', 'image/tiff': '.tiff' };
     try {
-      const blob = await (await fetch(src, src.startsWith('data:') ? {} : { credentials: 'include' })).blob();
+      const res = await fetch(src, src.startsWith('data:') ? {} : { credentials: 'include' });
+      if (!res.ok) return { error: 'fetch' };          // 404 的错误页不是图片（0.3.13）
+      const blob = await res.blob();
       if (!blob.size) return { error: 'fetch' };
       if (blob.size > maxBytes) return { error: 'too_big' };
       let name = '';
-      if (!src.startsWith('data:')) { try { name = decodeURIComponent(new URL(src, location.href).pathname.split('/').pop() || ''); } catch (e) { name = ''; } }
+      if (!src.startsWith('data:')) { try { name = decodeURIComponent(new URL(src, document.baseURI).pathname.split('/').pop() || ''); } catch (e) { name = ''; } }
       name = name.replace(/[\\/:*?"<>|\s]+/g, '_').slice(-80) || 'image';
       if (!/\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(name)) {
         const ext = EXT[(blob.type || '').split(';')[0]];
@@ -505,7 +510,9 @@ const KB = {
       .replace(/^#+/, '').trim().replace(/^["'“”‘’《》「」『』]+|["'“”‘’《》「」『』]+$/g, '').trim();
     const c = clean(t);
     if (c && (exact || KB.TAG_EXACT).some(e => clean(e) === c)) return '(' + c.replace(/\s+/g, '') + ')';
-    return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[-_./·・'’"()（）]/g, '');
+    /* 数字之间的点是版本号的一部分（Java 1.8 不是 Java 18），和服务器、网页一样留着（0.3.13） */
+    return String(t == null ? '' : t).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/(\d)\.(?=\d)/g, '$1\uffff')
+      .replace(/[-_./·・'’"()（）]/g, '').replace(/\uffff/g, '.');
   },
   /* 标签框里的字拆成标签：逗号、顿号、分号、换行分隔，去掉开头的 #，按 tagNorm 去重，最多 10 个 */
   splitTags(text, exact) {

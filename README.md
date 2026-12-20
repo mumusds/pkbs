@@ -181,7 +181,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 12 分钟（1627 项，其中 99 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 12 分钟（1635 项，其中 100 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -375,7 +375,7 @@ kb token add laptop --scope write                # 再给别的设备发令牌�
 
 ## 浏览器扩展
 
-`extension/` 目录是浏览器扩展（0.3.12），有 Chromium（Chrome、Edge）和 Firefox 两个包：点一下图标，把当前页面渲染后的内容发给中心机，
+`extension/` 目录是浏览器扩展（0.3.13），有 Chromium（Chrome、Edge）和 Firefox 两个包（Firefox 直接从商店装：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/>）：点一下图标，把当前页面渲染后的内容发给中心机，
 需要登录才能看的页面也能保存；也能只收藏网址、存图片、用快捷键调出输入框小窗口。安装和用法见 `extension/README.md`。
 Firefox 的包没有在真实的 Firefox 里试过。
 
@@ -450,6 +450,14 @@ Firefox 的包没有在真实的 Firefox 里试过。
   - 备份：库里有硬链接的文件时备份不再全部作废；恢复会还原目录的权限；时钟回拨过也照常自动备份。
   - 命令行：`kb remove` 同一篇删两次会说明已经在回收站；`kb add` 不再把库自己的目录入一遍；只有镜像的机器上能用 `kb tags`。
   - 网页：手机上添加后的任务卡不再被长网址撑破；打 `/` 时菜单不盖住输入框；只读令牌不再显示用不了的“提醒”“加密”；命令菜单读屏能念出选中项；“已失效”的文档在最近、待看里也能点开读。
+
+- 浏览器扩展 0.3.13（T100）：
+  - Firefox 版已经在商店上线，直接从商店装，以后自动更新。
+  - 中心机地址填成别的网站时会说“回来的不是知识库的内容”，不再显示“已连接，设备名 undefined”。
+  - 页面有 `<base href>` 时图片和链接的地址补对了；每一页都把规范地址写成首页的站，来源不再全记成首页。
+  - 图片地址打不开（404）时不再把错误页当图片传上去；结果里不再露出 `_unsorted` 这类内部分类；标签 `Java 1.8` 和 `Java 18` 在扩展里也是两个。
+  - 安装包里带许可证。
+- 代码块的语言识别收紧三处：说明文字里的 “Select … from …” 不再标成 SQL；Kotlin、Scala 的 `package` 开头不再标成 Go；Swift 的 `import` 不再标成 Python。
 
 ## 0.10.0 发版说明（2026-12-15）
 
@@ -630,7 +638,7 @@ Firefox 的包没有在真实的 Firefox 里试过。
 要你动手的都在 [docs/14-VERIFY.md](docs/14-VERIFY.md)，发布的步骤在 [docs/15-OWNER-TODO.md](docs/15-OWNER-TODO.md)。这一版新增的：
 
 - **发布到 PyPI 的整条链**仍然一次都没有真的跑过；带许可证的包在 PyPI 页面上显示成什么样没有看过。
-- **扩展 0.3.12 换了 ID 之后**没有在真实的 Firefox 里装过，也没有向商店提交过；旧 ID 的临时载入换成新 ID 时设置会不会留下没有试。
+- **扩展 0.3.12 换了 ID 之后**（写这一条时）没有在真实的 Firefox 里装过，也没有向商店提交过（后来 2026-12-20 商店批准上线了）；旧 ID 的临时载入换成新 ID 时设置会不会留下没有试。
 - **`kb.toml` 的新检查**只在造出来的配置上测过，没有在真实的旧库上跑：老库里有没有会被拦下的写法不知道，所以升级后先看 `kb doctor`。
 - 夏令时、Windows、macOS、IPv6 的几处只有模拟的测试（T91）；性能的数字是在临时库上量的（T90）。
 - 0.9.0 及以前各版“没有验证的部分”里，除了上面提到已经补上的，仍然成立。

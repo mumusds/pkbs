@@ -17,7 +17,7 @@
 | 2 | 照 `docs/14-VERIFY.md` 验证 | **只剩这一件**。约 1 个半小时，另有几项要等几天。发现要改的，改完发 0.10.1 |
 | 3 | 打标签、建 Release | **做完了**（2026-12-15）：`v0.10.0` 和 Release 都建了 |
 | 4 | 发布到 PyPI | **做完了**（2026-12-15）：<https://pypi.org/project/pkbs/> 上是 0.10.0。以后每次发版只要建 Release，包自己传 |
-| 5 | Firefox 扩展提交 | **提交了**（2026-12-15，在商店里列出）：0.3.12，截图和源码包都传了。等邮件：上线了或者审核来信，告诉 Agent |
+| 5 | Firefox 扩展提交 | **上线了**（2026-12-20 批准）：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/> 上是 0.3.12。**还要做：把 0.3.13 传上去（5.10），顺手重新贴隐私说明** |
 
 **定过的事**
 
@@ -438,6 +438,50 @@ cd ~/pkbs && git checkout main && git pull && make ext
 
 **没过发回**：自动检查的报告（页面上能复制），或者审核来信的原文。
 
+### 5.10 这一次：把 0.3.13 传上去
+
+0.3.13 是审核期间攒的修复（地址填错时的提示、`<base href>`、404 的图片、标签规则、安装包带许可证），没有新权限。
+
+1. 在本机的仓库目录里打包（目录不是 `~/pkbs` 的换成你自己的）：
+
+   ```bash
+   cd ~/pkbs && git checkout main && git pull && make ext
+   ```
+
+   ```bash
+   ls dist/kb-extension-firefox-0.3.13.zip dist/kb-extension-source-0.3.13.zip
+   ```
+
+   两个文件都在就对了。
+2. 打开 <https://addons.mozilla.org/developers/addons> → 点“pkbs 收藏”→ 左边 **Manage Status & Versions** → **Upload New Version**。
+3. 上传 `dist/kb-extension-firefox-0.3.13.zip`，兼容平台只勾 Firefox。自动检查应该还是 0 个错误、1 条警告。
+4. 源码那一问选 **Yes**，上传 `dist/kb-extension-source-0.3.13.zip`。
+5. **Release Notes**（给用户看的）贴：
+
+   ```
+   - Clear error when the server address points to something that is not a pkbs server.
+   - Relative image and link addresses now respect <base href>.
+   - Images that fail to load (404) are no longer uploaded as files.
+   - Tags like "Java 1.8" and "Java 18" are treated as different tags, same as the server.
+   - The package now includes the license file.
+   ```
+
+   中文那一栏（有的话）贴：
+
+   ```
+   - 中心机地址填成别的网站时会明确提示。
+   - 页面有 <base href> 时，图片和链接的地址补对了。
+   - 打不开的图片（404）不再当成文件传上去。
+   - “Java 1.8”和“Java 18”算两个标签，和服务器一致。
+   - 安装包里带许可证文件。
+   ```
+
+6. **Notes to Reviewer** 贴 `extension/store/reviewer-notes.md` 里“---”上面的英文全文（这次贴的是按包名从 PyPI 装的那一份），末尾加一句：`0.3.13 is a bug-fix release: no new permissions, no new remote code. Source build steps are unchanged (BUILD.md in the source package).`
+7. 提交。然后到 **Edit Product Page** 把隐私说明重新贴一遍：`extension/store/privacy.en.md`（英文栏）、`extension/store/privacy.zh.md`（中文栏）。
+8. 更新一般一两天内自动过；过了之后装了扩展的 Firefox 会自己更新。
+
+**没过发回**：自动检查的报告（页面上能复制），或者审核来信的原文。
+
 ---
 
 ## 做完之后回头告诉 Agent 的话
@@ -445,7 +489,7 @@ cd ~/pkbs && git checkout main && git pull && make ext
 | 你做完了 | 对 Agent 说 | 它接着做 |
 |---|---|---|
 | 验证里有没过的 | 贴那一项的编号和要的东西 | 修，修完告诉你重试哪一项 |
-| 扩展签好或上线了 | “Firefox 扩展 0.3.12 提交了，选的是 `<自己分发 / 商店>`” | 把安装说明里的 Firefox 一段改成对应的装法 |
+| 扩展签好或上线了 | “0.3.13 传上去了”或“0.3.13 过了” | 记进交接文档；有来信就照信改 |
 
 ## 这一页里没有验证过的
 

@@ -166,6 +166,8 @@ def build(out: Path, src: Path = SRC) -> list[Path]:
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src / rel, d / rel)
         (d / "manifest.json").write_text(dump(m), encoding="utf-8")
+        if (ROOT / "LICENSE").is_file():             # 安装包里带许可证（0.3.13）：AGPL 要求随程序一起给
+            shutil.copyfile(ROOT / "LICENSE", d / "LICENSE")
         z = out / f"kb-extension-{browser}-{m['version']}.zip"
         # 清单在压缩包的最外层：商店和 web-ext 都这样要求
         write_zip(z, [(p.relative_to(d).as_posix(), p.read_bytes()) for p in sorted(d.rglob("*")) if p.is_file()])

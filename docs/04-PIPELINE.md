@@ -949,12 +949,12 @@ def html_to_markdown(text, url="", normalized=False):
 | 5 | `json` | 去空白后以 `{` 或 `[` 开头，`json.loads` 成功且结果是对象或数组，并且长度 ≥ 2 个字符 |
 | 6 | `dockerfile` | 第一个非注释非空行匹配 `^FROM\s+\S+`，且另有一行以 `RUN CMD COPY ADD ENTRYPOINT WORKDIR EXPOSE ENV ARG` 之一开头 |
 | 7 | `diff` | 有一行以 `diff --git ` 开头；或有 `--- ` 行紧接着 `+++ ` 行；或至少两行以 `@@ ` 开头 |
-| 8 | `sql` | 某一行（忽略大小写）以 `SELECT … FROM`、`INSERT INTO`、`UPDATE <名> SET`、`DELETE FROM`、`CREATE TABLE/INDEX/VIEW/DATABASE`、`ALTER TABLE`、`DROP TABLE` 开头（`SELECT … FROM` 允许跨行，间隔不超过 400 字符） |
+| 8 | `sql` | 某一行（忽略大小写）以 `SELECT … FROM`（0.10.1 起还要满足下面三条之一：两个词都是大写；要取的那一段里有 `*`、`,` 或 `(`；整句就是 `select 一个名字 from 一个名字`。说明文字里的 “Select a file from the menu” 不算）、`INSERT INTO`、`UPDATE <名> SET`、`DELETE FROM`、`CREATE TABLE/INDEX/VIEW/DATABASE`、`ALTER TABLE`、`DROP TABLE` 开头（`SELECT … FROM` 允许跨行，间隔不超过 400 字符） |
 | 9 | `cpp` / `c` | 有一行匹配 `^\s*#include\s*[<"]`。同时出现 `std::`、`using namespace`、`template\s*<`、`cout`、`#include <(iostream\|vector\|string\|map\|memory\|algorithm)>` 之一 → `cpp`，否则 `c` |
-| 10 | `go` | 第一个非注释非空行是 `package <名>`（行尾没有 `;`） |
+| 10 | `go` | 第一个非注释非空行是 `package <名>`（行尾没有 `;`），并且（0.10.1 起）整块只有这一行，或还有一处 Go 的写法：行首 `func`、`import (` 或 `import "`、`type … struct/interface`、`:=`（Kotlin、Scala 也用 `package` 开头） |
 | 11 | `java` | 有 `^package\s+[\w.]+;` 或 `^import\s+java[\w.]*;`；或同时有 `class <名>` 和 `public static void main` |
 | 12 | `rust` | 有 `^\s*(pub\s+)?fn\s+\w+\s*[(<]`，并且出现 `let mut `、`println!`、`use std::`、`impl `、`-> ` 之一 |
-| 13 | `python` | 有一行匹配 `^\s*def\s+\w+\s*\(.*\)\s*(->.*)?:\s*$` 或 `^\s*class\s+\w+(\(.*\))?:\s*$` 或 `^if __name__ == ['"]__main__['"]:`；或有 `^from\s+[\w.]+\s+import\s+\S` ；或有 `^import\s+[\w.]+(\s+as\s+\w+)?\s*$` 且全文没有以 `;` 或 `{` 结尾的行 |
+| 13 | `python` | 有一行匹配 `^\s*def\s+\w+\s*\(.*\)\s*(->.*)?:\s*$` 或 `^\s*class\s+\w+(\(.*\))?:\s*$` 或 `^if __name__ == ['"]__main__['"]:`；或有 `^from\s+[\w.]+\s+import\s+\S` ；或有 `^import\s+[\w.]+(\s+as\s+\w+)?\s*$` 且全文没有以 `;` 或 `{` 结尾的行，也没有以 `func`、`fun`、`val`、`let`、`var`、`package`、`public`、`private`、`struct`、`extension` 开头的行（0.10.1 起；Swift、Kotlin 也有单独一行的 import） |
 | 14 | `typescript` | 命中第 15 条，并且出现 `interface\s+\w+\s*\{`、`:\s*(string\|number\|boolean)\b`、`\bas\s+\w+;` 之一 |
 | 15 | `javascript` | 有 `^\s*import\s+.+\s+from\s+['"]`、`^\s*(const\|let\|var)\s+\w+\s*=\s*require\(`、`module\.exports`、`console\.log\(`、`document\.(getElementById\|querySelector)` 之一；或同时有 `^\s*(const\|let)\s+\w+\s*=` 和 `=>` |
 | 16 | `nginx` | 有 `^\s*(server\|location\|upstream\|http\|events)\b[^;{]*\{`，并且有 `^\s*(listen\|server_name\|proxy_pass\|root\|worker_processes)\s+[^;]+;` |

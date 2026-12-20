@@ -138,6 +138,17 @@ _JS = (r"^\s*import\s+.+\s+from\s+['\"]", r"^\s*(?:const|let|var)\s+\w+\s*=\s*re
        r"document\.(?:getElementById|querySelector)")
 
 
+def _select_from(text: str) -> bool:
+    """SELECT … FROM 算不算 SQL。说明文字里的 “Select a file from the menu” 以前也算（0.10.1 收紧）：
+    两个词都是大写；或者要取的那一段里有 * , ( ；或者整句就是 select 一个名字 from 一个名字。"""
+    for m in re.finditer(r"^\s*(SELECT)\b([\s\S]{0,400}?)\b(FROM)\b[ \t]*([^\n]*)", text, re.M | re.I):
+        if (m.group(1) == "SELECT" and m.group(3) == "FROM") or re.search(r"[*,(]", m.group(2)):
+            return True
+        if re.fullmatch(r"\s+[\w.`\"]+\s+", m.group(2)) and re.fullmatch(r"[\w.`\"\[\]]+\s*;?\s*", m.group(4)):
+            return True
+    return False
+
+
 def detect_lang(text: str) -> str:
     """页面没有声明语言时，用高精度规则判断。每条都宁可漏判不可错判；都不中返回空串。只读文本，不联网、不调用模型。"""
     M = re.MULTILINE
@@ -173,13 +184,15 @@ def detect_lang(text: str) -> str:
     if re.search(r"^diff --git ", text, M) or re.search(r"^--- .*\n\+\+\+ ", text, M) \
             or len(re.findall(r"^@@ ", text, M)) >= 2:                                      # 7
         return "diff"
-    if re.search(r"^\s*(?:SELECT\b[\s\S]{0,400}?\bFROM\b|INSERT\s+INTO\b|UPDATE\s+[\w.`\"]+\s+SET\b|DELETE\s+FROM\b|"
+    if _select_from(text) or re.search(r"^\s*(?:INSERT\s+INTO\b|UPDATE\s+[\w.`\"]+\s+SET\b|DELETE\s+FROM\b|"
                  r"CREATE\s+(?:TABLE|INDEX|VIEW|DATABASE)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b)", text, M | re.I):   # 8
         return "sql"
     if re.search(r"^\s*#include\s*[<\"]", text, M):                                         # 9
         cpp = re.search(r"std::|using namespace|template\s*<|\bcout\b|#include\s*<(?:iostream|vector|string|map|memory|algorithm)>", text)
         return "cpp" if cpp else "c"
-    if re.fullmatch(r"package\s+\w+", first_code):                                          # 10
+    # 10：光有 package 一行不够（Kotlin、Scala、Groovy 也这么写），还要有一处 Go 自己的写法（0.10.1）
+    if re.fullmatch(r"package\s+\w+", first_code) and (len(code_lines) == 1 or re.search(
+            r"^func\s+[\w(]|^import\s*(?:\(|\")|^type\s+\w+\s+(?:struct|interface)\b|:=", text, M)):
         return "go"
     if re.search(r"^package\s+[\w.]+;", text, M) or re.search(r"^import\s+java[\w.]*;", text, M) \
             or (re.search(r"\bclass\s+\w+", text) and "public static void main" in text):   # 11
@@ -188,7 +201,8 @@ def detect_lang(text: str) -> str:
         return "rust"
     if re.search(r"^\s*def\s+\w+\s*\(.*\)\s*(?:->.*)?:\s*$", text, M) or re.search(r"^\s*class\s+\w+(?:\(.*\))?:\s*$", text, M) \
             or re.search(r"^if __name__ == ['\"]__main__['\"]:", text, M) or re.search(r"^from\s+[\w.]+\s+import\s+\S", text, M) \
-            or (re.search(r"^import\s+[\w.]+(?:\s+as\s+\w+)?\s*$", text, M) and not ends_brace):       # 13
+            or (re.search(r"^import\s+[\w.]+(?:\s+as\s+\w+)?\s*$", text, M) and not ends_brace
+                and not re.search(r"^\s*(?:func|fun|val|let|var|package|public|private|struct|extension)\b", text, M)):       # 13：Swift、Kotlin、Haskell 也有单独一行的 import（0.10.1）
         return "python"
     if any(re.search(p, text, M) for p in _JS) or (re.search(r"^\s*(?:const|let)\s+\w+\s*=", text, M) and "=>" in text):   # 14、15
         ts = re.search(r"interface\s+\w+\s*\{|:\s*(?:string|number|boolean)\b|\bas\s+\w+;", text)

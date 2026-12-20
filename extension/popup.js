@@ -167,7 +167,7 @@ async function saveArticle(part) {
   const r = await KB.waitJob(cfg, job, 200);
   if (!r) return result('info', '处理时间较长', ['结果请到知识库网页里查看。'], [outLink('打开知识库', cfg.url + '/')]);
   const [label, cls] = KB.STATUS[r.status] || [r.status, 'info'];
-  const lines = [r.title, r.category ? '分类：' + r.category : '', (r.tags || []).length ? '标签：' + [].concat(r.tags).join('、') : '', [].concat(r.reasons || []).join('；'), r.error];
+  const lines = [r.title, r.category && !r.category.startsWith('_') ? '分类：' + r.category : '', (r.tags || []).length ? '标签：' + [].concat(r.tags).join('、') : '', [].concat(r.reasons || []).join('；'), r.error];
   const actions = r.status === 'archived' ? [outLink('在知识库里打开', cfg.url + '/')]
     : r.status === 'review' ? [outLink('去确认', cfg.url + '/#/admin/pending')]
     : r.status === 'blocked_sensitive' ? [outLink('去处理', cfg.url + '/#/admin/pending')]

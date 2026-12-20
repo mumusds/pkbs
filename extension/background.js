@@ -78,7 +78,7 @@ async function submit(cfg, body, what, tabId, working) {
   if (!r) return { level: 'ok', text: what + '已提交，中心机还在处理，结果请到知识库网页里看' };
   const [label, cls] = KB.STATUS[r.status] || [r.status, 'info'];
   const level = cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : 'warn';
-  if (r.status === 'archived') return { level, text: what + '已入库' + (r.category ? ' · 分类 ' + r.category : ''), result: r };
+  if (r.status === 'archived') return { level, text: what + '已入库' + (r.category && !r.category.startsWith('_') ? ' · 分类 ' + r.category : ''), result: r };
   if (r.status === 'failed') return { level, text: '保存失败：' + (r.error || [].concat(r.reasons || []).join('；') || '中心机没有给出原因'), result: r };
   const next = r.status === 'blocked_sensitive' ? '。点图标去处理' : r.status === 'review' ? '。点图标去确认' : '';
   return { level, text: label + next, result: r };

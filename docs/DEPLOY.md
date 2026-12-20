@@ -554,9 +554,9 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 
 ### 5.3 浏览器扩展（Chrome、Edge、Firefox）
 
-扩展不在 PyPI 的安装包里，要另外拿（0.10.0 对应的扩展是 0.3.12）：
+扩展不在 PyPI 的安装包里，要另外拿（0.10.0 对应的扩展是 0.3.12；现在是 0.3.13）：
 
-- **Firefox**：已经提交到 Firefox 的商店（addons.mozilla.org），上线之后在商店里搜“pkbs”安装，以后自动更新。还没上线、或者想用临时载入的，照下面拿源码。
+- **Firefox**：从商店装：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/>（2026-12-20 上线），点“添加到 Firefox”，以后自动更新。想用临时载入的（开发、试没发布的版本），照下面拿源码。
 - **Chrome、Edge**：打开 <https://github.com/mumusds/pkbs/releases>，在那一版下面下载“Source code (zip)”，解压，里面的 `extension/` 目录就是 Chromium 版，直接加载它。Release 的附件里有 `kb-extension-chromium-<版本>.zip` 时，下载它解压也一样（0.10.1 起发版时自动挂上）。
 - 有源码的：`~/pkbs/extension` 目录本身就是 Chromium 版；`make ext` 打出两个浏览器的包，在 `dist/` 里。
 
@@ -1345,7 +1345,9 @@ cd ~/kb && ~/pkbs/.venv/bin/python ~/pkbs/scripts/quality_sample.py
 
 **先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.ai`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
 
-**现状（2026-12-15）**：0.3.12 已经提交到商店（在商店里列出），截图和源码包都传了。ID 从此不能改；0.3.12 这个版本号不能再传，下一次至少 0.3.13。下面第一到第四步是第一次提交时的做法，留作记录；以后只做最后的“以后发新版本”。
+**现状（2026-12-20）**：0.3.12 已经批准上线（<https://addons.mozilla.org/firefox/addon/pkbs-收藏/>）；0.3.13 在仓库里做好了，上传的步骤在 `docs/15-OWNER-TODO.md` 5.10。下面是第一次提交时的记录。
+
+**（2026-12-15）**：0.3.12 已经提交到商店（在商店里列出），截图和源码包都传了。ID 从此不能改；0.3.12 这个版本号不能再传，下一次至少 0.3.13。下面第一到第四步是第一次提交时的做法，留作记录；以后只做最后的“以后发新版本”。
 
 **第一步：在真实的 Firefox 里走一遍（提交之前）**
 

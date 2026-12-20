@@ -54,7 +54,6 @@ const KB = (() => { const box = { self: {} }; require('vm').runInNewContext(fs.r
 const norm = load('tag_norm.json');
 for (const c of norm.pairs) {
   for (const [who, f] of [['网页', rules.tagNorm], ['扩展', (t, ex) => KB.tagNorm(t, ex)]]) {
-    if (who === '扩展' && c.ext_pending) continue;      // 扩展那份等 0.3.13 再跟上（0.3.12 在商店审核中，代码不动）
     const got = f(c.a, c.exact) === f(c.b, c.exact);
     judge('认标签', got === c.same, c.task, `${who}：${JSON.stringify(c.a)} 和 ${JSON.stringify(c.b)}${c.exact ? '（exact ' + JSON.stringify(c.exact) + '）' : ''} 算${got ? '' : '不'}是同一个，应为${c.same ? '' : '不'}是`);
   }

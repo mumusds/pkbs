@@ -299,7 +299,6 @@ class RulesTest(unittest.TestCase):
         cases = json.loads((REPO / "tests" / "vectors" / "tag_norm.json").read_text(encoding="utf-8"))
         text = json.dumps(cases, ensure_ascii=False)
         self.assertIn("Java 1.8", text)
-        self.assertIn("ext_pending", text)
         self.assertIn("\\uffff", (REPO / "kb" / "web" / "rules.js").read_text(encoding="utf-8"))
 
 

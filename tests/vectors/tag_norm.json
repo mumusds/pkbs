@@ -1,5 +1,5 @@
 {
- "note": "两个标签是不是同一个（T44）。三份实现共用：kb.tags.norm_key(a, exact) == norm_key(b, exact)、网页 kb/web/rules.js 的 tagNorm、扩展 extension/lib.js 的 KB.tagNorm。不给 exact 时用内置的区分大小写表（ReAct、LoRA、LoRa、PaLM）；给了就只用给的（服务器给的是内置的加 kb.toml 的 [tags] case_sensitive）。规则见 docs/04-PIPELINE.md 6.4。ext_split 是扩展标签栏的拆分和去重（KB.splitTags(text, exact)）。 ext_pending：扩展那份实现还没跟上的用例（等扩展下一版），只比服务器和网页。",
+ "note": "两个标签是不是同一个（T44）。三份实现共用：kb.tags.norm_key(a, exact) == norm_key(b, exact)、网页 kb/web/rules.js 的 tagNorm、扩展 extension/lib.js 的 KB.tagNorm。不给 exact 时用内置的区分大小写表（ReAct、LoRA、LoRa、PaLM）；给了就只用给的（服务器给的是内置的加 kb.toml 的 [tags] case_sensitive）。规则见 docs/04-PIPELINE.md 6.4。ext_split 是扩展标签栏的拆分和去重（KB.splitTags(text, exact)）。",
  "pairs": [
   {
    "a": "React",
@@ -115,8 +115,7 @@
    "a": "Java 1.8",
    "b": "Java 18",
    "same": false,
-   "why": "数字之间的点是版本号的一部分（T98、T99）",
-   "ext_pending": true
+   "why": "数字之间的点是版本号的一部分（T98、T99）"
   },
   {
    "a": "Python 3.11",
@@ -126,8 +125,7 @@
   {
    "a": "Python 3.11",
    "b": "python311",
-   "same": false,
-   "ext_pending": true
+   "same": false
   },
   {
    "a": "Node.js",

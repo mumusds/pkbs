@@ -91,6 +91,21 @@ class ExtCodeE2E(unittest.TestCase):
             self.assertTrue(r["codeNormalized"], name)
         return got
 
+    def test_base_href_and_home_canonical(self):
+        """0.3.13：相对地址照 <base href> 补；每一页都把规范地址写成首页的站，来源用当前地址。"""
+        code = "<pre><code>print(1)\nprint(2)\nprint(3)</code></pre>"
+        body = '<img src="pic/a.png" alt="图"><a href="next.html">下一篇</a>' + code
+        got = self.run_cases({
+            "base": (self.URL, page(body, '<base href="https://cdn.example.org/assets/v2/">')),
+            "home": (self.URL, page(body, '<link rel="canonical" href="https://example.org/">')),
+            "same": (self.URL + "?utm_source=x", page(body, f'<link rel="canonical" href="{self.URL}">')),
+        })
+        self.assertIn('src="https://cdn.example.org/assets/v2/pic/a.png"', got["base"]["html"])
+        self.assertIn('href="https://cdn.example.org/assets/v2/next.html"', got["base"]["html"])
+        self.assertIn('src="https://example.org/post/pic/a.png"', got["home"]["html"])
+        self.assertEqual(got["home"]["url"], self.URL)
+        self.assertEqual(got["same"]["url"], self.URL)
+
     def test_samples(self):
         """T2 的每个站点样本：扩展路径上代码块也和期望逐字符相等。"""
         cases, want = {}, {}

@@ -328,7 +328,7 @@ class WebSourceTest(unittest.TestCase):
 
     def test_extension_package_is_untouched(self):
         self.assertNotIn("overflow-wrap", read("extension/tokens.css").split(".toast {", 1)[1].split("}", 1)[0])
-        self.assertEqual(json.loads(read("extension/manifest.json"))["version"], "0.3.12")
+        self.assertEqual(json.loads(read("extension/manifest.json"))["version"], "0.3.13")
 
     def test_store_text_matches_the_add_on(self):
         notes = read("extension/store/reviewer-notes.md")
