@@ -17,7 +17,7 @@
 | 2 | 照 `docs/14-VERIFY.md` 验证 | **只剩这一件**。约 1 个半小时，另有几项要等几天。发现要改的，改完发 0.10.1 |
 | 3 | 打标签、建 Release | **做完了**（2026-12-15）：`v0.10.0` 和 Release 都建了 |
 | 4 | 发布到 PyPI | **做完了**（2026-12-15）：<https://pypi.org/project/pkbs/> 上是 0.10.0。以后每次发版只要建 Release，包自己传 |
-| 5 | Firefox 扩展提交 | **上线了**（2026-12-20 批准）：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/> 上是 0.3.12。**还要做：把 0.3.13 传上去（5.10），顺手重新贴隐私说明** |
+| 5 | Firefox 扩展提交 | **上线了**（2026-12-20 批准）：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/> 上是 0.3.12。0.3.13 在 2026-12-21 传上去了，等商店放行。**还要做：隐私说明重新贴一遍（没贴的话）；放行后看浏览器有没有自己更新** |
 
 **定过的事**
 
@@ -438,7 +438,7 @@ cd ~/pkbs && git checkout main && git pull && make ext
 
 **没过发回**：自动检查的报告（页面上能复制），或者审核来信的原文。
 
-### 5.10 这一次：把 0.3.13 传上去
+### 5.10 把 0.3.13 传上去（2026-12-21 做完了；以后传新版本照这个来）
 
 0.3.13 是审核期间攒的修复（地址填错时的提示、`<base href>`、404 的图片、标签规则、安装包带许可证），没有新权限。
 
@@ -477,6 +477,7 @@ cd ~/pkbs && git checkout main && git pull && make ext
    ```
 
 6. **Notes to Reviewer** 贴 `extension/store/reviewer-notes.md` 里“---”上面的英文全文（这次贴的是按包名从 PyPI 装的那一份），末尾加一句：`0.3.13 is a bug-fix release: no new permissions, no new remote code. Source build steps are unchanged (BUILD.md in the source package).`
+   表单问许可协议时选“其他”：名称填 `GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)`，内容贴仓库里 `LICENSE` 的全文（列表里现成的那一项是“仅 3.0 版”，对不上）。
 7. 提交。然后到 **Edit Product Page** 把隐私说明重新贴一遍：`extension/store/privacy.en.md`（英文栏）、`extension/store/privacy.zh.md`（中文栏）。
 8. 更新一般一两天内自动过；过了之后装了扩展的 Firefox 会自己更新。
 
