@@ -17,7 +17,7 @@ pipx install "pkbs[all]"            # 需要 Python 3.11 以上；[all] 包含�
 没有 `pipx` 的话自己建一个虚拟环境：`python3 -m venv ~/pkbs/.venv && ~/pkbs/.venv/bin/pip install "pkbs[all]"`，命令在 `~/pkbs/.venv/bin/kb`。
 不建议直接用系统的 `pip`：新一些的 Debian、Ubuntu 和 Homebrew 的 Python 会拒绝（`externally-managed-environment`）。
 
-包在 PyPI 上：<https://pypi.org/project/pkbs/>（0.10.0 起）。升级：`pipx upgrade pkbs`，或在那个虚拟环境里 `pip install -U "pkbs[all]"`。
+包在 PyPI 上：<https://pypi.org/project/pkbs/>（0.10.0 起，现在是 0.10.1）。升级：`pipx upgrade pkbs`，或在那个虚拟环境里 `pip install -U "pkbs[all]"`。
 从源码装也行：`git clone https://github.com/mumusds/pkbs && cd pkbs && pip install ".[all]"`。浏览器扩展、验收脚本、自带的测试在源码里，PyPI 的安装包里没有。
 
 `kb init` 用到的模板（`kb.toml`、`AGENTS.md`、生成流程卡的脚本等）都在安装包里，所以普通安装、`pipx install`、
@@ -181,7 +181,7 @@ kb restore kb-backup-xxx.tar.gz ~/kb       # 恢复到一个目录，并重建�
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests        # 约 12 分钟（1657 项，其中 100 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
+python3 -m unittest discover -s tests        # 约 12 分钟（1659 项，其中 100 项浏览器测试默认跳过；另有几项看环境跳过：没装 `build` 时真打源码包的 3 项、没装 web-ext 时的 `web-ext lint`、规则向量里“还没做完的任务”那一项），不联网，不需要真实模型
 KB_E2E=1 python3 -m unittest discover -s tests   # 连浏览器测试一起跑：要 Node 的 Playwright 和 Chromium
 ```
 
@@ -410,7 +410,13 @@ Firefox 的包在开发环境里没有在真实的 Firefox 里装过（商店的
 | `rag_ready_private/` | 私密文档，集合 `private-kb` |
 | `.kb/state.db` | 入库状态 |
 
-## 0.10.0 之后（还没发版）
+## 0.10.1 发版说明（2026-12-21）
+
+这一版没有新功能，是 0.10.0 之后五轮全面审核的修复（T93–T101）和浏览器扩展 0.3.13。状态库不改版，不用迁移，不用重算向量。
+升级：`pipx upgrade pkbs`，或在装它的虚拟环境里 `pip install -U "pkbs[all]"`；升级前先 `kb backup`。升级后要留意的几处见 `docs/DEPLOY.md` 7.4 的“从 0.10.0 升到 0.10.1”。
+
+### 做了什么
+
 
 - 安装改成按包名装：`pip install "pkbs[all]"`（包在 PyPI 上了）。缺库时的提示也跟着改了。
 - 删掉了 `scripts/kb_sync.sh` 和 `scripts/bench_gate.py`：它们做的事是 `kb sync` 和 `kb eval --min-mrr`。定时任务里用着它的，照 `docs/DEPLOY.md` 7.2 换一行。密钥文件只认 `~/.config/pkbs/env`。
@@ -468,6 +474,21 @@ Firefox 的包在开发环境里没有在真实的 Firefox 里装过（商店的
   - 图片地址打不开（404）时不再把错误页当图片传上去；结果里不再露出 `_unsorted` 这类内部分类；标签 `Java 1.8` 和 `Java 18` 在扩展里也是两个。
   - 安装包里带许可证。
 - 代码块的语言识别收紧三处：说明文字里的 “Select … from …” 不再标成 SQL；Kotlin、Scala 的 `package` 开头不再标成 Go；Swift 的 `import` 不再标成 Python。
+
+### 和规格不一致的地方
+
+- `每周一、三、五`、`每月1号和15号` 这类一条管多天的提醒不做，会提示分几条建。
+- 网址里的 `from` 参数一律去掉（算同一页），不区分它是不是页码。
+- 敏感扫描会拦 `token = get_token()` 这类代码行，没有放宽。
+- “已失效”的文档不进回顾，也不进别的文档的“相关”；它自己能看“相关”。
+- Haskell 的 `import Data.List` 仍会标成 Python。
+
+### 没有验证的部分
+
+- 这一版的修复都只在测试里验过（1659 项，含 100 项浏览器测试），没有在真实的中心机、真实模型、真实 `qmd` 上整体跑过；要动手验证的收在 `docs/14-VERIFY.md`。
+- 扩展 0.3.13 过了 Firefox 商店的自动审查，没有在真实的 Chrome、Edge 里装过。
+- 强行压缩的页面、带密码的 PDF、硬链接的备份、半个压缩包、并发升级状态库，都是造出来的样例。
+- 手机上的版面只在模拟的窄窗口里看过；读屏没有真听。
 
 ## 0.10.0 发版说明（2026-12-15）
 

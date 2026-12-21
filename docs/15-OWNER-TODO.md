@@ -13,16 +13,17 @@
 
 | 做什么 | 怎么做 | 要多久 |
 |---|---|---|
+| **发 0.10.1：打标签、建 Release** | 下面 3.4 的四条命令加一次点击。建完 Release，包自己传到 PyPI。**先做这个**，验证用的就是这一版 | 十分钟 |
 | **真实环境验证** | 照 `docs/14-VERIFY.md` 走一遍（怎么开始见下面“第二件”）。哪一项没过，把编号和它要的东西发给 Agent | 约 1 个半小时，另有几项要等几天 |
 | **看 Firefox 有没有自己更新到 0.3.13** | 地址栏打开 `about:addons`，看“pkbs 收藏”的版本；没更新就点齿轮 →“检查更新”。再点开扩展的设置，看中心机地址和令牌还在不在 | 两分钟 |
 
-没有别的了。许可证、标签和 Release、PyPI、Firefox 商店都做完了（记录在下面第一、三、四、五件里）。
+没有别的了。许可证、0.10.0 的标签和 Release、PyPI 的登记、Firefox 商店都做完了（记录在下面第一、三、四、五件里）。
 
 ## 二、以后会反复做的事
 
 | 什么时候 | 做什么 | 步骤在哪 |
 |---|---|---|
-| 想把攒下的修复发出去（现在 PyPI 上是 0.10.0，之后的修复都还没发） | 对 Agent 说“发版 0.10.1”。它改版本号、写发版说明、合进 `main`；然后你打标签、建 Release，包会自己传到 PyPI | 第三件的 3.2、3.3（把里面的 0.10.0 换成新版本号），4.4 |
+| 以后又攒了一批修复，想发出去 | 对 Agent 说“发版 x.y.z”。它改版本号、写发版说明、合进 `main`；然后你打标签、建 Release，包会自己传到 PyPI | 3.4（把里面的版本号和任务号换成那一次的） |
 | Agent 改了浏览器扩展 | 打包，传到 Firefox 商店 | 5.10 |
 | 商店来信要你改东西 | 把信的原文发给 Agent | 5.8 |
 | 升级自己的中心机之前 | 先 `kb backup` | 第二件第 1 步 |
@@ -37,7 +38,7 @@
 
 **定过的事**
 
-- PyPI 上第一个版本是 **0.10.0**。`v0.9.0` 的标签不补（你定的；3.1 只留作记录）。
+- PyPI 上第一个版本是 **0.10.0**；第二个是 **0.10.1**（2026-12-21 准备好，等你打标签）。`v0.9.0` 的标签不补（你定的；3.1 只留作记录）。
 - 许可证是 AGPL 第 3 版“或以后的版本”（SPDX 写法 `AGPL-3.0-or-later`），版权人 pkbs。
 - 扩展的 ID 是 `pkbs@pkbs.ai`，已经提交过商店，**永远改不了**。0.3.12、0.3.13 这两个版本号用过了，下一次是 0.3.14。
 - 打标签、建 Release 由你来做；Agent 只推分支。
@@ -62,7 +63,7 @@ cd ~/pkbs && python3 -m venv .venv && source .venv/bin/activate && pip install -
 kb --version
 ```
 
-显示 `kb 0.10.0` 或 `kb 0.10.1.dev0`（`main` 上发版之后的改动）就对了。克隆下来的目录已经和 GitHub 上的仓库关联着（`git remote -v` 能看到 `origin`），不用另外关联。
+显示 `kb 0.10.1` 就对了（带 `.dev0` 的是发版之后 `main` 上又有了改动，也对）。克隆下来的目录已经和 GitHub 上的仓库关联着（`git remote -v` 能看到 `origin`），不用另外关联。
 推标签时 GitHub 会问账号：用户名填你的 GitHub 用户名，密码填**个人访问令牌**（不是登录密码）。
 令牌在 <https://github.com/settings/tokens> 生成（classic，勾 `repo`）。装了 GitHub 的命令行 `gh` 的话，`gh auth login` 走一遍更省事。
 不想在本机推标签：3.3 里建 Release 时可以直接在网页上新建标签，第三件的命令就都不用敲。
@@ -224,6 +225,54 @@ gh release create v0.10.0 --repo mumusds/pkbs --title "0.10.0" --notes-file <一
 ```
 
 **算做完**：Releases 页上看得到 0.10.0；Actions 页上 publish 这个流程自己开始跑了。
+
+---
+
+### 3.4 这一次：发 0.10.1（等你做）
+
+Agent 已经把版本号改成 `0.10.1`、发版说明写好、合进了 `main`（提交说明以“T102：发版 0.10.1”开头）。你做下面几步，在本机克隆的目录里，同一个终端窗口：
+
+1. 找到发版的提交：
+
+   ```bash
+   cd ~/pkbs && git fetch origin && REL=$(git log origin/main --grep="T102：发版 0.10.1" --format=%H -1) && echo $REL
+   ```
+
+   应该显示一串 40 位的提交号。什么都没显示就停下，把这一步发给 Agent。
+
+2. 确认版本号：
+
+   ```bash
+   git show $REL:pyproject.toml | grep '^version'
+   ```
+
+   应该显示 `version = "0.10.1"`。
+
+3. 打标签并推上去：
+
+   ```bash
+   git tag -a v0.10.1 $REL -m "0.10.1"
+   ```
+
+   ```bash
+   git push origin v0.10.1
+   ```
+
+4. 建 Release：打开 <https://github.com/mumusds/pkbs/releases/new?tag=v0.10.1&title=0.10.1>。“Choose a tag”里应该已经是 `v0.10.1`，标题 `0.10.1`。说明里贴 `README.md` 的“0.10.1 发版说明”那一节（从“这一版没有新功能”到下一个“## 0.10.0 发版说明”之前）。附件不用传。点 **Publish release**。
+
+   装了 `gh` 的话可以用一条命令代替这一步（它自己从 README 里取出那一节）：
+
+   ```bash
+   git show $REL:README.md | awk '/^## 0.10.1 发版说明/{on=1;next} /^## 0.10.0 发版说明/{on=0} on' > /tmp/notes-0.10.1.md && gh release create v0.10.1 --repo mumusds/pkbs --title "0.10.1" --notes-file /tmp/notes-0.10.1.md
+   ```
+
+5. 看结果：<https://github.com/mumusds/pkbs/actions/workflows/publish.yml> 上这次运行变绿（给 `pypi` 环境加了审批的话，中间要点一次 **Review deployments → Approve**）；<https://pypi.org/project/pkbs/> 上看得到 0.10.1；Release 页下面挂着扩展的三个包。
+
+6. 升级自己的机器：`pipx upgrade pkbs`，或在装它的虚拟环境里 `pip install -U "pkbs[all]"`；`kb --version` 显示 0.10.1。
+
+**算做完**：对 Agent 说“**0.10.1 传上去了**”。
+
+标签打错了位置、还没建 Release 时可以改：`git tag -d v0.10.1 && git push origin :refs/tags/v0.10.1`，再重新打。建了 Release、包传上 PyPI 之后不要再动标签；传上去的版本号不能重用，有问题就发 0.10.2。上传那一步失败了怎么办见 4.4。
 
 ---
 
@@ -503,6 +552,7 @@ cd ~/pkbs && git checkout main && git pull && make ext
 | 你做完了 | 对 Agent 说 | 它接着做 |
 |---|---|---|
 | 验证里有没过的 | 贴那一项的编号和要的东西 | 修，修完告诉你重试哪一项 |
+| 0.10.1 的 Release 建了、PyPI 上有了 | “0.10.1 传上去了” | 核对 PyPI 和标签，把 `main` 的版本号改成下一个开发版本，记进交接文档 |
 | 扩展签好或上线了 | “0.3.13 传上去了”或“0.3.13 过了” | 记进交接文档；有来信就照信改 |
 
 ## 这一页里没有验证过的
