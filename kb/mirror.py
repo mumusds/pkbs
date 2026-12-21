@@ -41,6 +41,8 @@ def _git(cwd: Path, *args: str, timeout: int = 180, check: bool = True) -> subpr
     # 接下来的 set-url、reset --hard、push 就落在那个仓库上：丢文件，或把库的历史推到镜像。不许它越过这一层（T99）
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CEILING_DIRECTORIES": str(Path(cwd).resolve().parent)}
     try:
+        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):      # 从别的仓库的 git 钩子里运行时带着这些：不去掉，命令会落到那个仓库上（T101）
+            env.pop(k, None)
         p = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=cwd, env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:

@@ -122,15 +122,19 @@ class Store:
         if had_data:                           # 升级前留一份旧库；升级出错时可以拿它换回去
             bak = self.path.with_name(f"{self.path.name}.bak-v{max(ver, 1)}")
             if not bak.exists():               # 先写到临时名字再改名：写到一半断了的话，下次不会把半个文件当成备份
-                part = bak.with_name(bak.name + ".part")
-                part.unlink(missing_ok=True)
+                # 临时名带进程号：升级后 kb serve、kb watch、定时的 kb sync 同时第一次打开旧库时，
+                # 以前都往同一个 .part 写、还先删掉别人的，多数进程带着英文栈退出（T101）
+                part = bak.with_name(f"{bak.name}.{os.getpid()}.{threading.get_ident()}.part")
                 private_file(part)             # 里面有令牌的哈希：和状态库一样只给自己
                 dst = sqlite3.connect(part)
                 try:
                     self._db.backup(dst)
                 finally:
                     dst.close()
-                os.replace(part, bak)
+                if bak.exists():               # 别的进程先留好了
+                    part.unlink(missing_ok=True)
+                else:
+                    os.replace(part, bak)
         self._db.executescript(SCHEMA)
         for target, steps in MIGRATIONS:
             if target <= max(ver, 1):

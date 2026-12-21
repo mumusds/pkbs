@@ -16,6 +16,11 @@ from .search import KBError, LockLost
 from .store import Store, status_label
 
 
+def _as_list(v: Any) -> list:
+    """头部里该是列表的字段被手改成了别的：当成没有，不抛 TypeError。"""
+    return v if isinstance(v, list) else []
+
+
 def _one(store: Store, item_id: str) -> Any:
     item_id = str(item_id).strip().lower()                      # 大写的也认，和 kb read、kb related 一样（T99）
     if not re.fullmatch(r"[0-9a-f]{1,10}", str(item_id)):       # 空串、% 和 _ 在 LIKE 里什么都对得上：先挡掉（T89）
@@ -359,11 +364,11 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
         held = trash.base(cfg) / r["id"] / "doc.md"
         if not purge:
             raise KBError(f"{r['id']} 已经删除" + (f"，在回收站里：kb trash restore {r['id']} 放回去，kb remove {r['id']} --purge 连原件一起彻底删掉"
-                                               if held.is_file() else ""), 409)
+                                               if held.is_file() else "，回收站里也没有它了"), 409)
         if held.is_file():
             meta = read_frontmatter(held)[0]
             _drop_sources(cfg, str(meta.get("source_file") or ""),
-                          [str(v).split(" ", 1)[-1] for v in meta.get("previous_versions") or []], removed)
+                          [str(v).split(" ", 1)[-1] for v in _as_list(meta.get("previous_versions"))], removed)
         if trash.purge(cfg, r["id"]):
             removed.append(f"回收站里的 {r['id']}")
         if not removed:
@@ -378,7 +383,7 @@ def remove_item(cfg: Config, store: Store, item_id: str, purge: bool = False, by
         if doc.is_file():
             meta = read_frontmatter(doc)[0]
             src_file = str(meta.get("source_file") or "")
-            older = [str(v).split(" ", 1)[-1] for v in meta.get("previous_versions") or []]
+            older = [str(v).split(" ", 1)[-1] for v in _as_list(meta.get("previous_versions"))]
             for p in _ready_copies(cfg, r["doc_path"]):
                 p.unlink()
                 removed.append(p.relative_to(cfg.root).as_posix())

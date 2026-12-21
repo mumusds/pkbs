@@ -130,7 +130,9 @@ export KB_TOKEN=kb_xxxxxxxx        # kb token add <设备名> 生成
 | 403 | 等级不够、没有私密权限、来源检查不通过、保险箱换密钥时证明不对。短名 `forbidden` | `App.need`、`Handler._auth`、`vault.rekey` |
 | 404 | 没有这个接口、没有这篇文档、没有这条提醒、没有这个任务。短名 `not_found` | 路由、`manage._one` |
 | 405 | 路径对、方法不对（带 `Allow` 头）；`/mcp` 用了 POST 以外的方法。短名 `method_not_allowed` | `server.dispatch`、`Handler._handle` |
-| 409 | 状态不允许这个操作（不在待确认队列、不是被拦下的、保险箱已建好、令牌重名、原文件不在了）。短名 `conflict` | `manage.*`、`vault.*`、`webadmin.*` |
+| 408 | 请求体没有在限定时间内传完（`[serve] request_timeout`）。短名 `request_timeout` | `Handler._body` |
+| 409 | 状态不允许这个操作（不在待确认队列、不是被拦下的、保险箱已建好、令牌重名、原文件不在了、这一篇已经删除在回收站里）。短名 `conflict` | `manage.*`、`vault.*`、`webadmin.*` |
+| 411 | 请求体用了分块传输、没带 `Content-Length`。短名 `length_required` | `Handler` |
 | 413 | 请求体过大。短名 `too_large` | `Handler._body`、`_share`、`_mcp` |
 | 423 | 另一个进程占着写入锁或同步锁，等到超时。短名 `locked` | `manage.write_lock` |
 | 429 | 限速。短名 `rate_limited` | `App._who`、`App.login` |
@@ -1446,6 +1448,8 @@ curl -s $KB/v1/admin/items/1e4b7c9d02/edit -H "Authorization: Bearer $KB_TOKEN" 
 
 返回：`id`、`status`（`removed`）、`message`、`trashed`。不带 `purge` 时同 `DELETE /v1/items/<id>`：进回收站，`trashed: true`〔T20〕。
 
+这一篇已经删除过（状态是 `removed`）时〔T99〕：不带 `purge` → 409 “<id> 已经删除，在回收站里：…”（给出恢复和彻底删除的办法）；带 `purge=1` → 把回收站里那一份和留存的原件一起清掉，`message` 是“已彻底删除 …（回收站里那份和留存的原件）”；回收站里也没有它了 → 409。
+
 ```bash
 curl -s -X DELETE "$KB/v1/admin/items/1e4b7c9d02?purge=1" -H "Authorization: Bearer $KB_TOKEN"
 ```
@@ -1767,7 +1771,7 @@ curl -s $KB/v1/health
 |---|---|
 | `--config <路径>` | `kb.toml` 的位置。不写时读环境变量 `KB_CONFIG`，再不然从当前目录向上找 |
 | `--version` | 打印 `kb <版本号>`（`kb/__init__.py` 的 `__version__`） |
-| 退出码 | 0 成功；1 出错（错误以 `[错误] ...` 打到标准错误）；2 `kb find` 没有结果，或参数写错（argparse 报的错）；130 被 Ctrl+C 打断 |
+| 退出码 | 0 成功；1 出错（错误以 `[错误] ...` 打到标准错误）；2 `kb find` 没有结果，或参数写错（argparse 报的错）；130 被 Ctrl+C 打断；141 输出被管道提前关掉（`kb status | head` 这类，安静退出）。只敲 `kb` 不带子命令：打印帮助，退出码 2 |
 
 环境变量：
 
@@ -2088,7 +2092,9 @@ kb release 77a0c3e5b1 --redact
 | 参数 | 说明 |
 |---|---|
 | `ids...` | 文档 ID 或前缀，可以写多个 |
-| `--purge` | 不进回收站，立刻删掉，连 `sources/` 里留存的原件一起删 |
+| `--purge` | 不进回收站，立刻删掉，连 `sources/` 里留存的原件一起删。对已经在回收站里的那一篇：把回收站里那一份和原件一起清掉〔T99〕 |
+
+对已经删除的那一篇再删一次（不带 `--purge`）〔T99〕：报“已经删除，在回收站里”，并给出 `kb trash restore <ID>` 和 `kb remove <ID> --purge` 两条命令。ID 大写也认。
 
 默认进回收站〔T20〕：每篇输出一行 `已删除《标题》，N 天内可以在回收站找回（kb trash restore <ID>）`；回收站关着或用了 `--purge` 时是 `已删除 标题`（`--purge` 再加“（含原件）”）。有删不掉的退出码 1。
 

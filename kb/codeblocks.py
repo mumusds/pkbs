@@ -144,8 +144,10 @@ def _select_from(text: str) -> bool:
     for m in re.finditer(r"^\s*(SELECT)\b([\s\S]{0,400}?)\b(FROM)\b[ \t]*([^\n]*)", text, re.M | re.I):
         if (m.group(1) == "SELECT" and m.group(3) == "FROM") or re.search(r"[*,(]", m.group(2)):
             return True
-        if re.fullmatch(r"\s+[\w.`\"]+\s+", m.group(2)) and re.fullmatch(r"[\w.`\"\[\]]+\s*;?\s*", m.group(4)):
-            return True
+        if re.fullmatch(r"\s+[\w.`\"]+\s+", m.group(2)) and re.fullmatch(
+                r"[\w.`\"\[\]]+(?:\s+(?:as\s+)?\w+)?\s*;?\s*|[\w.`\"\[\]]+(?:\s+(?:as\s+)?\w+)?\s+(?:where|join|inner|left|right|order|group|limit|having|union)\b.*",
+                m.group(4), re.I) and not re.search(r"\b(?:the|a|an|your|this|that)\b", m.group(0), re.I):
+            return True       # T101：表名后面可以跟别名、where/join/order…（T100 收得太紧，连 select name from users where id = 1; 都不认了）
     return False
 
 
@@ -192,7 +194,7 @@ def detect_lang(text: str) -> str:
         return "cpp" if cpp else "c"
     # 10：光有 package 一行不够（Kotlin、Scala、Groovy 也这么写），还要有一处 Go 自己的写法（0.10.1）
     if re.fullmatch(r"package\s+\w+", first_code) and (len(code_lines) == 1 or re.search(
-            r"^func\s+[\w(]|^import\s*(?:\(|\")|^type\s+\w+\s+(?:struct|interface)\b|:=", text, M)):
+            r"^func\s+[\w(]|^import\s*(?:\(|\")|^import\s+[\w.]+\s+\"|^(?:const|var)\s*\(|^type\s+\w+\s+(?:struct|interface|func|map|\[|\w+\s*$)|:=", text, M)):
         return "go"
     if re.search(r"^package\s+[\w.]+;", text, M) or re.search(r"^import\s+java[\w.]*;", text, M) \
             or (re.search(r"\bclass\s+\w+", text) and "public static void main" in text):   # 11
@@ -202,7 +204,7 @@ def detect_lang(text: str) -> str:
     if re.search(r"^\s*def\s+\w+\s*\(.*\)\s*(?:->.*)?:\s*$", text, M) or re.search(r"^\s*class\s+\w+(?:\(.*\))?:\s*$", text, M) \
             or re.search(r"^if __name__ == ['\"]__main__['\"]:", text, M) or re.search(r"^from\s+[\w.]+\s+import\s+\S", text, M) \
             or (re.search(r"^import\s+[\w.]+(?:\s+as\s+\w+)?\s*$", text, M) and not ends_brace
-                and not re.search(r"^\s*(?:func|fun|val|let|var|package|public|private|struct|extension)\b", text, M)):       # 13：Swift、Kotlin、Haskell 也有单独一行的 import（0.10.1）
+                and not re.search(r"^\s*(?:func|fun|val|let|var|package|public|private|struct|extension)\s+[A-Za-z_]", text, M)):       # 13：Swift、Kotlin、Haskell 也有单独一行的 import（0.10.1）
         return "python"
     if any(re.search(p, text, M) for p in _JS) or (re.search(r"^\s*(?:const|let)\s+\w+\s*=", text, M) and "=>" in text):   # 14、15
         ts = re.search(r"interface\s+\w+\s*\{|:\s*(?:string|number|boolean)\b|\bas\s+\w+;", text)

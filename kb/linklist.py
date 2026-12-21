@@ -105,6 +105,17 @@ def parse(path: Path) -> LinkList:
     last_key: str | None = None    # 上一行是链接时，它的键
     blank_since_text = False
 
+    seen = {"list": None, "n": 0, "hit": False}
+
+    def pending_has_url() -> bool:
+        """还没归属的这几行里有没有网址。只看新加的行：以前每来一行就把整段拼起来再找一遍，两万行连着的文字要十几秒（T101）。"""
+        if seen["list"] is not pending or seen["n"] > len(pending):
+            seen.update(list=pending, n=0, hit=False)
+        for ln in pending[seen["n"]:]:
+            seen["hit"] = seen["hit"] or bool(URL_RE.search(ln))
+        seen["n"] = len(pending)
+        return seen["hit"]
+
     def flush_pending() -> None:
         """一段文字后面没有跟链接：如果文字里带网址，就记为那个网址的备注。"""
         nonlocal pending
@@ -123,7 +134,7 @@ def parse(path: Path) -> LinkList:
                 blank_since_text = True
             continue
         if _is_url_line(line):
-            if pending and URL_RE.search(" ".join(pending)):
+            if pending and pending_has_url():
                 flush_pending()                  # 上一行是“网址 说明”写在一起的：它自己是一条，不是这一条的标题（T96；以前整条丢了）
             elif pending:
                 heading, pending = pending, []
@@ -134,7 +145,7 @@ def parse(path: Path) -> LinkList:
         if last_key is not None:                 # 紧跟在链接后面：是上一条的备注
             merged[last_key].notes.append(line)
             continue
-        if pending and URL_RE.search(" ".join(pending)) and (blank_since_text or URL_RE.search(line)):
+        if pending and pending_has_url() and (blank_since_text or URL_RE.search(line)):
             flush_pending()                      # 上一段文字自成一条，新的一段重新开始；连着两行各带一个网址的也是两条（T96）
         blank_since_text = False
         pending.append(line)

@@ -5,7 +5,7 @@
 
 扩展有两个包，源码是同一份，只有清单不同：`kb-extension-chromium-<版本>.zip` 和 `kb-extension-firefox-<版本>.zip`。
 它们不在 PyPI 的安装包里。拿法：仓库 Releases 页（<https://github.com/mumusds/pkbs/releases>）那一版的附件；附件里没有时下载“Source code (zip)”，解开后这个 `extension` 目录就是 Chromium 版；
-或者从源码生成：`python3 scripts/build_extension.py`（输出到 `dist/`）。Firefox 版已经提交到 Firefox 的商店，上线后可以直接从商店装。
+或者从源码生成：`python3 scripts/build_extension.py`（输出到 `dist/`）。Firefox 版已经在商店上线，直接从商店装（见下面）。
 
 ## 安装（Chrome、Edge 等 Chromium 浏览器）
 
@@ -26,7 +26,7 @@
 
 临时载入不需要签名，也不需要商店账号，但**重启浏览器后要重新载入一次**（地址和令牌还在）。
 清单里写明了会发到你的中心机的数据：页面内容、网址和标题、保险箱的内容（只发密文）。从商店装时 Firefox 会列出这三样请你同意；只发到你填的中心机地址，不发给别人。
-Firefox 的包只做过静态检查（清单的形状、文件齐全、`web-ext lint` 没有错误），**没有在真实的 Firefox 里试过**。
+Firefox 的包只做过静态检查（清单的形状、文件齐全、`web-ext lint` 没有错误），开发环境里**没有在真实的 Firefox 里装过**；商店的自动审查通过并上线了（0.3.12、0.3.13）。
 上架到 Firefox 的商店要用的文字在 `store/`，步骤在 `docs/DEPLOY.md` 第 11.2 节。
 
 令牌在中心机上生成：`kb token add browser --scope write`，或在网页后台的“访问令牌”里生成。

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -42,7 +43,7 @@ def _inside_kb(cfg: Config, p: Path) -> bool:
     p, root = p.resolve(), cfg.root.resolve()
     if p == root:
         return True
-    held = [cfg.path(k).resolve() for k in ("library", "ready", "ready_private", "review", "sources")] + [(root / ".kb").resolve()]
+    held = [cfg.path(k).resolve() for k in ("library", "ready", "ready_private", "review", "sources", "versions")] + [(root / ".kb").resolve()]
     return any(p == h or h in p.parents for h in held)
 
 
@@ -75,10 +76,16 @@ def expand_sources(cfg: Config, args_sources: list[str], base: Options) -> tuple
             print(f"  跳过 {s}：这是知识库自己的目录，里面的文档已经在库里了", file=sys.stderr)
             return
         if p.is_dir():
+            inside = 0
             for f in sorted(p.rglob("*")):
                 rel = f.relative_to(p).parts
                 if f.is_file() and not any(x.startswith(".") or x in SKIP_DIRS for x in rel):
+                    if _inside_kb(cfg, f.parent):       # 给的是库的上一级目录：往下走到库里时一样跳过（T101，T99 只查了参数本身）
+                        inside += 1
+                        continue
                     walk(str(f), opts)
+            if inside:
+                print(f"  跳过 {s} 里知识库自己的 {inside} 个文件：它们已经在库里了", file=sys.stderr)
         elif p.is_file():
             if linklist.looks_like_list(p):
                 ll = linklist.parse(p)
@@ -1818,6 +1825,13 @@ def main() -> int:
     except EOFError:                            # 要输主密码、要确认，而标准输入不是终端（管道、</dev/null）
         print("\n[错误] 这一步要在终端里输入，现在读不到输入。直接在终端里运行这条命令"
               "（保险箱的主密码也可以放在环境变量 KB_VAULT_PASSWORD 里）", file=sys.stderr)
+        return 1
+    except sqlite3.Error as e:                  # 状态库被占着、坏了：以前是一屏英文栈（T101）
+        if "locked" in str(e) or "busy" in str(e):
+            print("[错误] 状态库正被别的 kb 进程占着（kb serve、kb sync 正在长时间写）。等它做完再运行一次", file=sys.stderr)
+        else:
+            print(f"[错误] 状态库（.kb/state.db）读不了：{e}。文件可能坏了：旁边有 state.db.bak-v* 的话是升级前留的一份；"
+                  "有备份就用 kb restore 恢复到一个新目录", file=sys.stderr)
         return 1
     except OSError as e:                        # 目标是个文件、没有权限、盘满了：说是哪个文件、怎么了
         import errno

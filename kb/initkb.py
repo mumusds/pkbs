@@ -20,6 +20,11 @@ token_env = "KB_TOKEN"      # 令牌放在这个环境变量里，不要写进�
 '''
 
 
+def _toml_str(v: str) -> str:
+    """放进双引号里的值：反斜杠和引号转义，不然地址里带一个引号就写出一份读不了的 kb.toml。"""
+    return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _copy(src: Path, dest: Path, made: list[str]) -> None:
     if dest.exists() or not src.exists():
         return
@@ -72,9 +77,9 @@ def _init_mirror(args: argparse.Namespace, root: Path, toml: Path) -> int:
     if hub and not re.match(r"^https?://[^/\s]+", hub):
         print("[错误] --client 要填中心机的地址，例如 http://hub:8765")
         return 1
-    text = MIRROR_TOML.format(url=args.mirror.replace("\\", "\\\\").replace('"', '\\"'))
+    text = MIRROR_TOML.format(url=_toml_str(args.mirror))
     if hub:
-        text += "\n# 入库（kb add）、查私密文档（--private）和 --hub 查询交给中心机。\n" + CLIENT_TOML.split("\n", 1)[1].format(url=hub)
+        text += "\n# 入库（kb add）、查私密文档（--private）和 --hub 查询交给中心机。\n" + CLIENT_TOML.split("\n", 1)[1].format(url=_toml_str(hub))
     toml.write_text(text, encoding="utf-8")
     if not (root / ".gitignore").exists():
         (root / ".gitignore").write_text(".kb/\n.qmd/\nmirror/\n", encoding="utf-8")
@@ -129,7 +134,7 @@ def run(args: argparse.Namespace) -> int:
         if toml.exists():
             print(f"[错误] {toml} 已经存在。要改成客户端，请手动编辑它，只保留 [remote] 一节。")
             return 1
-        toml.write_text(CLIENT_TOML.format(url=url), encoding="utf-8")
+        toml.write_text(CLIENT_TOML.format(url=_toml_str(url)), encoding="utf-8")
         _client_rules(root, made)
         print(f"已把 {root} 设成客户端，中心机：{url}")
         print("\n接下来：")
@@ -142,7 +147,11 @@ def run(args: argparse.Namespace) -> int:
         print(f"[错误] 找不到模板 {SRC / 'kb.toml'}：kb 的安装不完整，请重新安装。")
         return 1
     new_config = not toml.exists()
-    text = (SRC / "kb.toml").read_text(encoding="utf-8") if new_config else toml.read_text(encoding="utf-8")
+    try:
+        text = (SRC / "kb.toml").read_text(encoding="utf-8") if new_config else toml.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        print(f"[错误] {toml} 不是 UTF-8 编码。用编辑器另存为 UTF-8 再运行")
+        return 1
     if args.local_model:
         q = lambda v: json.dumps(v, ensure_ascii=False)      # noqa: E731  带引号、反斜杠的值也写成合法的 TOML 字符串
         block = (f'api          = "ollama"\nbase_url     = {q(args.local_url.rstrip("/"))}\napi_key_env  = ""\n'

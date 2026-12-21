@@ -71,8 +71,8 @@ class Config:
         self.file = path.resolve()
         self.root = self.file.parent
         try:
-            with open(self.file, "rb") as f:
-                loaded = tomllib.load(f)
+            # utf-8-sig：Windows 的记事本存的文件开头带 BOM，以前报“第 1 行第 1 列写法有错”，文件看上去却没错（T101）
+            loaded = tomllib.loads(self.file.read_bytes().decode("utf-8-sig"))
         except tomllib.TOMLDecodeError as e:    # 新手第一步就是改 kb.toml：写错了说在哪一行，不给一屏栈
             raise ConfigError(f"{self.file} 的写法有错：{e}。改好再运行") from None
         except UnicodeDecodeError:              # 用记事本存成了 GBK 之类

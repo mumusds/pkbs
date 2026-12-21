@@ -47,7 +47,9 @@ def canonical(url: str) -> str | None:
         return None
     owner, repo, ref, sub = p
     base = f"https://github.com/{owner.lower()}/{repo.lower()}"   # GitHub 不区分大小写
-    return f"{base}/tree/{ref}/{sub}" if sub else base
+    # 解开之后要编回去（T101）：分支名里的 /、目录名里的 # ? 空格原样写进去，这个键再解析就成了另一个目录
+    q = urllib.parse.quote
+    return f"{base}/tree/{q(ref, safe='')}/{q(sub, safe='/')}" if sub else base
 
 
 def _api(cfg: dict[str, Any], fetch_cfg: dict[str, Any], path: str, raw: bool = False, timeout: int = 30) -> bytes:

@@ -322,7 +322,12 @@ def verify(archive: str | Path) -> dict[str, Any]:
         if not isinstance(manifest, dict):
             problems.append("包里没有清单文件 backup.json，或者它读不出来：这不是 kb backup 生成的备份")
             return out
-        if int(manifest.get("format") or 0) > FORMAT:
+        try:
+            newer = int(manifest.get("format") or 0) > FORMAT
+        except (ValueError, TypeError, OverflowError):
+            problems.append("备份里的清单（backup.json）写的格式版本读不出来")
+            return out
+        if newer:
             problems.append("这份备份是更新版本的 kb 生成的，这里的 kb 不认识它的格式")
         if "kb.toml" not in names:
             problems.append("包里没有 kb.toml")
@@ -572,7 +577,7 @@ def restore(archive: str, target: str, force: bool = False) -> dict[str, Any]:
         try:
             manifest = json.load(tar.extractfile("backup.json"))
             newer = int(manifest.get("format", 0)) > FORMAT
-        except (ValueError, TypeError, AttributeError, tarfile.TarError, EOFError, OSError, zlib.error):
+        except (ValueError, TypeError, AttributeError, OverflowError, tarfile.TarError, EOFError, OSError, zlib.error):
             raise KBError("备份里的清单（backup.json）读不出来，已停止，没有写入任何文件") from None
         if newer:
             raise KBError("这份备份是更新版本的 kb 生成的，请先升级这台机器上的 kb")

@@ -16,6 +16,7 @@ from . import linklist, similar
 from . import tags as tagmod
 from .config import Config
 from .pipeline import EXCERPT_MARK, read_frontmatter
+from .store import SEARCHABLE
 from .search import KBError
 
 N_DEFAULT, N_MAX = 5, 10
@@ -163,7 +164,7 @@ def resolve(cfg: Config, store: Any, ref: str, private: bool = False) -> str:
         hits = [{"id": h["id"], "privacy": h.get("privacy")} for h in hits]
     else:
         hits = [{"id": r["id"], "privacy": "local" if tagmod.private_doc(cfg, store, row=r) else r["privacy"]}
-                for r in store.find_prefix(ref) if r["status"] == "archived"]
+                for r in store.find_prefix(ref) if r["status"] in SEARCHABLE]       # 已失效但文档还在的也找得到相关（T101）
     if len(hits) > 1:
         raise KBError(f"{ref} 对应不止一篇文档，多写几位", 400)
     if not hits:

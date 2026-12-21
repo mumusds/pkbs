@@ -271,6 +271,7 @@ def _flat(el: Any, base: str) -> str:
 def table_markdown(table: Any, base: str) -> str:
     """一张表 → GFM 表格。第一行做表头（GFM 一定要有表头）。合并的格子内容写在第一格，其余留空。"""
     grid: list[list[str | None]] = []
+    wide = 0
     for r, tr in enumerate(_rows(table)):
         while len(grid) <= r:
             grid.append([])
@@ -280,6 +281,10 @@ def table_markdown(table: Any, base: str) -> str:
                 c += 1
             text = _inline(cell, base).replace("|", "\\|")
             cs, rs = _span(cell, "colspan"), _span(cell, "rowspan")
+            # 上限按铺开之后的真实网格算（T101）：每行一格、格格错开着往右往下占 50×50，_table_ok 估的行数 × 最宽一行拦不住
+            wide = max(wide, c + cs)
+            if max(len(grid), r + rs) * wide > TABLE_MAX_CELLS:
+                return ""
             for dr in range(rs):
                 while len(grid) <= r + dr:
                     grid.append([])

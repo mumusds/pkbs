@@ -28,7 +28,8 @@ _CN = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "�
 _NUM = r"(\d{1,4}|[零〇一二两三四五六七八九十]{1,3})"
 _WD = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6, "1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "7": 6}
 _WEEK = r"(?:周|星期|礼拜)([一二三四五六日天1-7])"
-_AMPM = r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|明早|明晚)?"
+# 半夜、清晨这些以前不认，被当成没写时段，再按“1–6 点算下午”推成相反的时间（T101）。单个的“早”“晚”只认句首或空白后面、紧贴钟点的
+_AMPM = r"(凌晨|半夜|深夜|午夜|夜里|夜间|清晨|早上|早晨|上午|中午|午后|下午|傍晚|晚上|今晚|明早|明晚|(?<![\u4e00-\u9fff])[早晚](?=\s*[\d零〇一二两三四五六七八九十]))?"
 # 分钟：带“分”的中间可以有空格；不带“分”的要紧贴着“点”，后面还不能是量词——“9点 3号楼开会”“10点20人团建”里的数不是分钟（T89）
 _TIME = re.compile(_AMPM + r"\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|" + _NUM + r"\s*[点时](?:\s*(半|一刻|三刻|" + _NUM + r"\s*分)|"
                    + _NUM + r"(?![\d零〇一二两三四五六七八九十号个人楼层天月年日次位名张篇页条件份%])|整(?![理顿改合个天晚夜修治齐体洁装编])|钟(?![头表点楼声]))?)")
@@ -85,9 +86,14 @@ def _unclear(s: str) -> str:
         rising = all(a < b for a, b in zip(days, days[1:]))          # “一三五”是，“五一（下班）”“六一（早）”不是
         if rising and (len(days) >= 3 or not m.group(2) or re.match(r"[\s，,。；;、:：\d早上下中晚凌傍]", m.group(2))):
             return _SEVERAL
+    # 过去的时间（T101）：“上周五 交报告”以前把“上”剩在内容里，存成了下一个周五
+    m = re.match(r"\s*(?:提醒我?|记得|别忘了?)?\s*上(?:个)?(?:" + wk + r"[一二三四五六日天1-7]|月\s*\d{1,2}\s*[日号])", s)
+    if m and not _RELATIVE.search(s[m.end():]):
+        return "这是已经过去的时间。提醒要写以后的，比如“下周五 交报告”"
     return ""
 
 
+_RELATIVE = re.compile(r"今天|今日|明天|明日|后天|今晚|今早|明早|明晚|(?:周|星期|礼拜)[一二三四五六日天1-7]|(?:天|周|个月|年|小时|分钟)[之以]?后")
 PARSE_MAX = 500                     # 存下来的提醒最多这么长（create 里也是这个数）；再长的只认前面这些
 
 
@@ -161,7 +167,8 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
                 date = _ymd(y, _n(m.group(2)), _n(m.group(3)))
                 if not m.group(1) and date < today:
                     date = _ymd(y + 1, _n(m.group(2)), _n(m.group(3)))
-            elif m := take(r"(?<![\d:：])(\d{1,2})[-/](\d{1,2})(?![\d:：]|\s*[个只条件张篇页人次元块岁斤克米%])"):      # “买 10-20 个鸡蛋”是数量（T96）
+            # “买 10-20 个鸡蛋”是数量（T96）；已经写了明天、周几的，后面的 1/2、Q4-12 是内容，不是日期（T101）
+            elif m := (None if _RELATIVE.search(s) else take(r"(?<![\dA-Za-z:：])(\d{1,2})[-/](\d{1,2})(?![\d:：]|\s*[个只条件张篇页人次元块岁斤克米%])")):
                 date = _ymd(now.year, int(m.group(1)), int(m.group(2)))
                 if date < today:
                     date = _ymd(now.year + 1, int(m.group(1)), int(m.group(2)))
@@ -179,8 +186,10 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
                 date = plus(1)
                 if m.group(0) in ("明早", "明晚"):
                     s = ("早上" if m.group(0) == "明早" else "晚上") + s
-            elif m := take(r"今天|今日|今晚"):
+            elif m := take(r"今天|今日|今晚|今早"):
                 date = today
+                if m.group(0) == "今早":
+                    s = "早上" + s
                 if m.group(0) == "今晚":
                     s = "晚上" + s
             elif m := take(r"(下下|下|本|这)?(?:个)?" + _WEEK):
@@ -228,7 +237,7 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
         except (ValueError, KeyError):
             date = None
     # ---- 钟点 ----
-    _PERIOD = r"凌晨|早上|早晨|上午|中午|下午|傍晚|晚上"
+    _PERIOD = r"凌晨|半夜|深夜|午夜|夜里|夜间|清晨|早上|早晨|上午|中午|午后|下午|傍晚|晚上"
     clock, next_day = None, False
     m = take(_TIME)
     if m:
@@ -243,8 +252,11 @@ def parse(text: str, now: datetime | None = None, local: bool | None = None) -> 
             mm = 30 if tail == "半" else 15 if tail == "一刻" else 45 if tail == "三刻" else (_n(bare) if bare else 0)
         if not ap and (p := take(_PERIOD)):                # 时段词和钟点没挨着：“早上 开会 6点”
             ap = p.group(0)
-        if ap in ("晚上", "今晚", "明晚") and hh == 12:
-            hh = 24                                        # 晚上 12 点是第二天的 0 点
+        ap = {"早": "早上", "清晨": "早上", "晚": "晚上", "午后": "下午"}.get(ap, ap)
+        if ap in ("半夜", "深夜", "午夜", "夜里", "夜间"):        # 6 点以前是凌晨，以后是晚上
+            ap = "凌晨" if hh < 6 or (hh == 12 and not literal) else "晚上"
+        if ap in ("晚上", "今晚", "明晚") and hh in (0, 12):
+            hh = 24                                        # 晚上 12 点、晚上 0 点是第二天的 0 点（“今晚0点”以前成了当天中午，T101）
         elif ap in ("下午", "傍晚", "晚上", "今晚", "明晚") and hh < 12:
             hh += 12
         elif ap == "中午" and hh < 11:

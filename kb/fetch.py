@@ -222,6 +222,10 @@ def _inflate(body: bytes, encoding: str, max_bytes: int) -> bytes:
             continue
         if len(out) > max_bytes:
             raise PageTooBig(f"页面解压后超过 {max_bytes // 1024 // 1024} MB，没有抓")
+        if not d.eof:                    # 没解完（T101）：没说是压缩的、只是开头碰巧像，原样给；说了是压缩的就是传断了，不拿半篇当正文
+            if enc in ("", "identity"):
+                return body
+            raise FetchBlocked("页面是压缩的，内容不完整（传到一半断了）")
         return out
     if enc in ("", "identity"):          # 没说是压缩的、只是开头碰巧像：原样给
         return body

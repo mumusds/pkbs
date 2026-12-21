@@ -23,7 +23,7 @@ npm install -g playwright && npx playwright install chromium   # 只有跑浏览
 | `make sync` | 同步样式、加密代码和代码块规则的各份副本（见下） |
 | `make accept` | 在临时知识库里把入库、检索、服务、备份、提醒走一遍，出一份报告（`scripts/acceptance.py`）。不带参数时不用模型 |
 | `make build` | 打发版包并冒烟，产物在 `dist/`。先跑全部测试（条件具备时带浏览器），输出在系统临时目录的 `pkbs-build-tests.log`，没通过时打印最后 60 行 |
-| `make ext` | 打浏览器扩展的 Chromium、Firefox 两个包 |
+| `make ext` | 打浏览器扩展的 Chromium、Firefox 两个安装包，和一个给商店审核用的源码包 |
 
 ## 目录
 

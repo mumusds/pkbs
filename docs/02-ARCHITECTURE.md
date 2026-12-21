@@ -349,7 +349,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | | `analyze_chars = 12000`、`max_vision_pages = 20`、`fetch_timeout = 30`、`stale_days = 365` | 模板里没写、只在 `DEFAULTS` 里的键 | 否 |
 | `[refresh]` | `older_than_days = 30`、`limit = 50`、`min_change_chars = 80` | `kb refresh --type web` | 否 |
 | `[backup]` | `dir = ""`（即 `backups/`）、`keep = 7`、`every_days = 0`、`warn_days = 30` | 备份 | 否 |
-| `[trash]` | `keep_days = 30` | 删除的内容在回收站里留几天；0 表示不用回收站，删除就是直接删 | 否 |
+| `[trash]` | `keep_days = 30` | 删除的内容在回收站里留几天；0 表示不用回收站，删除就是直接删 | 能（后台“系统”页，存在 `.kb/settings.json`） |
 | `[vault]` | `web_unlock = false` | 是否允许在网页里输主密码 | 否 |
 | `[remind]` | `webhook`、`webhook_env`、`content = "full"`、`title = "kb 提醒"` | 提醒推送 | 否 |
 | `[fetch]` | `min_interval = 1.0`、`proxies = []`、`proxy_attempts = 3`、`user_agent = ""`、`[fetch.per_host]`（默认 `"mp.weixin.qq.com" = 5.0`）、`[[fetch.fallback]]`（每项可带 `timeout`，默认取抓取超时和 60 秒里大的那个） | 限速、代理、备用抓取接口 | 否 |

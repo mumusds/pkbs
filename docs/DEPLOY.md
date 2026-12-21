@@ -563,7 +563,7 @@ echo 'export KB_TOKEN=<令牌>' >> ~/.bashrc && echo 'export KB_CONFIG=~/kb/kb.t
 Firefox 的包和 Chromium 版只差清单文件（`manifest.json`）：临时载入要用 `make ext` 打出来的 `dist/kb-extension-firefox/`，或 Release 附件里的 `kb-extension-firefox-<版本>.zip`。
 
 1. Chrome、Edge：打开 `chrome://extensions`，开启“开发者模式”，点“加载已解压的扩展程序”，选解压后的目录（或 `~/pkbs/extension`）。
-   Firefox（140 及以上，**没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
+   Firefox（140 及以上；平时从商店装，这里是临时载入的办法，**开发环境里没有实测过**）：打开 `about:debugging` →“此 Firefox”→“临时载入附加组件”，选解压后的 `manifest.json`；重启浏览器后要重新载入。
 2. 在弹出的设置页里填中心机地址和一个 write 权限的令牌，点“保存并测试”，允许扩展访问该地址。
 3. 之后点工具栏图标或按 `Alt+Shift+K` 保存当前页面；先选中文字再点，只保存选中的部分。弹窗顶部切到“网址”只收藏链接。
 4. `Ctrl+Shift+9`（Firefox 是 `Alt+Shift+L`）调出一个输入框小窗口：里面是知识库的主页，用的是浏览器里网页的登录，第一次要在里面登录一次。`Alt+Shift+S` 不开弹窗直接保存选中的内容。
@@ -1191,7 +1191,7 @@ cd ~/pkbs && curl -fsSLO https://raw.githubusercontent.com/mumusds/pkbs/main/scr
 - 真实的浏览器书签导出文件、整个文件夹的上传
 - 0.9.0 新增的部分（按先后排好的做法在 `docs/14-VERIFY.md`）：
   - 发布到 PyPI：2026-12-15 发 0.10.0 时跑通了（11.1）
-  - Firefox：0.3.12 在 2026-12-15 提交了商店；开发环境里仍然没有在真实的 Firefox 里装过（11.2）
+  - Firefox：商店里已经上线（0.3.12 在 2026-12-20 批准，0.3.13 在 2026-12-21 放行）；开发环境里仍然没有在真实的 Firefox 里装过（11.2）
   - 后台“标签”页的疑似重复翻页、全部合并的进度、全部标签多选：只用造出来的库在无头 Chromium 里点过
   - `kb doctor --fix`：只在 Linux 上、临时的库上试过，没有在真实的旧库上跑过
   - 两万篇时的耗时：只在造出来的库上量过。在自己的机器上 `make bench`
@@ -1345,7 +1345,7 @@ cd ~/kb && ~/pkbs/.venv/bin/python ~/pkbs/scripts/quality_sample.py
 
 **先定一件改不了的事：扩展的 ID。** 现在是 `pkbs@pkbs.ai`（`extension/manifest.firefox.json`；主人 2026-12-15 定的，以前是带旧名字的那个）。第一次提交之后它就永远是这个：换 ID 等于另一个扩展，已经装了的人收不到更新。定过不改；想改只能在第一次提交之前改。
 
-**现状（2026-12-20）**：0.3.12 已经批准上线（<https://addons.mozilla.org/firefox/addon/pkbs-收藏/>）；0.3.13 在仓库里做好了，上传的步骤在 `docs/15-OWNER-TODO.md` 5.10。下面是第一次提交时的记录。
+**现状（2026-12-20）**：0.3.12 已经批准上线（<https://addons.mozilla.org/firefox/addon/pkbs-收藏/>）；0.3.13 在 2026-12-21 上传、当天放行。以后传新版本的步骤在 `docs/15-OWNER-TODO.md` 5.10。下面是第一次提交时的记录。
 
 **（2026-12-15）**：0.3.12 已经提交到商店（在商店里列出），截图和源码包都传了。ID 从此不能改；0.3.12 这个版本号不能再传，下一次至少 0.3.13。下面第一到第四步是第一次提交时的做法，留作记录；以后只做最后的“以后发新版本”。
 
@@ -1386,7 +1386,7 @@ cd ~/kb && ~/pkbs/.venv/bin/python ~/pkbs/scripts/quality_sample.py
 3. “是否用了压缩、打包工具或第三方库？”：选**是**（包里有 `sodium.js`）。它会要源码：传 `kb-extension-source-<版本>.zip`。
 4. 名字、简介、说明：照 `extension/store/listing.en.md`（默认语言选英文）填，再加一个简体中文的翻译，照 `listing.zh.md` 填。分类选 Bookmarks。
 5. 支持邮箱、支持网站：支持网站填仓库的 Issues 页；邮箱填你愿意公开的那个。
-6. 许可证：选 **GNU Affero General Public License v3.0**（和仓库里的 `LICENSE` 一致）。
+6. 许可证：选“其他”，名称填 `GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)`，内容贴仓库根目录 `LICENSE` 的全文（列表里现成的那一项是“仅 3.0 版”，和“或以后的版本”对不上；主人 2026-12-21 传 0.3.13 时就是这样填的）。
 7. 隐私政策：勾“这个附加组件有隐私政策”，把 `extension/store/privacy.en.md` 的正文贴进去（中文翻译贴 `privacy.zh.md`）。
 8. 给审核人的话（Notes to Reviewer）：把 `extension/store/reviewer-notes.md` 里横线以上的英文整段贴进去。里面写了怎么在五分钟里起一个测试用的中心机。
 9. 截图：从 `tests/e2e/_out/store/` 里挑着传。
@@ -1413,4 +1413,4 @@ cd ~/kb && ~/pkbs/.venv/bin/python ~/pkbs/scripts/quality_sample.py
 2. `make sync`、`make ext`，跑 `make test` 和 `make e2e`。
 3. 开发者中心 → 这个附加组件 → 上传新版本：传新的安装包和新的源码包，“给审核人的话”照旧贴，写两句这一版改了什么。
 
-**没有验证过的**：这个包没有在真实的 Firefox 里装过；提交表单的每一栏是照 Mozilla 的文档和以往的样子写的，表单改版后叫法可能不同；审核实际会问什么没有经历过。打包、源码包能打出相同的包、`web-ext lint`（0 个错误、1 条安卓的警告）、给审核人的那七条命令，是在这里实际跑过的。
+**没有验证过的**：这个包没有在真实的 Firefox 里装过；提交表单的每一栏是照 Mozilla 的文档和以往的样子写的，表单改版后叫法可能不同；自动审查过了两次（0.3.12、0.3.13），人工复查会问什么还没有经历过。打包、源码包能打出相同的包、`web-ext lint`（0 个错误、1 条安卓的警告）、给审核人的那七条命令，是在这里实际跑过的。

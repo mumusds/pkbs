@@ -1,7 +1,7 @@
-# 留给仓库主人的五件事：照着做的步骤
+# 留给仓库主人的事：都在这一页
 
-这一页给仓库的主人。五件事都要用你自己的账号或者你自己的机器，开发的 Agent 做不了。
-细节更全的地方：发布在 `docs/DEPLOY.md` 第 11 节，验证在 `docs/14-VERIFY.md`。这一页把它们排成一条线，每一步写了要敲的命令。
+这一页给仓库的主人。**凡是要你自己动手的事都收在这里**：要用你自己的账号、你自己的机器，开发的 Agent 做不了的。别的文档里提到“主人来做”的，入口都在这一页。
+细节更全的地方：发布在 `docs/DEPLOY.md` 第 11 节，验证在 `docs/14-VERIFY.md`。
 
 命令里的 `~/pkbs` 是你本机的程序目录（克隆下来的这个仓库），`~/kb` 是你的知识库目录。和你的不一样就换掉。
 
@@ -9,25 +9,40 @@
 
 ---
 
-## 先看这里：现在到哪一步了
+## 一、现在还剩的事
 
-| 顺序 | 做什么 | 状态 |
+| 做什么 | 怎么做 | 要多久 |
 |---|---|---|
-| 1 | 定许可证 | **做完了**（2026-12-15）：AGPL-3.0，版权人 pkbs，全文在仓库根目录的 `LICENSE` |
-| 2 | 照 `docs/14-VERIFY.md` 验证 | **只剩这一件**。约 1 个半小时，另有几项要等几天。发现要改的，改完发 0.10.1 |
-| 3 | 打标签、建 Release | **做完了**（2026-12-15）：`v0.10.0` 和 Release 都建了 |
-| 4 | 发布到 PyPI | **做完了**（2026-12-15）：<https://pypi.org/project/pkbs/> 上是 0.10.0。以后每次发版只要建 Release，包自己传 |
-| 5 | Firefox 扩展提交 | **上线了**（2026-12-20 批准）：<https://addons.mozilla.org/firefox/addon/pkbs-收藏/> 上是 0.3.12。0.3.13 在 2026-12-21 传上去、当天放行，隐私说明也重新贴了。**还剩：看装着扩展的 Firefox 有没有自己更新到 0.3.13、设置还在不在**（`docs/14-VERIFY.md` 6.2）。商店以后来信要改动的，把原文发给 Agent |
+| **真实环境验证** | 照 `docs/14-VERIFY.md` 走一遍（怎么开始见下面“第二件”）。哪一项没过，把编号和它要的东西发给 Agent | 约 1 个半小时，另有几项要等几天 |
+| **看 Firefox 有没有自己更新到 0.3.13** | 地址栏打开 `about:addons`，看“pkbs 收藏”的版本；没更新就点齿轮 →“检查更新”。再点开扩展的设置，看中心机地址和令牌还在不在 | 两分钟 |
+
+没有别的了。许可证、标签和 Release、PyPI、Firefox 商店都做完了（记录在下面第一、三、四、五件里）。
+
+## 二、以后会反复做的事
+
+| 什么时候 | 做什么 | 步骤在哪 |
+|---|---|---|
+| 想把攒下的修复发出去（现在 PyPI 上是 0.10.0，之后的修复都还没发） | 对 Agent 说“发版 0.10.1”。它改版本号、写发版说明、合进 `main`；然后你打标签、建 Release，包会自己传到 PyPI | 第三件的 3.2、3.3（把里面的 0.10.0 换成新版本号），4.4 |
+| Agent 改了浏览器扩展 | 打包，传到 Firefox 商店 | 5.10 |
+| 商店来信要你改东西 | 把信的原文发给 Agent | 5.8 |
+| 升级自己的中心机之前 | 先 `kb backup` | 第二件第 1 步 |
+
+## 三、等你定的事（不急，不定也不影响用）
+
+| 事 | 现在的做法 | 建议 |
+|---|---|---|
+| 要不要上 Chrome 应用商店 | 没上。Chrome、Edge 用“加载已解压的扩展程序”装 | 先不上：要付注册费，审核也更久；等有别人要用再说 |
+| pkbs.ai 这个域名 | 文档和扩展的 ID（`pkbs@pkbs.ai`）里都用了它。ID 只是个标识，不要求域名真的能用 | 你说过有这个域名。确认它在你名下、记着续费就行；不需要架网站 |
+| 标签要不要回到“大类标签” | 现在是细标签加别名 | 保持现状，用一阵觉得不顺手再说 |
 
 **定过的事**
 
-- PyPI 上第一个版本发 **0.10.0**。`v0.9.0` 只补一个标签留作记录，不建 Release、不传 PyPI（0.9.0 之后七轮审核的修复都不在 0.9.0 里）。
-- `v0.10.0` 打在提交说明以“**T92：发版 0.10.0**”开头的最新那个提交上。下面的命令会自己把它找出来。
-- 许可证是 AGPL 第 3 版“或以后的版本”（SPDX 写法 `AGPL-3.0-or-later`）。
-- 扩展的 ID 是 `pkbs@pkbs.ai`（你定的）。它只是一个标识，不是真的邮箱。**第一次提交之后永远改不了。**
+- PyPI 上第一个版本是 **0.10.0**。`v0.9.0` 的标签不补（你定的；3.1 只留作记录）。
+- 许可证是 AGPL 第 3 版“或以后的版本”（SPDX 写法 `AGPL-3.0-or-later`），版权人 pkbs。
+- 扩展的 ID 是 `pkbs@pkbs.ai`，已经提交过商店，**永远改不了**。0.3.12、0.3.13 这两个版本号用过了，下一次是 0.3.14。
+- 打标签、建 Release 由你来做；Agent 只推分支。
 
-**验证和发布谁先谁后**：建议先验证（第二件）再打标签。发到 PyPI 的版本号收不回来，验证里发现要改代码的话，改完会是 0.10.1。
-想先发也行：第二件的第 1 到第 4 步（备份、升级、自动验收、`kb doctor`）至少做一遍。
+**下面是做过的每一件的步骤，留作记录，以后重做时照着来。**
 
 ---
 
@@ -59,7 +74,7 @@ kb --version
 - 许可证：**AGPL-3.0**（GNU Affero General Public License 第 3 版）。意思是：别人可以用、改、再分发；改过之后分发出去，或者架成服务给别人通过网络用，要按同样的许可证公开改过的源码。
 - 仓库里改了的：根目录的 `LICENSE`（全文）、`pyproject.toml`（`license = "AGPL-3.0-or-later"`）、README 的“许可证”一节、PyPI 页面的说明、扩展的源码包。
 - 你要做的只有一件：看一眼仓库首页右侧栏，显示 **AGPL-3.0 license** 就对了。
-- 后面表单里问许可证的地方（Firefox 商店）：选 **GNU Affero General Public License v3.0**。
+- 后面表单里问许可证的地方（Firefox 商店）：选“其他”，名称填 `GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)`，内容贴 `LICENSE` 全文（列表里现成的那一项是“仅 3.0 版”，对不上）。
 
 ---
 
@@ -137,11 +152,11 @@ kb --version
 
 ---
 
-## 第三件：打标签、建 Release
+## 第三件：打标签、建 Release（0.10.0 做完了；以后每次发版照这个来）
 
-**前提**：第二件做完（或者至少做了它的第 1 到第 4 步）。0.10.0 已经发版，标签打在提交说明以“T92：发版 0.10.0”开头的最新那个提交上。
+0.10.0 已经发版，标签打在提交说明以“T92：发版 0.10.0”开头的最新那个提交上。
 
-### 3.1 补上 `v0.9.0` 的标签（只打标签，不建 Release）
+### 3.1 补上 `v0.9.0` 的标签（定了不补，不用做；留作记录）
 
 ```bash
 cd ~/pkbs && git fetch origin
@@ -191,7 +206,7 @@ git tag -d v0.10.0 && git push origin :refs/tags/v0.10.0
 
 ### 3.3 建 Release
 
-**先做完第四件里“第一次要做的”三步再点发布**，不然 Release 发了、往 PyPI 传的那一步会失败（失败了也能补救，见 4.4）。
+第四件里“第一次要做的”三步已经做过（2026-12-15），以后直接点发布就行。
 
 在网页上做：
 
@@ -212,13 +227,11 @@ gh release create v0.10.0 --repo mumusds/pkbs --title "0.10.0" --notes-file <一
 
 ---
 
-## 第四件：发布到 PyPI
+## 第四件：发布到 PyPI（0.10.0 做完了；以后建 Release 就自动传）
 
 用的是 PyPI 的“可信发布”：GitHub 跑流程时向 PyPI 证明自己是这个仓库的这个流程，PyPI 认了就收包。**全程不用生成、也不用保存任何令牌。**
 
-### 4.1 第一次要做的（只做一次）
-
-你说两边的账号都注册好了：① 里只要确认两步验证开着、TestPyPI 也有账号，然后做 ② 和 ③。
+### 4.1 第一次要做的（只做一次；2026-12-15 做完了，留作记录）
 
 **① 注册两个账号**
 
@@ -243,7 +256,7 @@ gh release create v0.10.0 --repo mumusds/pkbs --title "0.10.0" --notes-file <一
 3. 点 Add。
 4. 登录 TestPyPI，同样的位置再填一遍，**最后一栏填 `testpypi`**。
 
-“待定”不占名字：别人抢先传了一个叫 `pkbs` 的包，这条登记就作废。2026-12-11 查的时候两边都还没人用这个名字，尽早登记、尽早传。
+“待定”不占名字：别人抢先传了一个叫 `pkbs` 的包，这条登记就作废。（`pkbs` 这个名字 2026-12-15 已经传上去，占住了。）
 
 **③ 在 GitHub 上建两个环境**
 
@@ -320,7 +333,7 @@ TestPyPI 上同一个版本号也只能传一次。这一步失败了、要改�
 
 ### 4.5 传上去之后
 
-对 Agent 说一句“**PyPI 传上去了，版本 0.10.0**”。它会把 README 和文档里的装法从“从源码目录装”改成按包名装。
+对 Agent 说一句“**PyPI 传上去了，版本 x.y.z**”，它记进交接文档。（装法在 0.10.0 那次已经改成按包名装了。）
 
 ### 4.6 传错了怎么办
 
@@ -332,13 +345,13 @@ TestPyPI 上同一个版本号也只能传一次。这一步失败了、要改�
 
 ---
 
-## 第五件：Firefox 扩展提交
+## 第五件：Firefox 扩展（上线了；以后传新版本看 5.10）
 
 ### 5.1 提交前先知道三件事
 
 - **扩展的 ID 是 `pkbs@pkbs.ai`，第一次提交之后永远改不了。** 换 ID 等于另一个扩展。想改只能在提交之前说。
-- 版本号现在是 **0.3.12**。同一个版本号只能传一次，被拒了、删了也不能再用。
-- 这个包没有在真实的 Firefox 里装过。**先做完 `docs/14-VERIFY.md` 第三部分**（临时载入走一遍）再提交。
+- 版本号现在是 **0.3.13**（商店上的就是它）。同一个版本号只能传一次，被拒了、删了也不能再用；下一次是 0.3.14。
+- 5.2 到 5.7 是第一次提交（0.3.12）时的步骤，留作记录。以后传新版本只看 5.10。
 
 ### 5.2 打包
 
@@ -358,8 +371,8 @@ ls dist/kb-extension-*
 
 | 文件 | 干什么用 |
 |---|---|
-| `dist/kb-extension-firefox-0.3.12.zip` | 安装包，提交时传这个 |
-| `dist/kb-extension-source-0.3.12.zip` | 源码包，表单问到源码时传这个 |
+| `dist/kb-extension-firefox-<版本>.zip` | 安装包，提交时传这个 |
+| `dist/kb-extension-source-<版本>.zip` | 源码包，表单问到源码时传这个 |
 
 ### 5.3 生成三张截图（选“在商店里列出”才需要）
 
@@ -392,9 +405,9 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
 
 1. 开发者中心 → **Submit a New Add-on**（提交新附加组件）。
 2. “How to Distribute this Version”选 **On your own**（自己分发）→ Continue。
-3. 上传 `dist/kb-extension-firefox-0.3.12.zip`。等自动检查跑完：应该是 0 个错误、1 条警告（安卓 142 起才认数据声明），警告不用管。
+3. 上传 `dist/kb-extension-firefox-<版本>.zip`。等自动检查跑完：应该是 0 个错误、1 条警告（安卓 142 起才认数据声明），警告不用管。
 4. 兼容平台只勾 **Firefox**（电脑版），不勾安卓。
-5. “Do you need to submit source code?”选 **Yes**（包里有压缩过的 `sodium.js`）→ 上传 `dist/kb-extension-source-0.3.12.zip`。
+5. “Do you need to submit source code?”选 **Yes**（包里有压缩过的 `sodium.js`）→ 上传 `dist/kb-extension-source-<版本>.zip`。
 6. 提交。几分钟后在这一版的页面上能下载签好的 `.xpi`。
 7. 装上试：把 `.xpi` 拖进 Firefox 窗口 → 这时会出现“数据收集”的同意提示（`docs/14-VERIFY.md` 的 3.2 就是看它）→ 同意 → 照 3.1 再点一遍主要功能。
 8. 想给别人用：把 `.xpi` 挂到 GitHub 的 Release 附件里。
@@ -403,8 +416,8 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
 
 1. 开发者中心 → **Submit a New Add-on**。
 2. 选 **On this site**（在此网站上）→ Continue。
-3. 上传 `dist/kb-extension-firefox-0.3.12.zip`，兼容平台只勾 Firefox。
-4. 源码那一问选 **Yes**，上传 `dist/kb-extension-source-0.3.12.zip`。
+3. 上传 `dist/kb-extension-firefox-<版本>.zip`，兼容平台只勾 Firefox。
+4. 源码那一问选 **Yes**，上传 `dist/kb-extension-source-<版本>.zip`。
 5. 接下来的表单照这张表填，文字都在 `extension/store/` 里，打开对应的文件复制：
 
    | 表单里的一栏 | 填什么 |
@@ -414,7 +427,7 @@ cd ~/pkbs && KB_E2E=1 python3 -m unittest tests.test_e2e.ExtensionE2E.test_store
    | Categories | Bookmarks |
    | Support email | 你愿意公开的邮箱（会显示在商店页上） |
    | Support website | `https://github.com/mumusds/pkbs/issues` |
-   | License | AGPL 第 3 版那一项（GNU Affero General Public License v3.0） |
+   | License | 选“其他”：名称 `GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)`，内容贴 `LICENSE` 全文 |
    | This add-on has a Privacy Policy | 勾上，贴 `extension/store/privacy.en.md` 的正文；中文翻译贴 `privacy.zh.md` |
    | Notes to Reviewer | 把 `extension/store/reviewer-notes.md` 里横线以上的英文整段贴进去 |
    | Screenshots | 5.3 生成的三张 |
@@ -496,5 +509,5 @@ cd ~/pkbs && git checkout main && git pull && make ext
 
 - 可信发布这条链 2026-12-15 发 0.10.0 时跑通了（TestPyPI、PyPI 各一次）。
 - PyPI、TestPyPI、Firefox 开发者中心的菜单和表单是照它们的文档和以往的样子写的，改版后叫法可能不同：找不到某一栏时，按意思找最接近的。
-- 扩展的包只过了静态检查，没有在真实的 Firefox 里装过。
+- 扩展在开发环境里只过了静态检查和无头浏览器的测试；商店的自动审查过了两次（0.3.12、0.3.13），人工复查还没有过。
 - 打包、检查、从两个包安装、`make ext` 和源码包能打出相同的包，是在开发环境里实际跑过的。

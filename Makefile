@@ -27,7 +27,7 @@ check: sync      ## 各份副本是否一致（CI 里的同一步）
 build:           ## 打发版包并在全新的虚拟环境里冒烟，产物在 dist/
 	$(PY) scripts/build_release.py --smoke
 
-ext:             ## 打浏览器扩展的两个包
+ext:             ## 打浏览器扩展的两个安装包和源码包
 	$(PY) scripts/build_extension.py
 
 bench:           ## 造一个 5000 篇的临时库，量不调用模型的那些功能要多久（约 1 分钟）
