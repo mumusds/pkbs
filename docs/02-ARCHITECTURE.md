@@ -140,7 +140,7 @@ QMD 本身不对外：对外入口只有 `kb serve`，所有请求先校验令�
 | `similar.py` | simhash 指纹、近似重复、两版正文差多少字 | `simhash`、`distance`、`nearest`、`normalize`、`changed_chars` | — |
 | `tags.py` | 标签治理：标签索引和头部索引（缓存 `.kb/tags.json`，T81 起加上追加的 `.kb/tags.json.log`，改一篇只重算涉及的标签）、归一化和别名、给模型的候选、体检（疑似重复、只用过一次）、合并、去掉、别名、分类建议 | `load_index`、`head_index`、`TagIndex`、`norm_key`、`alias_key`、`normalize`、`candidates`、`check`、`fill_suggest`、`listing`、`merge`、`remove`、`alias`、`not_dup`、`monthly_check`、`suggest_category`、`BUILTIN_ALIASES`、`CASE_SENSITIVE` | `config`；延迟 `pipeline search` |
 | `browse.py` | 开源项目排行、网址逐条查找：只读头部索引和书签行，不走 QMD | `repos`、`links`、`host_of`、`REPO_SORTS` | `config linklist pipeline quick search tags` |
-| `related.py` | 库里相关的：五种信号（同一页、这篇提到了它、内容相近、同标签、同站 / 同作者）各一个函数，合并、门槛、排序；不走 QMD、不调模型 | `related`、`resolve`、`format_text`，各信号函数和顶部的分数常量 | `config linklist pipeline search similar tags` |
+| `related.py` | 库里相关的：五种信号（同一页、这篇提到了它、内容相近、同标签、同站 / 同作者）各一个函数，合并、门槛、排序；不走 QMD、不调模型 | `related`、`resolve`、`format_text`，各信号函数和顶部的分数常量 | `config linklist pipeline search similar store tags` |
 | `trash.py` | 回收站：删除和丢弃的文档先移到 `.kb/trash/<id>/`，可以原样放回；到期清理；路径检查 | `put`、`restore`、`purge`、`expire`、`entries`、`get`、`stats`、`broken`、`keep_days`、`base` | `config pipeline search` |
 | `review.py` | 回顾：一段时间里存了什么、待看、待处理的数，三篇旧收藏（同标签、往年的这一周、按放了多久补齐）和各自的理由；纯统计，不调用模型 | `review`、`resurface`、`by_shared_tags`、`by_anniversary`、`by_age`、`week_of`、`order_key` | `config tags` |
 | `quick.py` | 不经过模型的直存：备忘、网址（含浏览器书签文件）、待看标记；网址的简介和标签 | `save_memo`、`save_links`、`links_from_file`、`parse_bookmarks`、`is_bookmark_file`、`describe_jobs`、`enrich_link`、`known_urls`、`Link`、`MEMO_CATEGORY`、`LINKS_CATEGORY` | `config convert linklist pipeline search store tags`；延迟 `fetch sensitive usage` |
